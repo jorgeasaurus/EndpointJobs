@@ -1,5 +1,6 @@
 "use client";
 
+import { BarChart3, ChevronDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { presentBoardResults } from "@/lib/account/records";
@@ -163,7 +164,6 @@ export function JobBoard({
             workplaceCounts={snapshot.workplaceCounts}
             searchInputRef={searchInputRef}
             visibleJobsCount={totalJobs}
-            metrics={snapshot.metrics}
           />
         </section>
 
@@ -173,74 +173,82 @@ export function JobBoard({
           dispatch={dispatch}
         />
 
-        <JobMap
-          expanded={mapExpanded}
-          id="map"
-          isLoading={map.status === "loading"}
-          jobs={map.jobs}
-          knownMappedCount={snapshot.metrics.mappedJobsCount}
-          loadFailed={map.status === "error"}
-          onExpandedChange={setMapExpanded}
-          onRetry={map.retry}
-          totalJobCount={snapshot.total}
-        />
-
-        <JobComparison
-          jobs={comparedJobs}
-          onClear={() =>
-            setSelectedJobIds((current) =>
-              updateComparisonSelection(current, { type: "clear" })
-            )
-          }
-          onRemove={(jobId) =>
-            setSelectedJobIds((current) =>
-              updateComparisonSelection(current, { type: "remove", jobId })
-            )
-          }
-        />
-
-        <OpenRolesSection
-          clearFilters={clearFilters}
-          currentPage={currentPage}
-          filters={filters}
-          hideViewed={account.hideViewed}
-          listedJobs={listedJobs}
-          loading={board.status === "loading"}
-          onPageChange={changePage}
-          onRetry={board.retry}
-          onSortChange={(value) => dispatch({ type: "setSort", value })}
-          onToggleHideViewed={account.toggleHideViewed}
-          onToggleSaved={account.toggleSaved}
-          onToggleSavedOnly={() => {
-            setPagination({ filterKey: "", page: 1 });
-            account.toggleSavedOnly();
-          }}
-          pageEnd={pageEnd}
-          pageStart={pageStart}
-          pendingScope={board.pendingScope}
-          queryError={board.status === "error"}
-          resultsRef={resultsSectionRef}
-          savedIds={account.savedIds}
-          savedOnly={account.savedOnly}
-          selectedJobIds={selectedJobIds}
-          signedIn={account.signedIn}
-          toggleComparison={toggleComparison}
-          totalJobs={totalJobs}
-          totalPages={totalPages}
-          viewedIds={account.viewedIds}
-          viewingSaved={viewingSaved}
-        />
-
-        <details className="search-coverage-mobile">
-          <summary>Coverage stats</summary>
-          <CommandStatusRail
-            activeJobsCount={snapshot.trackedJobsCount}
-            filters={filters}
-            metrics={snapshot.metrics}
-            onFilter={dispatch}
-            visibleJobsCount={totalJobs}
+        <div className="board-flow">
+          <JobMap
+            expanded={mapExpanded}
+            id="map"
+            isLoading={map.status === "loading"}
+            jobs={map.jobs}
+            knownMappedCount={snapshot.metrics.mappedJobsCount}
+            loadFailed={map.status === "error"}
+            onExpandedChange={setMapExpanded}
+            onRetry={map.retry}
+            totalJobCount={snapshot.total}
           />
-        </details>
+
+          <details className="search-coverage-mobile board-insights">
+            <summary className="board-insights-summary">
+              <span className="board-insights-summary-label">
+                <BarChart3 size={16} aria-hidden="true" />
+                Board insights
+              </span>
+              <ChevronDown className="board-insights-chevron" size={16} aria-hidden="true" />
+            </summary>
+            <CommandStatusRail
+              activeJobsCount={snapshot.trackedJobsCount}
+              filters={filters}
+              metrics={snapshot.metrics}
+              onFilter={dispatch}
+              visibleJobsCount={totalJobs}
+            />
+          </details>
+
+          <JobComparison
+            jobs={comparedJobs}
+            onClear={() =>
+              setSelectedJobIds((current) =>
+                updateComparisonSelection(current, { type: "clear" })
+              )
+            }
+            onRemove={(jobId) =>
+              setSelectedJobIds((current) =>
+                updateComparisonSelection(current, { type: "remove", jobId })
+              )
+            }
+          />
+
+          <OpenRolesSection
+            clearFilters={clearFilters}
+            currentPage={currentPage}
+            filters={filters}
+            hideViewed={account.hideViewed}
+            listedJobs={listedJobs}
+            loading={board.status === "loading"}
+            onPageChange={changePage}
+            onRetry={board.retry}
+            onSortChange={(value) => dispatch({ type: "setSort", value })}
+            onToggleHideViewed={account.toggleHideViewed}
+            onToggleSaved={account.toggleSaved}
+            onToggleSavedOnly={() => {
+              setPagination({ filterKey: "", page: 1 });
+              account.toggleSavedOnly();
+            }}
+            pageEnd={pageEnd}
+            pageStart={pageStart}
+            pendingScope={board.pendingScope}
+            queryError={board.status === "error"}
+            resultsRef={resultsSectionRef}
+            savedIds={account.savedIds}
+            savedOnly={account.savedOnly}
+            selectedJobIds={selectedJobIds}
+            signedIn={account.signedIn}
+            toggleComparison={toggleComparison}
+            totalJobs={totalJobs}
+            totalPages={totalPages}
+            viewedIds={account.viewedIds}
+            viewingSaved={viewingSaved}
+          />
+        </div>
 
         <SiteFooter updatedAt={snapshot.updatedAt} />
       </div>

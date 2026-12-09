@@ -114,9 +114,9 @@ export function JobCard({
       <VisaSponsorship sponsorship={job.visaSponsorship} />
 
       <div className="metadata-row">
-        <span>
+        <span className="metadata-location" title={job.location}>
           <MapPin size={15} aria-hidden="true" />
-          {job.location}
+          <span className="metadata-location-text">{job.location}</span>
         </span>
         <span>{job.roleFamily}</span>
         <span>{job.seniority}</span>

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 
 import { getEndpointToolPath } from "@/app/site-metadata";
-import type { BoardMetrics } from "@/lib/board-page";
 import {
   platformOptions,
   roleFamilyOptions,
@@ -26,7 +25,6 @@ import type { EndpointTool, Platform } from "@/types/job";
 import { AnimatedNumber } from "./animated-number";
 import type { ActiveFilterItem } from "./active-filters";
 import { JobSearch } from "./job-search";
-import { CommandStatusRail } from "./status-rail";
 import { ToggleButton } from "./toggle-button";
 import { LocationFilters } from "./location-filters";
 import { LocationRequestLink } from "./location-request-link";
@@ -61,7 +59,6 @@ export function CommandPanel({
   clearFilters,
   dispatch,
   filters,
-  metrics,
   searchInputRef,
   visibleJobsCount,
   workplaceCounts
@@ -72,13 +69,12 @@ export function CommandPanel({
   clearFilters: () => void;
   dispatch: FilterDispatch;
   filters: FilterState;
-  metrics: BoardMetrics;
   searchInputRef: RefObject<HTMLInputElement | null>;
   visibleJobsCount: number;
   workplaceCounts: Record<WorkplaceFilter, number>;
 }) {
   return (
-    <div className="command-panel">
+    <div className="command-panel" data-tracked-jobs={activeJobsCount}>
       <div className="command-layout">
         <div className="command-primary">
           <SearchStrip
@@ -122,14 +118,6 @@ export function CommandPanel({
             seniority={filters.seniority}
           />
         </div>
-
-        <CommandStatusRail
-          activeJobsCount={activeJobsCount}
-          filters={filters}
-          metrics={metrics}
-          onFilter={dispatch}
-          visibleJobsCount={visibleJobsCount}
-        />
       </div>
     </div>
   );
@@ -390,14 +378,13 @@ function AdvancedFilters({
     selectedMetroAreas,
     selectedTools
   });
-  const hasAdvancedFilters = advancedCount > 0;
-  const [userExpanded, setUserExpanded] = useState(hasAdvancedFilters);
+  const [userExpanded, setUserExpanded] = useState(false);
   const selectedMetroAreaSet = new Set(selectedMetroAreas);
   const selectedToolSet = new Set(selectedTools);
 
   return (
     <details
-      open={hasAdvancedFilters || userExpanded}
+      open={userExpanded}
       onToggle={(event) => setUserExpanded(event.currentTarget.open)}
       className="advanced-filters hero-filter-stack"
     >
