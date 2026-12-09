@@ -4,7 +4,7 @@
   max-width: var(--frame-max);
   min-height: 100vh;
   margin: 0 auto;
-  padding: 14px 20px 28px;
+  padding: 18px;
   overflow-x: clip;
   isolation: isolate;
 }

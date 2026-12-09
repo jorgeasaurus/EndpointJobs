@@ -1,5 +1,5 @@
 .job-detail-frame {
-  width: min(var(--frame-max), 100%);
+  width: min(1220px, 100%);
 }
 
 .job-detail-breadcrumbs {
