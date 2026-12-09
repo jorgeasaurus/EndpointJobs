@@ -4,18 +4,19 @@
   --map-highlight-light: #d9f99d;
   --map-highlight-dark: var(--emerald);
   position: relative;
-  margin-bottom: 18px;
+  margin-bottom: 0;
   overflow: visible;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 5%), transparent 38%),
-    rgb(7 9 11 / 86%);
+  background: var(--surface-panel);
   border: 1px solid var(--glass-border);
   border-radius: 8px;
   box-shadow: var(--shadow);
 }
 
 .job-map-section--collapsed {
-  margin-bottom: 18px;
+  margin-bottom: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 .job-map-heading {
@@ -25,8 +26,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 22px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--glass-border);
+}
+
+.job-map-section--collapsed .job-map-heading {
+  padding: 0;
+  border-bottom: 0;
 }
 
 .job-map-heading-copy {
@@ -58,7 +64,7 @@
   border: 1px solid rgb(190 242 100 / 22%);
   border-radius: 8px;
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -71,13 +77,13 @@
   min-height: 44px;
   padding: 0 14px;
   color: var(--white);
-  background: rgb(255 255 255 / 5%);
+  background: var(--surface-panel);
   border: 1px solid var(--glass-border);
   border-radius: 8px;
   font-family: var(--mono);
-  font-size: 0.66rem;
-  font-weight: 800;
-  letter-spacing: 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   transition:
     color var(--transition),

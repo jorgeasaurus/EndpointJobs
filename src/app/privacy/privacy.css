@@ -29,7 +29,7 @@
 .privacy-version {
   color: var(--lime);
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   text-transform: uppercase;
 }

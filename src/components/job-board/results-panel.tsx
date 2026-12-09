@@ -53,7 +53,14 @@ export function ResultsPanel({
     <section className="results-panel" aria-label="Job listings">
       <div className="results-heading">
         <div>
-          <span className="section-kicker">Open roles</span>
+          <div className="results-heading-meta">
+            <span className="section-kicker">Open roles</span>
+            {totalJobs > 0 ? (
+              <span className="results-range-summary">
+                Showing {pageStart}–{pageEnd} of {totalJobs}
+              </span>
+            ) : null}
+          </div>
           <h1>
             <span className="sr-only">{totalJobs} </span>
             <AnimatedNumber
@@ -105,14 +112,6 @@ export function ResultsPanel({
 
       {totalJobs > 0 ? (
         <>
-          <PaginationControls
-            currentPage={currentPage}
-            onPageChange={onPageChange}
-            pageEnd={pageEnd}
-            pageStart={pageStart}
-            totalJobs={totalJobs}
-            totalPages={totalPages}
-          />
           <div className="job-list">
             {visibleJobs.map((job) => (
               <JobCard

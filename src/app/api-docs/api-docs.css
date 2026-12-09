@@ -1,5 +1,5 @@
 .api-docs-frame {
-  width: min(1220px, 100%);
+  width: min(var(--frame-max), 100%);
 }
 
 .api-docs-page {
@@ -57,7 +57,7 @@
   border: 1px solid var(--glass-border);
   border-radius: 8px;
   font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -140,7 +140,7 @@
   color: var(--white);
   border-bottom: 1px solid var(--glass-border);
   font-family: var(--mono);
-  font-size: 0.69rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -163,7 +163,7 @@
   border: 0;
   border-left: 1px solid var(--glass-border);
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -213,7 +213,7 @@
 .api-table-scroll tbody th {
   color: var(--white);
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   text-transform: uppercase;
 }
 

@@ -220,40 +220,48 @@
     padding: 12px;
   }
 
-  .command-layout > .command-status {
-    display: none;
+  .board-flow > .job-map-section--collapsed,
+  .board-flow > .job-map-section--expanded {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .board-flow > .comparison-panel,
+  .board-flow > .comparison-prompt,
+  .board-flow > .job-comparison {
+    order: 2;
+    flex: 1 0 100%;
+  }
+
+  .board-flow > .board-grid {
+    order: 3;
+    flex: 1 0 100%;
+  }
+
+  .board-flow > .board-insights,
+  .board-flow > .board-insights[open] {
+    order: 4;
+    flex: 1 0 100%;
   }
 
   .search-coverage-mobile {
     display: block;
-    margin: 14px 0 0;
+    margin: 4px 0 0;
   }
 
-  .search-coverage-mobile summary {
+  .board-insights-summary {
+    display: flex;
+    width: 100%;
     min-height: 44px;
     padding: 0 14px;
-    color: var(--label-strong);
-    font-family: var(--mono);
-    font-size: max(0.75rem, 12px);
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    list-style: none;
-    cursor: pointer;
-    background: rgb(255 255 255 / 4%);
-    border: 1px solid var(--glass-border);
-    border-radius: 8px;
-  }
-
-  .search-coverage-mobile summary::-webkit-details-marker {
-    display: none;
   }
 
   .search-coverage-mobile .command-status {
     display: grid;
+    grid-template-columns: 1fr;
     margin-top: 8px;
+    padding: 12px;
     border: 1px solid var(--glass-border);
-    border-left: 0;
     border-radius: 8px;
   }
 
@@ -285,7 +293,7 @@
     min-height: 30px;
     margin-bottom: 12px;
     overflow: hidden;
-    font-size: 0.62rem;
+    font-size: var(--text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -462,7 +470,7 @@
   }
 
   .pagination-summary {
-    font-size: 0.64rem;
+    font-size: var(--text-xs);
   }
 
   .pagination-controls {
@@ -484,11 +492,11 @@
     min-width: 44px;
     height: 44px;
     min-height: 44px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
   }
 
   .job-card-top {
-    margin-bottom: 12px;
+    margin-bottom: 6px;
   }
 
   .job-list {
@@ -496,24 +504,29 @@
   }
 
   .job-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
     padding: 14px 0;
   }
 
+  .job-card > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .job-main {
-    gap: 10px;
+    gap: 8px;
   }
 
   .job-main h2 {
-    font-size: 1.12rem;
-    line-height: 1.18;
+    font-size: var(--text-lg);
+    line-height: 1.22;
     overflow-wrap: anywhere;
   }
 
   .company-line {
-    margin-top: 7px;
-    font-size: 0.88rem;
+    margin-top: 4px;
+    font-size: var(--text-base);
   }
 
   .workplace {
@@ -521,33 +534,38 @@
   }
 
   .salary-row {
-    margin-top: 10px;
+    margin-top: 6px;
   }
 
   .salary-pill {
-    min-height: 32px;
-    padding: 0 10px;
-    font-size: 0.68rem;
+    min-height: 24px;
+    padding: 0;
+    font-size: var(--text-base);
   }
 
   .summary {
-    margin-top: 12px;
-    font-size: 0.9rem;
-    line-height: 1.45;
+    margin-top: 8px;
+    font-size: var(--text-base);
+    line-height: 1.48;
     -webkit-line-clamp: 2;
     line-clamp: 2;
   }
 
   .description-details {
-    margin-top: 10px;
-    border-radius: 14px;
+    margin-top: 6px;
+    border-radius: 8px;
   }
 
   .description-details summary,
   .description-details .match-recommendation-more summary {
     min-height: 44px;
+    min-width: 44px;
+    padding: 0 2px;
+    font-size: var(--text-xs);
+  }
+
+  .description-details[open] summary {
     padding: 0 12px;
-    font-size: max(0.75rem, 12px);
   }
 
   .description-body {
@@ -557,19 +575,21 @@
   }
 
   .description-body p {
-    font-size: 0.86rem;
+    font-size: var(--text-base);
     line-height: 1.55;
   }
 
   .metadata-row,
   .tag-row {
-    margin-top: 12px;
+    margin-top: 8px;
   }
 
-  .metadata-row span {
+  .metadata-row > span {
     max-width: 100%;
-    overflow-wrap: anywhere;
-    white-space: normal;
+  }
+
+  .metadata-row > span.metadata-location {
+    max-width: 100%;
   }
 
   .job-actions {

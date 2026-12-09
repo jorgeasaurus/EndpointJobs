@@ -25,9 +25,14 @@ export function WorkplaceFilters({
       <fieldset className="workplace-filter" aria-label="Workplace" style={{ margin: 0 }}>
         {workplaceFilterOptions.map((option) => {
           const count = workplaceCounts[option.value];
+          const isDefault = option.value === "Any";
           return (
             <ToggleButton
-              activeClassName="workplace-filter-button is-active"
+              activeClassName={
+                isDefault
+                  ? "workplace-filter-button is-active workplace-filter-button--default"
+                  : "workplace-filter-button is-active"
+              }
               inactiveClassName="workplace-filter-button"
               isActive={workplace === option.value}
               key={option.value}
