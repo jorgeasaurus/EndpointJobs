@@ -227,6 +227,7 @@
   }
 
   .board-flow > .comparison-panel,
+  .board-flow > .comparison-prompt,
   .board-flow > .job-comparison {
     order: 2;
     flex: 1 0 100%;

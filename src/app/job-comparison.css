@@ -71,6 +71,7 @@
 }
 
 .comparison-prompt button {
+  margin-left: auto;
   color: var(--danger);
 }
 
