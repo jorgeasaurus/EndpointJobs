@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { mock } from "node:test";
-import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import JobPage from "../../src/app/jobs/[id]/page";
+import { DescriptionContent } from "../../src/components/job-board/description-content";
+import { getJobDescriptionBlocks } from "../../src/lib/jobs";
 import feedData from "../../src/data/jobs.json";
 
 import sitemap from "../../src/app/sitemap";
@@ -57,7 +58,7 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     const paragraph = "Maintain endpoint platforms and automate device management. ".repeat(4).trim();
     const job = makeJob({
       id: "audit-repeated-description-paragraphs",
-      description: `${paragraph}\n${paragraph}`
+      description: `${paragraph}\n\n${paragraph}`
     });
     const jobs = feedData.jobs as Job[];
     assertTruthy(!jobs.some((candidate) => candidate.id === job.id), "unique paragraph fixture id");
@@ -68,15 +69,9 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
       const page = await JobPage({ params: Promise.resolve({ id: job.id }) });
       const markup = renderToStaticMarkup(page);
       assertEqual(markup.split(`<p>${paragraph}</p>`).length - 1, 2, "both duplicate paragraphs render");
-      const keys: (string | null)[] = [];
-      function visit(node: ReactNode) {
-        Children.forEach(node, (child) => {
-          if (!isValidElement<{ children?: ReactNode }>(child)) return;
-          if (child.type === "p" && child.props.children === paragraph) keys.push(child.key);
-          visit(child.props.children);
-        });
-      }
-      visit(page);
+      const keys = DescriptionContent({ blocks: getJobDescriptionBlocks(job) })
+        .filter((element) => element.type === "p")
+        .map((element) => element.key);
       assertEqual(keys.length, 2, "both paragraph elements are present");
       assertEqual(new Set(keys).size, 2, "duplicate content has distinct keys");
     } finally {

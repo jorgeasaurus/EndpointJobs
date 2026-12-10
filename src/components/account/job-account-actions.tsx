@@ -10,7 +10,7 @@ export function JobAccountActions({ jobId }: { jobId: string }) {
   return (
     <button
       aria-pressed={saved.saved ? "true" : "false"}
-      className={`compare-button save-button${saved.saved ? " is-active" : ""}`}
+      className={`action-button save-button${saved.saved ? " is-active" : ""}`}
       type="button"
       onClick={() => void saved.toggle()}
     >

@@ -73,12 +73,14 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
 
   await run("FEAT-025", "Job card renders core listing details", () => {
     const jobCardText = stripHtml(jobCardMarkup);
+    // A card shows the attribution when it differs from the source, never both.
+    assertNotIncludes(jobCardText, "Audit Source");
     [
-      "Audit Source",
+      "Audit Attribution",
       "Intune Endpoint Engineer",
       "Card Company",
       "Hybrid",
-      "Manage ",
+      "Long endpoint operations details.",
       "Seattle, WA",
       "Endpoint Engineering",
       "Senior",

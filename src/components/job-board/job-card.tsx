@@ -165,7 +165,7 @@ function JobCardActions({
       ) : null}
       <button
         aria-pressed={isCompared ? "true" : "false"}
-        className={`compare-button${isCompared ? " is-active" : ""}`}
+        className={`action-button compare-button${isCompared ? " is-active" : ""}`}
         disabled={compareDisabled}
         type="button"
         onClick={() => onToggleComparison(job)}
@@ -176,7 +176,7 @@ function JobCardActions({
       {onToggleSaved ? (
         <button
           aria-pressed={isSaved ? "true" : "false"}
-          className={`compare-button save-button${isSaved ? " is-active" : ""}`}
+          className={`action-button save-button${isSaved ? " is-active" : ""}`}
           type="button"
           onClick={() => onToggleSaved(job)}
         >

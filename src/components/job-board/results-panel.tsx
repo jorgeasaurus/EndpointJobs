@@ -89,7 +89,7 @@ export function ResultsPanel({
           {onToggleHideViewed ? (
             <button
               aria-pressed={hideViewed ? "true" : "false"}
-              className="compare-button hide-viewed-button"
+              className="action-button hide-viewed-button"
               type="button"
               onClick={onToggleHideViewed}
             >
@@ -100,7 +100,7 @@ export function ResultsPanel({
             <button
               aria-label="Saved jobs only"
               aria-pressed={savedOnly ? "true" : "false"}
-              className={`compare-button saved-only-button${savedOnly ? " is-active" : ""}`}
+              className={`action-button saved-only-button${savedOnly ? " is-active" : ""}`}
               type="button"
               onClick={onToggleSavedOnly}
             >

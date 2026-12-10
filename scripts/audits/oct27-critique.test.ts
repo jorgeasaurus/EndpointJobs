@@ -202,7 +202,7 @@ test("the mobile overflow menu opens, closes on Escape and outside click, and mo
   const js = await bundleHarness(new URL("./fixtures/topbar-overflow-harness.tsx", import.meta.url));
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
 
   try {
