@@ -6,8 +6,8 @@
   background: rgb(255 255 255 / 3%);
   border: 1px solid var(--glass-border);
   border-radius: 8px;
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
 .command-filter-grid .location-filter-panel {

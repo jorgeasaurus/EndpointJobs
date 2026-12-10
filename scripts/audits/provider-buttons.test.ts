@@ -16,7 +16,7 @@ test("inline provider buttons keep focus and show a failed OAuth start", { timeo
   `;
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

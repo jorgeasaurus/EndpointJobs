@@ -36,7 +36,7 @@ test("opening the account menu with Enter focuses the panel, and Tab then signs 
   const css = `${variables}\n${readFileSync(new URL("../../src/app/auth-menu.css", import.meta.url), "utf8")}\n${harnessCss}`;
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -115,7 +115,7 @@ test("the open account menu stays inside 390 and 1280 and dismisses", { timeout:
   const css = `${variables}\n${readFileSync(new URL("../../src/app/auth-menu.css", import.meta.url), "utf8")}\n${harnessCss}`;
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

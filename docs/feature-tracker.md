@@ -2,36 +2,6 @@
 
 `docs/feature-tracker.csv` is the canonical tracker for the Endpoint Jobs quality pass. It is plain CSV and opens in Excel or Google Sheets. Do not add a second tracker.
 
-Phase 1 filled the inventory from the code, tests, migrations, and README. Later passes recorded what they saw. The 2026-10-31 pass retested current main, including the learning roadmap and the stats breakdowns, on a local dev server. `status` for this pass is `pass`, `fail`, `fixed`, `retest-pass`, `untested`, or `untested-needs-signed-in`.
-
-## Totals
-
-108 stories.
-
-| Status | Count |
-| --- | --- |
-| pass | 95 |
-| retest-pass | 1 (`STAT-01`) |
-| untested | 2 (`FRESH-05`, `API-05`) |
-| untested-needs-signed-in | 10 (`AUTH-02`, `AUTH-03`, `ACCT-01` through `ACCT-08`) |
-
-`FRESH-05` was not dispatched. `API-05` was not executed because PowerShell is not installed in this environment. The account and OAuth stories in the last row need a real signed-in session, which this pass did not create. `PERF-01` passed: the prerendered home document is 46,897 bytes and contains `Remote/hybrid`.
-
-`pass` and `retest-pass` mean this pass matched `expected_behavior`. `untested` and `untested-needs-signed-in` mean it did not, and `notes` says why. `fix_pr` still points at older pull requests.
-
-## Fix pull requests
-
-These pull requests are the earlier fixes. This pass did not merge them again.
-
-| Pull request | Stories |
-| --- | --- |
-| https://github.com/jorgeasaurus/EndpointJobs/pull/87 | `SAL-02`, `HOME-06`, `API-05`, `BOARD-04`, `FEED-01`, `JOB-11` |
-| https://github.com/jorgeasaurus/EndpointJobs/pull/88 | `ACCT-01` through `ACCT-07`, `PRIV-01` |
-| https://github.com/jorgeasaurus/EndpointJobs/pull/89 | `HOME-04`, `AUTH-09` |
-| https://github.com/jorgeasaurus/EndpointJobs/pull/90 | `RESP-01`, `JOB-04` |
-
-`HOME-04` and `AUTH-09` point at #89. That pull request replaces the home sign-in sentence with inline Google and GitHub buttons, and keeps the account menu inside the viewport with keyboard focus on the panel, then Account, then Sign out. #88 still adds saved jobs, saved filters, and view history.
-
 ## Columns
 
 | Column | Meaning |

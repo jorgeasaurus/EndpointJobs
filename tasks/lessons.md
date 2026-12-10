@@ -3,7 +3,6 @@
 - When the user expands a review to the whole project, audit all maintained code and infrastructure rather than limiting findings to a branch diff.
 
 - When a user supplies an exact documentation query, preserve its filters and pagination verbatim and capture output from that exact request.
-- CSS compatibility warnings should be fixed in pairs near the standard declaration, with the prefixed fallback first and the standard property last.
 - Adjacent filter sections need explicit sibling spacing; internal grid gaps do not separate a following chip row when optional active filters are absent.
 - Medium-width dashboard filters need capped compact-control tracks; otherwise short controls stretch across the row even when their text fits.
 - When a visual issue is re-raised after a fix, capture fresh local screenshots and DOM overflow checks before editing; the report may be from a stale preview.
@@ -18,11 +17,8 @@
 - When a review flags file-size growth, split by responsibility and re-check line counts; moving bulk into a new oversized file does not resolve the design issue.
 - Aggregator-style source requests still need per-provider activation checks; Workable requires account slugs and paid RSS feeds require feed URL/auth secrets before they can add production coverage.
 - When decorative hero modules obscure the workflow, remove them and move core controls into the hero before adding more visual density.
-- Job IDs must include entropy from the full source URL or native job ID; truncating long ATS URLs can collapse distinct roles into the same React key.
 - Expandable content must add new information beyond the visible summary; provider snippets should not get expanders just because they are stored in a description-shaped field.
-- Glassmorphism CSS needs `-webkit-backdrop-filter` beside `backdrop-filter`, and JSX toggle buttons may need literal `aria-pressed` branches to satisfy Edge Tools static diagnostics.
 - Avoid adding persistent quick-chip rows inside the mobile hero unless explicitly requested; they consume scarce vertical space and can make the first viewport feel cluttered.
-- Truncated job summaries must stop on word boundaries before UI prefix removal; otherwise expanded descriptions can start from the middle of a word.
 - GitHub Actions that commit generated data should rebase before pushing; a branch can move while a long refresh job is still running.
 - Provider APIs that document description snippets should not populate expandable descriptions from clipped snippet fields; keep those values as summaries unless full text is available.
 - Map UI must use recognizable geographic source geometry when the user expects a world map; rough decorative polygons are only acceptable when explicitly framed as abstract.
@@ -33,9 +29,7 @@
 - Normalization labels should grow through rule data, not longer ad-hoc conditional chains.
 - Mobile map fit must account for marker radius and global longitude spread; bounds-only fitting can still clip edge clusters.
 - Framed section headers need their own horizontal inset; relying on the outer border alone makes labels and pills feel cramped.
-- Confirmed-dead source URLs need an explicit exclusion path; stale-date windows alone are too weak for aggregator listings.
 - Aggregator freshness caps should be checked against visible result loss before landing; prefer a moderate posted-age window and explicit dead-URL exclusions over broad aggressive cuts.
-- Keep scheduled workflow source lists in sync with provider defaults, or CI can silently bypass newly verified direct sources.
 - Map coverage reviews need active/mapped ratios and top unmapped location strings after every source expansion; adding sources without resolver coverage makes the geography view look empty.
 - After rebasing a PR branch in a temp worktree, verify whether the user-facing local checkout is stale before saying branch UI is current.
 - If Vercel preview content is the acceptance surface, keep generated data commits on the PR branch and verify the protected preview with `vercel curl`.
@@ -52,8 +46,6 @@
 - Patch repeated generated JSON fields with record-level context and verify the target ID immediately; a bare field match can silently modify another job.
 - When a terse feature prompt can mean either scoring or filtering, confirm the intended interaction before building a new preference system; reuse the existing filter model when the user wants a dropdown constraint.
 - Public API validation, typed parsing, and OpenAPI parameters must derive from one contract; never expose UI reducer state or rely on a separate cast-heavy parsing pass.
-- User-facing repository links must target a durable branch such as `main`; feature-branch URLs break when the branch is deleted after merge.
-- GitHub Actions does not resolve `matrix` expressions in `shell:`; use a static shell per job and split runtime-specific shells into separate jobs.
 - Filtered navigation links need a production click-through check that verifies the final URL and hydrated filter state; local href and route-status audits alone can miss client hydration rewriting the query.
 - Marketing assets should use evergreen magnitude labels for volatile live totals unless the value is injected from current data at render time.
 - Ad search demonstrations should use the user's preferred representative query verbatim instead of inferring a more specialized example.
@@ -63,6 +55,5 @@
 
 - Paginate GitHub review polling; the REST default of 30 reviews can hide a completed cycle. Prefer the thread-aware review-state script for latest-head and unresolved-thread checks.
 - A mocked widget API check does not verify the owner's real key or allowed origins; distinguish integration rendering from live service readiness.
-- Custom elements that mutate their own attributes must mount after hydration; afterInteractive script loading alone does not guarantee nested SSR boundaries have hydrated.
 
 - For client setup guides, verify transport exceptions against released client code; an optional configuration flag is not proof it is required. Distinguish source checks, CLI configuration, connection checks, and actual tool calls.
