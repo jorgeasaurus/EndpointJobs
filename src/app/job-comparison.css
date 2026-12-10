@@ -40,7 +40,7 @@
 
 .comparison-prompt button,
 .comparison-clear,
-.compare-button {
+.action-button {
   min-height: 38px;
   padding: 0 12px;
   color: var(--white);
@@ -56,14 +56,14 @@
     box-shadow 180ms var(--curve);
 }
 
-.compare-button:hover,
+.action-button:hover,
 .comparison-clear:hover {
   transform: translateY(-1px);
   border-color: var(--glass-border-strong);
   box-shadow: var(--glow-lime);
 }
 
-.compare-button.is-active {
+.action-button.is-active {
   color: var(--black);
   background: var(--lime);
   border-color: var(--lime);
@@ -212,7 +212,7 @@
   font-weight: 700;
 }
 
-.compare-button {
+.action-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -220,7 +220,7 @@
   width: auto;
 }
 
-.compare-button:disabled {
+.action-button:disabled {
   cursor: not-allowed;
   opacity: 0.42;
 }
@@ -244,7 +244,7 @@
   }
 
   .comparison-clear,
-  .compare-button {
+  .action-button {
     width: 100%;
   }
 
@@ -263,7 +263,7 @@
     padding: 12px 10px;
   }
 
-  .compare-button {
+  .action-button {
     order: 0;
   }
 }

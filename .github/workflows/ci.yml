@@ -51,6 +51,9 @@ jobs:
       - name: Unit and source tests
         run: npm test
 
+      - name: Feature audits
+        run: npm run audit:data
+
   e2e:
     name: Playwright e2e
     runs-on: ubuntu-latest
