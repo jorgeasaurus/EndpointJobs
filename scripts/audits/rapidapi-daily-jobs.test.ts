@@ -631,7 +631,7 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
             url: "https://example.com/jobs/in-jsonld",
             jsonLD: {
               jobLocation: {
-                name: "Hyderabad, IN",
+                name: "Hyderabad, IN; Austin, TX",
                 address: { addressCountry: "IN" }
               }
             },
@@ -652,7 +652,7 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
           ["Lion City Tech", "Singapore"],
           ["Harbour Corp", "Central, Singapore"],
           ["Bengaluru Systems", "Mumbai, Maharashtra, India"],
-          ["Hyderabad Cloud", "Hyderabad, India"]
+          ["Hyderabad Cloud", "Hyderabad, India; Austin, TX"]
         ]
       );
     }

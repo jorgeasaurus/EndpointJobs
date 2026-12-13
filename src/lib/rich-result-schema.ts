@@ -77,7 +77,7 @@ const collidingCountryCodes = new Set([
   "EC", "UY", "PY", "BO", "DO", "JM", "PR", "ES"
 ]);
 
-export function inferAddressCountry(job: Job) {
+export function inferAddressCountry(job: Pick<Job, "location" | "mapLocation">) {
   const foldedJobLocation = foldTokens(job.location);
 
   if (isNewMexicoUsLocation(foldedJobLocation)) {

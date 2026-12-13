@@ -186,6 +186,46 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
           country_code: "IN",
           final_url: "https://example.com/jobs/in-6",
           description: "Manage Windows endpoints with SCCM and Intune."
+        },
+        {
+          id: "in-7",
+          job_title: "Endpoint Engineer",
+          company: "Global Office Corp",
+          long_location: "Bengaluru, IN; Austin, TX",
+          locations: [
+            { display_name: "Bengaluru, IN", country_code: "IN" },
+            { display_name: "Austin, TX", country_code: "US" }
+          ],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-7",
+          description: "Manage Windows and macOS endpoints with Intune."
+        },
+        {
+          id: "in-8",
+          job_title: "Endpoint Engineer",
+          company: "Mixed Direct Corp",
+          long_location: "Bengaluru, IN; Austin, TX",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-8",
+          description: "Manage Windows and macOS endpoints with Intune."
+        },
+        {
+          id: "in-9",
+          job_title: "Desktop Engineer",
+          company: "Mixed Cities Corp",
+          cities: ["Noida", "London"],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-9",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-10",
+          job_title: "Intune Engineer",
+          company: "Indiana Guard Corp",
+          short_location: "Indianapolis, IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-10",
+          description: "Manage Windows endpoints with Intune."
         }
       ]
     });
@@ -209,7 +249,11 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
         ["theirstack-in-3", "Pune, Maharashtra, India"],
         ["theirstack-in-4", "Hyderabad, India; Austin, TX"],
         ["theirstack-in-5", "Noida, India; Gurugram, India"],
-        ["theirstack-in-6", "India"]
+        ["theirstack-in-6", "India"],
+        ["theirstack-in-7", "Bengaluru, India; Austin, TX"],
+        ["theirstack-in-8", "Bengaluru, India; Austin, TX"],
+        ["theirstack-in-9", "Noida; London"],
+        ["theirstack-in-10", "Indianapolis, IN"]
       ]
     );
   } finally {

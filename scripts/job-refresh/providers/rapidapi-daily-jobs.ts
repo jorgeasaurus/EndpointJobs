@@ -1,5 +1,10 @@
 import type { Job, Workplace } from "../../../src/types/job";
 
+import {
+  formatQualifiedCountry,
+  joinUniqueLocationParts,
+  qualifyLocationForCountry
+} from "../country-location";
 import { isHighVolumeJobCountry, isSpainJobCountry } from "../high-volume-countries";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -501,77 +506,11 @@ function getRapidApiDailyJobUrl(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | 
     ?? cleanUrl(jsonLd?.url);
 }
 
-const rapidApiDailyCountryQualifiers = {
-  in: {
-    code: "in",
-    label: "India",
-    pattern: /\bindia\b/i,
-    trailingCode: /(?:,\s*[Ii][Nn]|\s+IN)$/
-  },
-  sg: {
-    code: "sg",
-    label: "Singapore",
-    pattern: /\bsingapore\b/i,
-    trailingCode: /(?:,\s*[Ss][Gg]|\s+SG)$/
-  }
-} as const;
-
-function resolveRapidApiDailyCountryQualifier(countryCode: string | undefined) {
-  const normalized = cleanText(countryCode).toLowerCase();
-  if (normalized === "in" || normalized === "india") return rapidApiDailyCountryQualifiers.in;
-  if (normalized === "sg" || normalized === "singapore") return rapidApiDailyCountryQualifiers.sg;
-  return undefined;
-}
-
-function formatRapidApiDailyCountry(countryCode: string | undefined) {
-  const code = cleanText(countryCode);
-  const qualifier = resolveRapidApiDailyCountryQualifier(code);
-  return qualifier ? qualifier.label : code;
-}
-
-function qualifyRapidApiDailyLocation(location: string, countryCode: string | undefined) {
-  const qualifier = resolveRapidApiDailyCountryQualifier(countryCode);
-  if (!qualifier) {
-    return location;
-  }
-
-  return location
-    .split(";")
-    .map((segment) => {
-      const cleaned = cleanText(segment);
-      if (!cleaned) return "";
-      if (cleaned.toLowerCase() === qualifier.code) return qualifier.label;
-
-      const withoutCode = cleanText(cleaned.replace(qualifier.trailingCode, ""));
-      if (!withoutCode) return qualifier.label;
-      return qualifier.pattern.test(withoutCode)
-        ? withoutCode
-        : `${withoutCode}, ${qualifier.label}`;
-    })
-    .filter(Boolean)
-    .join("; ");
-}
-
-function joinUniqueLocationParts(parts: Array<string | undefined>) {
-  const seen = new Set<string>();
-  const unique: string[] = [];
-
-  for (const part of parts) {
-    const cleaned = cleanText(part);
-    const key = cleaned.toLowerCase();
-    if (!cleaned || seen.has(key)) continue;
-    seen.add(key);
-    unique.push(cleaned);
-  }
-
-  return unique.join(", ");
-}
-
 function getRapidApiDailyJobLocation(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | undefined) {
   const direct = joinUniqueLocationParts([
     raw.city,
     raw.state,
-    formatRapidApiDailyCountry(raw.countryCode)
+    formatQualifiedCountry(raw.countryCode)
   ]);
 
   if (direct) {
@@ -583,13 +522,13 @@ function getRapidApiDailyJobLocation(raw: RapidApiDailyJob, jsonLd: RapidApiJson
       const countryCode = location.address?.addressCountry ?? raw.countryCode;
       const name = cleanText(location.name);
       if (name) {
-        return qualifyRapidApiDailyLocation(name, countryCode);
+        return qualifyLocationForCountry(name, countryCode);
       }
 
       return joinUniqueLocationParts([
         location.address?.addressLocality,
         location.address?.addressRegion,
-        formatRapidApiDailyCountry(countryCode)
+        formatQualifiedCountry(countryCode)
       ]);
     })
     .filter(Boolean);

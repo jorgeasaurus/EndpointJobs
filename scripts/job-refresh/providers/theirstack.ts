@@ -1,5 +1,12 @@
 import type { Job, Seniority, Workplace } from "../../../src/types/job";
 
+import {
+  formatQualifiedCountry,
+  joinUniqueLocationParts,
+  qualifyLocationForCountry,
+  qualifyLocationSegments,
+  resolveCountryQualifier
+} from "../country-location";
 import { partitionJobCountryCodes } from "../high-volume-countries";
 import type { ProviderAdapter } from "../provider";
 import { defaultEndpointSearchQueries, monitoredCompanyNames } from "../search-config";
@@ -316,129 +323,109 @@ function parseOptionalBoolean(value: string | undefined) {
   throw new Error(`Invalid boolean value: ${value}`);
 }
 
-const theirStackCountryQualifiers = {
-  in: {
-    code: "in",
-    label: "India",
-    pattern: /\bindia\b/i,
-    trailingCode: /(?:,\s*[Ii][Nn]|\s+IN)$/
-  },
-  sg: {
-    code: "sg",
-    label: "Singapore",
-    pattern: /\bsingapore\b/i,
-    trailingCode: /(?:,\s*[Ss][Gg]|\s+SG)$/
-  }
-} as const;
+function getTheirStackLocationCountryKey(location: TheirStackLocation) {
+  const code = cleanText(location.country_code).toLowerCase();
+  if (code) return code;
+  const name = cleanText(location.country_name).toLowerCase();
+  if (name === "india") return "in";
+  if (name === "singapore") return "sg";
+  return name;
+}
 
-function resolveTheirStackCountryQualifier(
-  countryCode: string | undefined,
-  countryName: string | undefined
+function hasMultipleTheirStackCountries(
+  locations: TheirStackLocation[] | undefined,
+  rawCountryCode: string | undefined,
+  rawCountryName: string | undefined
 ) {
-  const code = cleanText(countryCode).toLowerCase();
-  if (code === "in") return theirStackCountryQualifiers.in;
-  if (code === "sg") return theirStackCountryQualifiers.sg;
+  const keys = new Set<string>();
+  const jobKey = getTheirStackLocationCountryKey({
+    country_code: rawCountryCode,
+    country_name: rawCountryName
+  });
+  if (jobKey) keys.add(jobKey);
 
-  const name = cleanText(countryName).toLowerCase();
-  if (name === "india") return theirStackCountryQualifiers.in;
-  if (name === "singapore") return theirStackCountryQualifiers.sg;
-  return undefined;
-}
-
-function formatTheirStackCountry(countryCode: string | undefined, countryName: string | undefined) {
-  const named = cleanText(countryName);
-  if (named) return named;
-
-  const code = cleanText(countryCode);
-  const qualifier = resolveTheirStackCountryQualifier(code, undefined);
-  return qualifier ? qualifier.label : code;
-}
-
-function joinUniqueLocationParts(parts: Array<string | undefined>) {
-  const seen = new Set<string>();
-  const unique: string[] = [];
-
-  for (const part of parts) {
-    const cleaned = cleanText(part);
-    const key = cleaned.toLowerCase();
-    if (!cleaned || seen.has(key)) continue;
-    seen.add(key);
-    unique.push(cleaned);
+  for (const location of locations ?? []) {
+    const key = getTheirStackLocationCountryKey(location);
+    if (key) keys.add(key);
+    if (keys.size > 1) return true;
   }
 
-  return unique.join(", ");
+  return false;
 }
 
-function qualifyTheirStackLocation(
-  location: string,
-  countryCode: string | undefined,
-  countryName: string | undefined
-) {
-  const qualifier = resolveTheirStackCountryQualifier(countryCode, countryName);
-  if (!qualifier) {
-    return location;
+function formatTheirStackLocationEntry(location: TheirStackLocation, raw: TheirStackJob) {
+  const hasOwnCountry = Boolean(cleanText(location.country_code) || cleanText(location.country_name));
+  const countryCode = hasOwnCountry ? location.country_code : raw.country_code;
+  const countryName = hasOwnCountry ? location.country_name : raw.country;
+  const displayName = cleanText(location.display_name);
+
+  if (displayName) {
+    return qualifyLocationForCountry(displayName, countryCode, countryName);
   }
 
-  return location
-    .split(";")
-    .map((segment) => {
-      const cleaned = cleanText(segment);
-      if (!cleaned) return "";
-      if (cleaned.toLowerCase() === qualifier.code) return qualifier.label;
+  const base = joinUniqueLocationParts([location.name, location.state_code ?? location.state]);
+  if (base && resolveCountryQualifier(countryCode, countryName)) {
+    return qualifyLocationForCountry(base, countryCode, countryName);
+  }
 
-      const withoutCode = cleanText(cleaned.replace(qualifier.trailingCode, ""));
-      if (!withoutCode) return qualifier.label;
-      return qualifier.pattern.test(withoutCode)
-        ? withoutCode
-        : `${withoutCode}, ${qualifier.label}`;
-    })
-    .filter(Boolean)
-    .join("; ");
+  return joinUniqueLocationParts([
+    location.name,
+    location.state_code ?? location.state,
+    formatQualifiedCountry(countryCode, countryName)
+  ]);
 }
 
 function getTheirStackLocation(raw: TheirStackJob) {
-  const direct = cleanText(raw.long_location ?? raw.location ?? raw.short_location);
-
-  if (direct) {
-    return qualifyTheirStackLocation(direct, raw.country_code, raw.country);
-  }
-
   const structured = (raw.locations ?? [])
-    .map((location) => {
-      const hasOwnCountry = Boolean(cleanText(location.country_code) || cleanText(location.country_name));
-      const countryCode = hasOwnCountry ? location.country_code : raw.country_code;
-      const countryName = hasOwnCountry ? location.country_name : raw.country;
-      const displayName = cleanText(location.display_name);
-
-      if (displayName) {
-        return qualifyTheirStackLocation(displayName, countryCode, countryName);
-      }
-
-      return joinUniqueLocationParts([
-        location.name,
-        location.state_code ?? location.state,
-        formatTheirStackCountry(countryCode, countryName)
-      ]);
-    })
+    .map((location) => formatTheirStackLocationEntry(location, raw))
     .filter(Boolean);
 
-  if (structured.length > 0) {
+  const direct = cleanText(raw.long_location ?? raw.location ?? raw.short_location);
+  const hasSgOrInContext =
+    Boolean(resolveCountryQualifier(raw.country_code, raw.country)) ||
+    (raw.locations ?? []).some((location) =>
+      Boolean(resolveCountryQualifier(location.country_code, location.country_name))
+    );
+  const preferStructured =
+    structured.length > 0 &&
+    (
+      !direct ||
+      (
+        hasSgOrInContext &&
+        (
+          direct.includes(";") ||
+          hasMultipleTheirStackCountries(raw.locations, raw.country_code, raw.country)
+        )
+      )
+    );
+
+  if (preferStructured) {
     return structured.slice(0, 2).join("; ");
   }
 
-  const cities = (raw.cities ?? [])
-    .map((city) => cleanText(city))
-    .filter(Boolean)
-    .map((city) => qualifyTheirStackLocation(city, raw.country_code, raw.country));
+  if (direct) {
+    return qualifyLocationForCountry(direct, raw.country_code, raw.country);
+  }
+
+  const cities = qualifyLocationSegments(
+    raw.cities ?? [],
+    raw.country_code,
+    raw.country
+  );
 
   if (cities.length > 0) {
     return cities.slice(0, 2).join("; ");
   }
 
+  const base = joinUniqueLocationParts([raw.city, raw.state_code]);
+  if (base && resolveCountryQualifier(raw.country_code, raw.country)) {
+    return qualifyLocationForCountry(base, raw.country_code, raw.country);
+  }
+
   return joinUniqueLocationParts([
     raw.city,
     raw.state_code,
-    formatTheirStackCountry(raw.country_code, raw.country)
+    formatQualifiedCountry(raw.country_code, raw.country)
   ]);
 }
 
