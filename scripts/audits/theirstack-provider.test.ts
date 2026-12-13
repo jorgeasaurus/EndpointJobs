@@ -105,6 +105,24 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
             country_code: "SG",
             final_url: "https://example.com/jobs/sg-2",
             description: "Manage Intune endpoints across Windows devices."
+          },
+          {
+            id: "sg-3",
+            job_title: "Jamf Engineer",
+            company: "Sentosa IT",
+            long_location: "Central Region",
+            country_code: "SG",
+            final_url: "https://example.com/jobs/sg-3",
+            description: "Manage Jamf Pro endpoints across macOS devices."
+          },
+          {
+            id: "sg-4",
+            job_title: "MDM Engineer",
+            company: "Harbour Cloud",
+            locations: [{ display_name: "SG", country_code: "SG" }],
+            country_code: "SG",
+            final_url: "https://example.com/jobs/sg-4",
+            description: "Manage Intune and Jamf MDM fleets."
           }
         ]
       });
@@ -129,6 +147,45 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
           country_code: "IN",
           final_url: "https://example.com/jobs/in-2",
           description: "Manage Microsoft Intune endpoints."
+        },
+        {
+          id: "in-3",
+          job_title: "Desktop Engineer",
+          company: "Pune Systems",
+          long_location: "Pune, Maharashtra",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-3",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-4",
+          job_title: "Endpoint Administrator",
+          company: "Multi City Tech",
+          locations: [
+            { display_name: "Hyderabad, IN", country_code: "IN" },
+            { display_name: "Austin, TX", country_code: "US" }
+          ],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-4",
+          description: "Manage Windows and macOS endpoints with Intune."
+        },
+        {
+          id: "in-5",
+          job_title: "Client Platform Engineer",
+          company: "Noida Cloud",
+          cities: ["Noida", "Gurugram"],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-5",
+          description: "Manage Jamf and Intune endpoints."
+        },
+        {
+          id: "in-6",
+          job_title: "SCCM Engineer",
+          company: "Bare Code Systems",
+          location: "IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-6",
+          description: "Manage Windows endpoints with SCCM and Intune."
         }
       ]
     });
@@ -145,8 +202,14 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
       [
         ["theirstack-sg-1", "Singapore"],
         ["theirstack-sg-2", "Singapore"],
+        ["theirstack-sg-3", "Central Region, Singapore"],
+        ["theirstack-sg-4", "Singapore"],
         ["theirstack-in-1", "Mumbai, India"],
-        ["theirstack-in-2", "Bengaluru, India"]
+        ["theirstack-in-2", "Bengaluru, India"],
+        ["theirstack-in-3", "Pune, Maharashtra, India"],
+        ["theirstack-in-4", "Hyderabad, India; Austin, TX"],
+        ["theirstack-in-5", "Noida, India; Gurugram, India"],
+        ["theirstack-in-6", "India"]
       ]
     );
   } finally {

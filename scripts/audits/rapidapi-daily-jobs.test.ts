@@ -624,6 +624,18 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
             state: "Maharashtra",
             countryCode: "in",
             skills: ["Intune"]
+          },
+          {
+            title: "MDM Engineer",
+            company: "Hyderabad Cloud",
+            url: "https://example.com/jobs/in-jsonld",
+            jsonLD: {
+              jobLocation: {
+                name: "Hyderabad, IN",
+                address: { addressCountry: "IN" }
+              }
+            },
+            skills: ["Intune"]
           }
         ]
       });
@@ -639,7 +651,8 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
         [
           ["Lion City Tech", "Singapore"],
           ["Harbour Corp", "Central, Singapore"],
-          ["Bengaluru Systems", "Mumbai, Maharashtra, India"]
+          ["Bengaluru Systems", "Mumbai, Maharashtra, India"],
+          ["Hyderabad Cloud", "Hyderabad, India"]
         ]
       );
     }
