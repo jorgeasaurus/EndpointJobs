@@ -572,6 +572,26 @@ const adzunaCurrencies: Record<string, string> = {
   za: "ZAR"
 };
 
+const adzunaCountryQualifiers: Record<string, { label: string; pattern: RegExp }> = {
+  in: { label: "India", pattern: /\bindia\b/i },
+  sg: { label: "Singapore", pattern: /\bsingapore\b/i }
+};
+
+function formatAdzunaLocation(raw: AdzunaJob, country: string) {
+  const base = cleanText(raw.location?.display_name ?? raw.location?.area?.join(", "));
+  const qualifier = adzunaCountryQualifiers[country.trim().toLowerCase()];
+
+  if (!qualifier) {
+    return base;
+  }
+
+  if (!base) {
+    return qualifier.label;
+  }
+
+  return qualifier.pattern.test(base) ? base : `${base}, ${qualifier.label}`;
+}
+
 function normalizeAdzunaJob(raw: AdzunaJob, fetchedAt: Date, country = "us"): Job | null {
   const title = cleanText(raw.title);
   const company = cleanText(raw.company?.display_name);
@@ -582,7 +602,7 @@ function normalizeAdzunaJob(raw: AdzunaJob, fetchedAt: Date, country = "us"): Jo
   }
 
   const description = stripHtml(raw.description ?? "");
-  const location = cleanText(raw.location?.display_name ?? raw.location?.area?.join(", "));
+  const location = formatAdzunaLocation(raw, country);
   const sourceTags = [raw.category?.label, raw.category?.tag, raw.contract_type, raw.contract_time]
     .map(cleanText)
     .filter(Boolean);

@@ -316,19 +316,60 @@ function parseOptionalBoolean(value: string | undefined) {
   throw new Error(`Invalid boolean value: ${value}`);
 }
 
+function formatTheirStackCountry(countryCode: string | undefined, countryName: string | undefined) {
+  const named = cleanText(countryName);
+  if (named) return named;
+
+  const code = cleanText(countryCode);
+  const normalized = code.toLowerCase();
+  if (normalized === "in") return "India";
+  if (normalized === "sg") return "Singapore";
+  return code;
+}
+
+function joinUniqueLocationParts(parts: Array<string | undefined>) {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+
+  for (const part of parts) {
+    const cleaned = cleanText(part);
+    const key = cleaned.toLowerCase();
+    if (!cleaned || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(cleaned);
+  }
+
+  return unique.join(", ");
+}
+
+function qualifyTheirStackDirectLocation(location: string, countryCode: string | undefined) {
+  const code = countryCode?.trim().toLowerCase();
+
+  if (code === "in") {
+    return location.replace(/,\s*in$/i, ", India");
+  }
+
+  if (code === "sg") {
+    const replaced = location.replace(/,\s*sg$/i, ", Singapore");
+    return /^singapore,\s*singapore$/i.test(replaced) ? "Singapore" : replaced;
+  }
+
+  return location;
+}
+
 function getTheirStackLocation(raw: TheirStackJob) {
   const direct = cleanText(raw.long_location ?? raw.location ?? raw.short_location);
 
   if (direct) {
-    return direct;
+    return qualifyTheirStackDirectLocation(direct, raw.country_code);
   }
 
   const structured = (raw.locations ?? [])
-    .map((location) => cleanText(location.display_name) || cleanText([
+    .map((location) => cleanText(location.display_name) || joinUniqueLocationParts([
       location.name,
       location.state_code ?? location.state,
-      location.country_code ?? location.country_name
-    ].filter(Boolean).join(", ")))
+      formatTheirStackCountry(location.country_code, location.country_name)
+    ]))
     .filter(Boolean);
 
   if (structured.length > 0) {
@@ -341,7 +382,11 @@ function getTheirStackLocation(raw: TheirStackJob) {
     return cities.slice(0, 2).join("; ");
   }
 
-  return cleanText([raw.city, raw.state_code, raw.country_code ?? raw.country].filter(Boolean).join(", "));
+  return joinUniqueLocationParts([
+    raw.city,
+    raw.state_code,
+    formatTheirStackCountry(raw.country_code, raw.country)
+  ]);
 }
 
 function inferTheirStackWorkplace(raw: TheirStackJob): Workplace | undefined {

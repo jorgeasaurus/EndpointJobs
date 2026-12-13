@@ -21,6 +21,8 @@ test("LinkedIn primary location filter treats blank env as unset", () => {
 
   delete process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
 
   try {
     process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER = "";
@@ -43,6 +45,8 @@ test("LinkedIn Spain location filter treats blank env as unset", () => {
   process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER =
     '"United States" OR "Germany" OR "Remote"';
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
 
   try {
     process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER = "";
@@ -59,7 +63,7 @@ test("LinkedIn Spain location filter treats blank env as unset", () => {
   }
 });
 
-test("LinkedIn location filters keep US/EU/Remote separate from Spain and LATAM batches", () => {
+test("LinkedIn location filters keep US/EU/Remote separate from Spain, LATAM, Singapore, and India batches", () => {
   const originalEnv = { ...process.env };
 
   process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER =
@@ -68,23 +72,35 @@ test("LinkedIn location filters keep US/EU/Remote separate from Spain and LATAM 
     '"Spain" OR "Madrid" OR "Barcelona"';
   process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER =
     '"Ecuador" OR "Puerto Rico" OR "Caribbean"';
+  process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER = '"Singapore"';
+  process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER =
+    '"India" OR "Bengaluru" OR "Hyderabad"';
 
   try {
     assert.deepEqual(getRapidApiLinkedInLocationFilters(), [
       '"United States" OR "Germany" OR "Remote"',
       '"Spain" OR "Madrid" OR "Barcelona"',
-      '"Ecuador" OR "Puerto Rico" OR "Caribbean"'
+      '"Ecuador" OR "Puerto Rico" OR "Caribbean"',
+      '"Singapore"',
+      '"India" OR "Bengaluru" OR "Hyderabad"'
     ]);
     assert.equal(
       getRapidApiLinkedInLocationFilters()[0]?.includes("Spain"),
       false
     );
+    process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER = "   ";
+    process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER = "";
+    assert.deepEqual(getRapidApiLinkedInLocationFilters(), [
+      '"United States" OR "Germany" OR "Remote"',
+      '"Spain" OR "Madrid" OR "Barcelona"',
+      '"Ecuador" OR "Puerto Rico" OR "Caribbean"'
+    ]);
   } finally {
     restoreProcessEnv(originalEnv);
   }
 });
 
-test("LinkedIn searches each title against primary, Spain, and LATAM batches", async () => {
+test("LinkedIn searches each title against primary, Spain, LATAM, Singapore, and India batches", async () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...process.env };
   const urls: URL[] = [];
@@ -97,6 +113,9 @@ test("LinkedIn searches each title against primary, Spain, and LATAM batches", a
     '"Spain" OR "Madrid"';
   process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER =
     '"Ecuador" OR "Caribbean"';
+  process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER = '"Singapore"';
+  process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER =
+    '"India" OR "Bengaluru"';
   process.env.JOB_RAPIDAPI_LINKEDIN_LIMIT = "25";
   process.env.JOB_RAPIDAPI_LINKEDIN_MAX_PAGES = "1";
   globalThis.fetch = async (input) => {
@@ -114,7 +133,7 @@ test("LinkedIn searches each title against primary, Spain, and LATAM batches", a
     restoreProcessEnv(originalEnv);
   }
 
-  assert.equal(urls.length, 3);
+  assert.equal(urls.length, 5);
   assert.equal(urls[0]?.searchParams.get("limit"), "25");
   assert.equal(
     urls[0]?.searchParams.get("location_filter"),
@@ -128,6 +147,14 @@ test("LinkedIn searches each title against primary, Spain, and LATAM batches", a
     urls[2]?.searchParams.get("location_filter"),
     '"Ecuador" OR "Caribbean"'
   );
+  assert.equal(
+    urls[3]?.searchParams.get("location_filter"),
+    '"Singapore"'
+  );
+  assert.equal(
+    urls[4]?.searchParams.get("location_filter"),
+    '"India" OR "Bengaluru"'
+  );
 });
 
 test("LinkedIn preserves encoded literal placeholders through normalization", async () => {
@@ -138,6 +165,8 @@ test("LinkedIn preserves encoded literal placeholders through normalization", as
   process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER = "United States";
   delete process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
   process.env.JOB_RAPIDAPI_LINKEDIN_MAX_PAGES = "1";
   globalThis.fetch = async () => Response.json([{
     title: "Endpoint Engineer",

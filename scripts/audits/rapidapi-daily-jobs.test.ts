@@ -110,6 +110,8 @@ test("RapidAPI Daily keeps salary-required empty queries for US/EU and relaxes S
     assert.deepEqual(getRapidApiDailyJobsQueries("ar"), [...defaultRapidApiDailyTitleTerms]);
     assert.deepEqual(getRapidApiDailyJobsQueries("ec"), [...defaultRapidApiDailyTitleTerms]);
     assert.deepEqual(getRapidApiDailyJobsQueries("pr"), [...defaultRapidApiDailyTitleTerms]);
+    assert.deepEqual(getRapidApiDailyJobsQueries("sg"), [...defaultRapidApiDailyTitleTerms]);
+    assert.deepEqual(getRapidApiDailyJobsQueries("in"), [...defaultRapidApiDailyTitleTerms]);
     assert.deepEqual(getRapidApiDailyJobsSearchQueries("es"), [
       joinRapidApiDailyTitleTerms([...defaultRapidApiDailyTitleTerms])
     ]);
@@ -126,6 +128,8 @@ test("RapidAPI Daily keeps salary-required empty queries for US/EU and relaxes S
     assert.equal(getRapidApiDailyJobsHasSalary("es"), "false");
     assert.equal(getRapidApiDailyJobsHasSalary("mx"), "false");
     assert.equal(getRapidApiDailyJobsHasSalary("do"), "false");
+    assert.equal(getRapidApiDailyJobsHasSalary("sg"), "false");
+    assert.equal(getRapidApiDailyJobsHasSalary("in"), "false");
   } finally {
     restoreProcessEnv(originalEnv);
   }
@@ -201,6 +205,8 @@ test("RapidAPI Daily pagination helpers keep US/EU conservative and raise Spain/
     assert.equal(getRapidApiDailyJobsMaxPages("de"), 1);
     assert.equal(getRapidApiDailyJobsMaxPages("es"), 5);
     assert.equal(getRapidApiDailyJobsMaxPages("mx"), 3);
+    assert.equal(getRapidApiDailyJobsMaxPages("sg"), 3);
+    assert.equal(getRapidApiDailyJobsMaxPages("in"), 3);
   } finally {
     restoreProcessEnv(originalEnv);
   }
@@ -572,6 +578,69 @@ test("RapidAPI Daily keeps Intune/MDM titles and drops generic IT rows without l
       );
       assert.ok(
         surviving.every((job) => !job.tags.some((tag) => tag.includes("intune,jamf,mdm,uem,endpoint")))
+      );
+    }
+  );
+});
+
+test("RapidAPI Daily expands in and sg country codes so India does not collide with Indiana", async () => {
+  await withRapidApiEnv(
+    {
+      JOB_RAPIDAPI_COUNTRY_CODES: "sg,in",
+      JOB_RAPIDAPI_LATAM_MAX_PAGES: "1"
+    },
+    async (input) => {
+      const country = new URL(String(input)).searchParams.get("countryCode");
+      if (country === "sg") {
+        return Response.json({
+          result: [
+            {
+              title: "Endpoint Engineer",
+              company: "Lion City Tech",
+              url: "https://example.com/jobs/sg-intune",
+              city: "Singapore",
+              countryCode: "sg",
+              skills: ["Intune"]
+            },
+            {
+              title: "MDM Engineer",
+              company: "Harbour Corp",
+              url: "https://example.com/jobs/sg-central",
+              city: "Central",
+              countryCode: "sg",
+              skills: ["Jamf"]
+            }
+          ]
+        });
+      }
+
+      return Response.json({
+        result: [
+          {
+            title: "Intune Endpoint Engineer",
+            company: "Bengaluru Systems",
+            url: "https://example.com/jobs/in-intune",
+            city: "Mumbai",
+            state: "Maharashtra",
+            countryCode: "in",
+            skills: ["Intune"]
+          }
+        ]
+      });
+    },
+    async () => {
+      const jobs = (await rapidApiDailyJobsProvider.fetchJobs({
+        url: rapidApiDailyJobsProvider.defaultUrl,
+        fetchedAt: new Date("2026-12-13T12:00:00.000Z")
+      })).filter((job) => job !== null);
+
+      assert.deepEqual(
+        jobs.map((job) => [job.company, job.location]),
+        [
+          ["Lion City Tech", "Singapore"],
+          ["Harbour Corp", "Central, Singapore"],
+          ["Bengaluru Systems", "Mumbai, Maharashtra, India"]
+        ]
       );
     }
   );

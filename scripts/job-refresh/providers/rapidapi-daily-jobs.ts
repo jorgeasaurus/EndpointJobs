@@ -501,19 +501,48 @@ function getRapidApiDailyJobUrl(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | 
     ?? cleanUrl(jsonLd?.url);
 }
 
+function formatRapidApiDailyCountry(countryCode: string | undefined) {
+  const code = cleanText(countryCode);
+  const normalized = code.toLowerCase();
+
+  // Expand IN and SG so India never collides with Indiana (IN) and Singapore stays explicit.
+  if (normalized === "in") return "India";
+  if (normalized === "sg") return "Singapore";
+  return code;
+}
+
+function joinUniqueLocationParts(parts: Array<string | undefined>) {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+
+  for (const part of parts) {
+    const cleaned = cleanText(part);
+    const key = cleaned.toLowerCase();
+    if (!cleaned || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(cleaned);
+  }
+
+  return unique.join(", ");
+}
+
 function getRapidApiDailyJobLocation(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | undefined) {
-  const direct = cleanText([raw.city, raw.state, raw.countryCode].filter(Boolean).join(", "));
+  const direct = joinUniqueLocationParts([
+    raw.city,
+    raw.state,
+    formatRapidApiDailyCountry(raw.countryCode)
+  ]);
 
   if (direct) {
     return direct;
   }
 
   const locations = toArray(jsonLd?.jobLocation)
-    .map((location) => cleanText(location.name) || cleanText([
+    .map((location) => cleanText(location.name) || joinUniqueLocationParts([
       location.address?.addressLocality,
       location.address?.addressRegion,
-      location.address?.addressCountry
-    ].filter(Boolean).join(", ")))
+      formatRapidApiDailyCountry(location.address?.addressCountry)
+    ]))
     .filter(Boolean);
 
   return locations.slice(0, 2).join("; ");

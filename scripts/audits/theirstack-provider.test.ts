@@ -14,18 +14,21 @@ function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   Object.assign(process.env, originalEnv);
 }
 
-test("TheirStack splits US/EU, Spain, and LATAM country codes into separate limit batches", () => {
+test("TheirStack splits US/EU, Spain, LATAM, Singapore, and India country codes into separate limit batches", () => {
   assert.deepEqual(
-    partitionJobCountryCodes(["US", "CH", "IT", "ES", "FR", "DE", "BR", "AR", "MX", "EC", "PR"]),
+    partitionJobCountryCodes(["US", "CH", "IT", "ES", "FR", "DE", "BR", "AR", "MX", "EC", "PR", "SG", "IN"]),
     [
       ["US", "CH", "IT", "FR", "DE"],
       ["ES"],
-      ["BR", "AR", "MX", "EC", "PR"]
+      ["BR", "AR", "MX", "EC", "PR"],
+      ["SG"],
+      ["IN"]
     ]
   );
   assert.deepEqual(partitionJobCountryCodes(["US", "DE"]), [["US", "DE"]]);
   assert.deepEqual(partitionJobCountryCodes(["ES"]), [["ES"]]);
   assert.deepEqual(partitionJobCountryCodes(["AR", "EC", "DO"]), [["AR", "EC", "DO"]]);
+  assert.deepEqual(partitionJobCountryCodes(["SG", "IN"]), [["SG"], ["IN"]]);
 });
 
 test("TheirStack role search posts one request per country batch", async () => {
@@ -65,6 +68,91 @@ test("TheirStack role search posts one request per country batch", async () => {
   assert.equal(bodies[0]?.limit, 25);
   assert.equal(bodies[1]?.limit, 25);
   assert.equal(bodies[2]?.limit, 25);
+});
+
+test("TheirStack normalizes IN and SG country codes to India and Singapore", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+
+  Object.assign(process.env, {
+    THEIRSTACK_API_KEY: "test-key",
+    JOB_THEIRSTACK_TITLE_QUERIES: "endpoint engineer",
+    JOB_THEIRSTACK_COMPANY_NAMES: " ",
+    JOB_THEIRSTACK_COUNTRY_CODES: "SG,IN",
+    JOB_THEIRSTACK_MAX_PAGES: "1"
+  });
+
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { job_country_code_or?: string[] };
+    const country = body.job_country_code_or?.[0];
+    if (country === "SG") {
+      return Response.json({
+        data: [
+          {
+            id: "sg-1",
+            job_title: "Endpoint Engineer",
+            company: "Merlion Tech",
+            city: "Singapore",
+            country_code: "SG",
+            final_url: "https://example.com/jobs/sg-1",
+            description: "Manage Intune and Jamf endpoints across Windows and macOS fleets."
+          },
+          {
+            id: "sg-2",
+            job_title: "Intune Engineer",
+            company: "Marina Systems",
+            short_location: "Singapore, SG",
+            country_code: "SG",
+            final_url: "https://example.com/jobs/sg-2",
+            description: "Manage Intune endpoints across Windows devices."
+          }
+        ]
+      });
+    }
+
+    return Response.json({
+      data: [
+        {
+          id: "in-1",
+          job_title: "Endpoint Engineer",
+          company: "Deccan Cloud",
+          city: "Mumbai",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-1",
+          description: "Manage Microsoft Intune and SCCM endpoints."
+        },
+        {
+          id: "in-2",
+          job_title: "Intune Engineer",
+          company: "Bengaluru Corp",
+          short_location: "Bengaluru, IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-2",
+          description: "Manage Microsoft Intune endpoints."
+        }
+      ]
+    });
+  };
+
+  try {
+    const jobs = (await theirStackProvider.fetchJobs({
+      url: theirStackProvider.defaultUrl,
+      fetchedAt: new Date("2026-12-13T12:00:00.000Z")
+    })).filter((job) => job !== null);
+
+    assert.deepEqual(
+      jobs.map((job) => [job.id, job.location]),
+      [
+        ["theirstack-sg-1", "Singapore"],
+        ["theirstack-sg-2", "Singapore"],
+        ["theirstack-in-1", "Mumbai, India"],
+        ["theirstack-in-2", "Bengaluru, India"]
+      ]
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreProcessEnv(originalEnv);
+  }
 });
 
 test("TheirStack uses a non-negative integer maximum age or the default", async () => {

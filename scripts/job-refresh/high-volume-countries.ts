@@ -8,20 +8,34 @@ export function isSpainJobCountry(countryCode: string) {
   return countryCode.trim().toLowerCase() === "es";
 }
 
+export function isSingaporeJobCountry(countryCode: string) {
+  return countryCode.trim().toLowerCase() === "sg";
+}
+
+export function isIndiaJobCountry(countryCode: string) {
+  return countryCode.trim().toLowerCase() === "in";
+}
+
 export function partitionJobCountryCodes(countryCodes: string[]) {
   const primary: string[] = [];
   const spain: string[] = [];
   const secondary: string[] = [];
+  const singapore: string[] = [];
+  const india: string[] = [];
 
   for (const countryCode of countryCodes) {
     if (isSpainJobCountry(countryCode)) {
       spain.push(countryCode);
     } else if (isHighVolumeJobCountry(countryCode)) {
       primary.push(countryCode);
+    } else if (isSingaporeJobCountry(countryCode)) {
+      singapore.push(countryCode);
+    } else if (isIndiaJobCountry(countryCode)) {
+      india.push(countryCode);
     } else {
       secondary.push(countryCode);
     }
   }
 
-  return [primary, spain, secondary].filter((batch) => batch.length > 0);
+  return [primary, spain, secondary, singapore, india].filter((batch) => batch.length > 0);
 }

@@ -50,3 +50,11 @@ test("German DE suffixes are not labeled as Delaware", () => {
   assert.equal(inferAddressCountry(makeJob({ location: "Lewes, DE", mapLocation: undefined })), "US");
   assert.equal(inferAddressCountry(makeJob({ location: "Rue de la Paix, Paris", mapLocation: undefined })), undefined);
 });
+
+test("Singapore and India infer SG and IN without breaking Indiana US listings", () => {
+  assert.equal(inferAddressCountry(makeJob({ location: "Singapore", mapLocation: undefined })), "SG");
+  assert.equal(inferAddressCountry(makeJob({ location: "Central Region, Singapore", mapLocation: undefined })), "SG");
+  assert.equal(inferAddressCountry(makeJob({ location: "Mumbai, Maharashtra, India", mapLocation: undefined })), "IN");
+  assert.equal(inferAddressCountry(makeJob({ location: "Bengaluru, India", mapLocation: undefined })), "IN");
+  assert.equal(inferAddressCountry(makeJob({ location: "Indianapolis, IN", mapLocation: undefined })), "US");
+});
