@@ -39,7 +39,7 @@ test("an opened job records one view through the views route", { timeout: 60_000
 async function withBrowser(run: (browser: Browser) => Promise<void>) {
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     await run(browser);

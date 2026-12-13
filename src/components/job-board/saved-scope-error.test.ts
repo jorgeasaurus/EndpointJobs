@@ -28,7 +28,7 @@ test("a failed saved-jobs request keeps the last results and the Saved jobs only
   });
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
 
   try {

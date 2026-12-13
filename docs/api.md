@@ -67,6 +67,7 @@ GET /api/jobs?tools=Jamf&platforms=macOS&minSalary=150000&page=1&limit=20
     "q": null,
     "platforms": ["macOS"],
     "tools": ["Jamf"],
+    "metroAreas": [],
     "location": null,
     "workplace": null,
     "sponsorship": null,
@@ -93,6 +94,7 @@ GET /api/jobs?tools=Jamf&platforms=macOS&minSalary=150000&page=1&limit=20
 | `q` | Search text, 1–200 characters |
 | `platforms` | Comma-separated: `macOS`, `Windows`, `iOS`, `Android`, `Linux` |
 | `tools` | Comma-separated endpoint tools, such as `Jamf`, `Intune`, or `SCCM` |
+| `metroAreas` | Pipe-separated metro areas listed in the OpenAPI enum, such as `London, UK\|Berlin, Germany` |
 | `location` | City, state, or country text, 1–200 characters |
 | `workplace` | `Remote`, `Hybrid`, or `On-site` |
 | `sponsorship` | `available`, `case-by-case`, `unavailable`, or `not-stated` |

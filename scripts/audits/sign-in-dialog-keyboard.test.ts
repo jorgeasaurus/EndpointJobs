@@ -12,7 +12,7 @@ const errorCopy = "Sign-in could not start. Try again in a moment.";
 test("keyboard activation of a provider keeps the dialog and its error open", async () => {
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -85,7 +85,7 @@ test("opening the sign-in dialog focuses Continue with Google after the provider
   const css = readFileSync(new URL("../../src/app/auth-menu.css", import.meta.url), "utf8");
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? "/usr/bin/google-chrome"
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : { channel: "chrome" })
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

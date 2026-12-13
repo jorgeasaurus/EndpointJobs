@@ -14,16 +14,14 @@ async function openAdvanced(page: Page) {
   await expect(page.locator("details.advanced-filters")).toHaveAttribute("open", "");
 }
 
-test("[BOARD-02] coverage rail", async ({ page }, info) => {
+test("[BOARD-02] coverage rail", async ({ page }) => {
   const payload = await (await page.request.get("/api/board")).json() as {
     trackedJobsCount: number;
     total: number;
     metrics: { mappedJobsCount: number; remoteJobsCount: number; salaryJobsCount: number };
   };
   await openBoard(page);
-  const rail = info.project.name === "mobile"
-    ? page.locator(".search-coverage-mobile .command-status")
-    : page.locator(".command-layout > .command-status");
+  const rail = page.locator("details.search-coverage-mobile .command-status");
   await expect(rail).toContainText("tracked roles");
   await expect(rail).toHaveAttribute("aria-label", "Search coverage status");
   const labelled = rail.locator(".status-total");
@@ -32,13 +30,14 @@ test("[BOARD-02] coverage rail", async ({ page }, info) => {
   await expect(rail).toContainText("Mapped");
   await expect(rail).toContainText("Remote / hybrid");
   await expect(rail).toContainText("Salary shown");
-  if (info.project.name === "desktop") await expect(rail).toBeVisible();
+  await page.locator("details.search-coverage-mobile > summary").click();
+  await expect(rail).toBeVisible();
 });
 
 test("[BOARD-03] coverage disclosure", async ({ page }) => {
   await openBoard(page);
   const details = page.locator("details.search-coverage-mobile");
-  await expect(details.locator("summary")).toHaveText("Coverage stats");
+  await expect(details.locator("summary")).toContainText("Board insights");
   await expect(details).not.toHaveAttribute("open", "");
   if (await details.isVisible()) {
     await details.locator("summary").click();
@@ -234,6 +233,7 @@ test("[FILT-13] scrolled chips sit against the header", async ({ page }, info) =
     await expect(page.getByRole("heading", { level: 1, name: /endpoint opportunities/i })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expect(page.locator(".sticky-active-filters")).toContainText("Seattle, WA");
+    await page.locator("details.advanced-filters > summary").click();
     await expect(page.locator("details.advanced-filters")).toHaveAttribute("open", "");
     const expanded = await scrollUntilChipsStick(page);
     expect(expanded.gap, `${width}px filters expanded`).toBeGreaterThanOrEqual(-1);
@@ -347,7 +347,7 @@ test("[FILT-18] advanced filters start closed", async ({ page }) => {
   await expect(details).not.toHaveAttribute("open", "");
   await expect(details.locator("summary")).toContainText("Optional");
   await page.goto("/board?seniority=Senior");
-  await expect(details).toHaveAttribute("open", "");
+  await expect(details).not.toHaveAttribute("open", "");
   await expect(details.locator("summary")).toContainText("1 active");
 });
 
@@ -378,7 +378,7 @@ test("[SORT-01] sort controls", async ({ page }) => {
 test("[PAGE-01] board pages", async ({ page }) => {
   await openBoard(page);
   const bars = page.getByRole("navigation", { name: "Job result pages" });
-  await expect(bars).toHaveCount(2);
+  await expect(bars).toHaveCount(1);
   await expect(bars.first()).toContainText(/Showing \d+-\d+ of /);
   await expect(bars.first().getByRole("button", { name: "Go to previous job page" })).toBeDisabled();
   const pageTwo = bars.first().getByRole("button", { name: "Go to job page 2" });

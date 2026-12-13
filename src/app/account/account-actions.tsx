@@ -36,7 +36,7 @@ export function AccountActionButton({ action }: { action: keyof typeof accountAc
 
   return (
     <div className="account-actions">
-      <button className="compare-button" type="button" onClick={() => void click()}>
+      <button className="action-button" type="button" onClick={() => void click()}>
         {label}
       </button>
       {error ? <p className="account-error" role="alert">{error}</p> : null}
@@ -78,7 +78,7 @@ export function DeleteAccountForm() {
         value={confirmation}
         onChange={(event) => setConfirmation(event.currentTarget.value)}
       />
-      <button className="compare-button" type="submit" disabled={!confirmed}>
+      <button className="action-button" type="submit" disabled={!confirmed}>
         Delete account
       </button>
       {error ? <p className="account-error" role="alert">{error}</p> : null}
