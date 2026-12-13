@@ -226,6 +226,78 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
           country_code: "IN",
           final_url: "https://example.com/jobs/in-10",
           description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-11",
+          job_title: "Endpoint Engineer",
+          company: "Carmel Guard Corp",
+          short_location: "Carmel, IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-11",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-12",
+          job_title: "Endpoint Engineer",
+          company: "Fort Wayne Guard Corp",
+          long_location: "Bengaluru, India; Fort Wayne, IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-12",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-13",
+          job_title: "Intune Engineer",
+          company: "Tamil Nadu Tech",
+          short_location: "Chennai, TN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-13",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-14",
+          job_title: "Intune Engineer",
+          company: "Tamil Nadu Code Tech",
+          short_location: "Chennai, TN, IN",
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-14",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-15",
+          job_title: "Endpoint Engineer",
+          company: "Indian Region Codes Corp",
+          locations: [
+            { display_name: "Dehradun, UK", country_code: "IN" },
+            { display_name: "Chandigarh, CH", country_code: "IN" }
+          ],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-15",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-16",
+          job_title: "Desktop Engineer",
+          company: "More Indian Regions Corp",
+          locations: [
+            { display_name: "Patna, BR", country_code: "IN" },
+            { display_name: "Panaji, GA", country_code: "IN" }
+          ],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-16",
+          description: "Manage Windows endpoints with Intune."
+        },
+        {
+          id: "in-17",
+          job_title: "MDM Engineer",
+          company: "Nagaland Uttarakhand Corp",
+          locations: [
+            { display_name: "Kohima, NL", country_code: "IN" },
+            { display_name: "Dehradun, UT", country_code: "IN" }
+          ],
+          country_code: "IN",
+          final_url: "https://example.com/jobs/in-17",
+          description: "Manage Windows endpoints with Intune."
         }
       ]
     });
@@ -253,7 +325,14 @@ test("TheirStack normalizes IN and SG country codes to India and Singapore", asy
         ["theirstack-in-7", "Bengaluru, India; Austin, TX"],
         ["theirstack-in-8", "Bengaluru, India; Austin, TX"],
         ["theirstack-in-9", "Noida; London"],
-        ["theirstack-in-10", "Indianapolis, IN"]
+        ["theirstack-in-10", "Indianapolis, IN"],
+        ["theirstack-in-11", "Carmel, IN"],
+        ["theirstack-in-12", "Bengaluru, India; Fort Wayne, IN"],
+        ["theirstack-in-13", "Chennai, TN, India"],
+        ["theirstack-in-14", "Chennai, TN, India"],
+        ["theirstack-in-15", "Dehradun, UK, India; Chandigarh, CH, India"],
+        ["theirstack-in-16", "Patna, BR, India; Panaji, GA, India"],
+        ["theirstack-in-17", "Kohima, NL, India; Dehradun, UT, India"]
       ]
     );
   } finally {

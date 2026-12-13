@@ -609,6 +609,18 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
               city: "Central",
               countryCode: "sg",
               skills: ["Jamf"]
+            },
+            {
+              title: "Intune Engineer",
+              company: "Marina JSONLD",
+              url: "https://example.com/jobs/sg-jsonld",
+              jsonLD: {
+                jobLocation: {
+                  name: "Central Region",
+                  address: { addressCountry: "Singapore" }
+                }
+              },
+              skills: ["Intune"]
             }
           ]
         });
@@ -632,7 +644,7 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
             jsonLD: {
               jobLocation: {
                 name: "Hyderabad, IN; Austin, TX",
-                address: { addressCountry: "IN" }
+                address: { addressCountry: "India" }
               }
             },
             skills: ["Intune"]
@@ -651,6 +663,7 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
         [
           ["Lion City Tech", "Singapore"],
           ["Harbour Corp", "Central, Singapore"],
+          ["Marina JSONLD", "Central Region, Singapore"],
           ["Bengaluru Systems", "Mumbai, Maharashtra, India"],
           ["Hyderabad Cloud", "Hyderabad, India; Austin, TX"]
         ]
