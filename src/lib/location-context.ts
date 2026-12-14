@@ -1,9 +1,24 @@
 // These guards accept normalized, lowercase location tokens.
+const trailingUsCountryOrZipPattern =
+  / (?:\d{5}(?: \d{4})?|united states(?: of america)?|usa|us|u s a|u s)$/;
+const trailingUsLocationNoisePattern =
+  / (?:\d{5}(?: \d{4})?|united states(?: of america)?|usa|us|u s a|u s|remote|hybrid|on site|onsite|in person)$/;
+
+function stripTrailingPattern(location: string, pattern: RegExp) {
+  let current = location;
+  while (true) {
+    const next = current.replace(pattern, "");
+    if (next === current) return current;
+    current = next;
+  }
+}
+
 function stripUsCountryAndZip(location: string) {
-  return location
-    .replace(/ \d{5}(?: \d{4})?$/, "")
-    .replace(/ (?:us|usa|united states(?: of america)?)$/, "")
-    .replace(/ \d{5}(?: \d{4})?$/, "");
+  return stripTrailingPattern(location, trailingUsCountryOrZipPattern);
+}
+
+export function stripUsLocationTail(location: string) {
+  return stripTrailingPattern(location, trailingUsLocationNoisePattern);
 }
 
 const usStateNames = new Set(
@@ -40,8 +55,12 @@ export function isAmbiguousPanamaCity(normalizedLocation: string) {
 
 const usCountryPattern = /(?:^| )(?:united states(?: of america)?|usa|us|u s a|u s)(?: |$)/;
 
+export function hasUsCountryToken(normalizedLocation: string) {
+  return usCountryPattern.test(normalizedLocation);
+}
+
 export function hasUsLocationContext(normalizedLocation: string) {
-  if (getUsStateSuffix(normalizedLocation) || usCountryPattern.test(normalizedLocation)) {
+  if (getUsStateSuffix(normalizedLocation) || hasUsCountryToken(normalizedLocation)) {
     return true;
   }
 

@@ -1,10 +1,12 @@
 import {
   getUsStateNameSuffix,
   getUsStateSuffix,
+  hasUsCountryToken,
   isUsStateOnlyQualifier,
   isAmbiguousPanamaCity,
   isJamaicaUsNeighborhood,
-  isNewMexicoUsLocation
+  isNewMexicoUsLocation,
+  stripUsLocationTail
 } from "@/lib/location-context";
 import type { JobMapLocation } from "@/types/job";
 
@@ -738,19 +740,18 @@ function isInternationalCityWithExplicitUsState(
     return false;
   }
 
-  const normalizedWithoutWorkplace = normalizedLocation.replace(
-    /(?: (?:remote|hybrid|on site|onsite))+$/,
-    ""
-  );
-  const state = getUsStateSuffix(normalizedWithoutWorkplace);
-  const stateName = getUsStateNameSuffix(normalizedWithoutWorkplace);
+  const strippedTail = stripUsLocationTail(normalizedLocation);
+  const state = getUsStateSuffix(strippedTail);
+  const stateName = getUsStateNameSuffix(strippedTail);
+  const explicitUsCountry = hasUsCountryToken(normalizedLocation);
   // German cities may use DE as a country code, and Indian locations may use IN
-  // as a country code (or TN for Chennai, Tamil Nadu); spelled-out US state
-  // names and other abbreviations retain the full US-state collision check.
+  // as a country code (or TN for Chennai, Tamil Nadu) unless an explicit US
+  // country token is present; spelled-out US state names and other
+  // abbreviations retain the full US-state collision check.
   return (state !== undefined || stateName !== undefined || hasAdjacentUsState)
-    && !(state === "de" && label.endsWith(", Germany"))
-    && !(state === "in" && (label === "India" || label.endsWith(", India")))
-    && !(state === "tn" && label === "Chennai, India");
+    && !(!explicitUsCountry && state === "de" && label.endsWith(", Germany"))
+    && !(!explicitUsCountry && state === "in" && (label === "India" || label.endsWith(", India")))
+    && !(!explicitUsCountry && state === "tn" && label === "Chennai, India");
 }
 
 const usStateGuardedInternationalCountries = [

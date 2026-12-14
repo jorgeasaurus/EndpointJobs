@@ -367,6 +367,11 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Singapore; MI"), undefined);
     assertEqual(resolveJobMapLocation("Singapore, Michigan"), undefined);
     assertEqual(resolveJobMapLocation("Singapore, Michigan (Remote)"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Hybrid, US"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Remote, U.S."), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Remote, US")?.label, "United States");
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, U.S."), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, U.S.A."), undefined);
     assertEqual(resolveJobMapLocation("Singapore, Michigan 49453, US"), undefined);
     for (const [location, label] of [
       ["Bengaluru, IN", "Bengaluru, India"],
@@ -402,11 +407,15 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Indore; WV"), undefined);
     assertEqual(resolveJobMapLocation("Indore, West Virginia"), undefined);
     assertEqual(resolveJobMapLocation("Indore, West Virginia 25111"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia (Remote) 25111"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, WV, Hybrid, U.S.A."), undefined);
     assertEqual(resolveJobMapLocation("India, TX"), undefined);
     assertEqual(resolveJobMapLocation("India, Texas"), undefined);
     assertEqual(resolveJobMapLocation("Bengaluru, Indiana"), undefined);
+    assertEqual(resolveJobMapLocation("Bengaluru, IN, U.S."), undefined);
     assertEqual(resolveJobMapLocation("Chennai, Tennessee"), undefined);
     assertEqual(resolveJobMapLocation("Berlin, Delaware"), undefined);
+    assertEqual(resolveJobMapLocation("Berlin, DE, U.S."), undefined);
     assertEqual(resolveJobMapLocation("12 locations"), undefined);
     assertIncludes(sources.mapLocation, "locationCoordinates");
     assertIncludes(sources.mapLocation, "searchableLocationCoordinates");
