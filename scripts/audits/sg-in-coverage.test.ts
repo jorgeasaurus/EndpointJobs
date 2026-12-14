@@ -115,13 +115,14 @@ test("Adzuna queries Singapore and India with per-country queries, SGD/INR curre
     jobs.map((job) => ({
       id: job.id,
       location: job.location,
+      mapLabel: job.mapLocation?.label,
       currency: job.salary?.currency
     })),
     [
-      { id: "adzuna-sg-1", location: "Central Region, Singapore", currency: "SGD" },
-      { id: "adzuna-sg-2", location: "Singapore", currency: undefined },
-      { id: "adzuna-in-1", location: "Mumbai, Maharashtra, India", currency: "INR" },
-      { id: "adzuna-in-2", location: "Bengaluru, India", currency: undefined }
+      { id: "adzuna-sg-1", location: "Central Region, Singapore", mapLabel: "Singapore", currency: "SGD" },
+      { id: "adzuna-sg-2", location: "Singapore", mapLabel: "Singapore", currency: undefined },
+      { id: "adzuna-in-1", location: "Mumbai, Maharashtra, India", mapLabel: "Mumbai, India", currency: "INR" },
+      { id: "adzuna-in-2", location: "Bengaluru, India", mapLabel: "Bengaluru, India", currency: undefined }
     ]
   );
 });

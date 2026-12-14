@@ -1,9 +1,12 @@
 import {
+  getUsStateNameSuffix,
   getUsStateSuffix,
+  hasUsCountryToken,
   isUsStateOnlyQualifier,
   isAmbiguousPanamaCity,
   isJamaicaUsNeighborhood,
-  isNewMexicoUsLocation
+  isNewMexicoUsLocation,
+  stripUsLocationTail
 } from "@/lib/location-context";
 import type { JobMapLocation } from "@/types/job";
 
@@ -605,7 +608,18 @@ const locationCoordinates: Coordinate[] = [
   { label: "Australia", latitude: -25.2744, longitude: 133.7751, keys: ["australia", "remote australia", "australian remote"] },
   { label: "Hyderabad, India", latitude: 17.385, longitude: 78.4867, keys: ["hyderabad"] },
   { label: "Bengaluru, India", latitude: 12.9716, longitude: 77.5946, keys: ["bengaluru", "bangalore"] },
+  { label: "Mumbai, India", latitude: 19.076, longitude: 72.8777, keys: ["mumbai", "navi mumbai"] },
+  { label: "Pune, India", latitude: 18.5204, longitude: 73.8567, keys: ["pune"] },
+  { label: "Chennai, India", latitude: 13.0827, longitude: 80.2707, keys: ["chennai"] },
+  { label: "Gurugram, India", latitude: 28.4595, longitude: 77.0266, keys: ["gurugram", "gurgaon"] },
+  { label: "Noida, India", latitude: 28.5355, longitude: 77.391, keys: ["noida"] },
+  { label: "New Delhi, India", latitude: 28.6139, longitude: 77.209, keys: ["new delhi", "delhi india", "delhi ncr", "delhi dl india"] },
+  { label: "Kolkata, India", latitude: 22.5726, longitude: 88.3639, keys: ["kolkata"] },
+  { label: "Kochi, India", latitude: 9.9312, longitude: 76.2673, keys: ["kochi india", "kochi ernakulam", "kochi kerala", "kochi kl india"] },
+  { label: "Indore, India", latitude: 22.7196, longitude: 75.8577, keys: ["indore"] },
+  { label: "Ahmedabad, India", latitude: 23.0225, longitude: 72.5714, keys: ["ahmedabad"] },
   { label: "India", latitude: 20.5937, longitude: 78.9629, keys: ["india"] },
+  { label: "Singapore", latitude: 1.3521, longitude: 103.8198, keys: ["singapore"] },
   { label: "Cebu City, Philippines", latitude: 10.3157, longitude: 123.8854, keys: ["cebu city"] },
   { label: "Manila, Philippines", latitude: 14.5995, longitude: 120.9842, keys: ["manila"] },
   { label: "Seoul, South Korea", latitude: 37.5665, longitude: 126.978, keys: ["seoul"] },
@@ -726,11 +740,18 @@ function isInternationalCityWithExplicitUsState(
     return false;
   }
 
-  const state = getUsStateSuffix(normalizedLocation);
-  // German cities may use DE as a country code; other guarded labels retain
-  // the full US-state collision check, including Delaware.
-  return (state !== undefined || hasAdjacentUsState)
-    && !(state === "de" && label.endsWith(", Germany"));
+  const strippedTail = stripUsLocationTail(normalizedLocation);
+  const state = getUsStateSuffix(strippedTail);
+  const stateName = getUsStateNameSuffix(strippedTail);
+  const explicitUsCountry = hasUsCountryToken(normalizedLocation);
+  // German cities may use DE as a country code, and Indian locations may use IN
+  // as a country code (or TN for Chennai, Tamil Nadu) unless an explicit US
+  // country token is present; spelled-out US state names and other
+  // abbreviations retain the full US-state collision check.
+  return (state !== undefined || stateName !== undefined || hasAdjacentUsState)
+    && !(!explicitUsCountry && state === "de" && label.endsWith(", Germany"))
+    && !(!explicitUsCountry && state === "in" && (label === "India" || label.endsWith(", India")))
+    && !(!explicitUsCountry && state === "tn" && label === "Chennai, India");
 }
 
 const usStateGuardedInternationalCountries = [
@@ -753,6 +774,8 @@ const usStateGuardedInternationalCountries = [
   "Dominican Republic",
   "Jamaica",
   "Puerto Rico",
+  "India",
+  "Singapore",
   "Spain"
 ] as const;
 

@@ -357,6 +357,65 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Puerto Rico")?.label, "Puerto Rico");
     assertEqual(resolveJobMapLocation("San Juan Capistrano, CA"), undefined);
     assertEqual(resolveJobMapLocation("Caribbean, Remote")?.label, "Caribbean");
+    const singapore = resolveJobMapLocation("Singapore");
+    assertEqual(singapore?.label, "Singapore");
+    assertEqual(singapore?.latitude, 1.3521);
+    assertEqual(singapore?.longitude, 103.8198);
+    assertEqual(resolveJobMapLocation("Singapore, SG")?.label, "Singapore");
+    assertEqual(resolveJobMapLocation("Central Region, Singapore")?.label, "Singapore");
+    assertEqual(resolveJobMapLocation("Singapore, MI"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore; MI"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan (Remote)"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Hybrid, US"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Remote, U.S."), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, Remote, US")?.label, "United States");
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, U.S."), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan, U.S.A."), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan 49453, US"), undefined);
+    for (const [location, label] of [
+      ["Bengaluru, IN", "Bengaluru, India"],
+      ["Mumbai, Maharashtra, India", "Mumbai, India"],
+      ["Navi Mumbai, India", "Mumbai, India"],
+      ["Mumbai, IN", "Mumbai, India"],
+      ["Pune, Maharashtra, India", "Pune, India"],
+      ["Chennai, Tamil Nadu, India", "Chennai, India"],
+      ["Chennai, TN", "Chennai, India"],
+      ["Gurugram, Haryana, India", "Gurugram, India"],
+      ["Gurgaon, Haryana, India", "Gurugram, India"],
+      ["Noida, Uttar Pradesh, India", "Noida, India"],
+      ["New Delhi, India", "New Delhi, India"],
+      ["Delhi, India", "New Delhi, India"],
+      ["Delhi, NCR, India", "New Delhi, India"],
+      ["Delhi, DL, India", "New Delhi, India"],
+      ["Kolkata, West Bengal, India", "Kolkata, India"],
+      ["Kochi, Ernakulam, India", "Kochi, India"],
+      ["Kochi, Kerala, India", "Kochi, India"],
+      ["Kochi, KL, India", "Kochi, India"],
+      ["Indore, Madhya Pradesh, India", "Indore, India"],
+      ["Indore, IN", "Indore, India"],
+      ["Ahmedabad, Gujarat, India", "Ahmedabad, India"],
+      ["India", "India"],
+      ["India, IN", "India"]
+    ] as const) {
+      assertEqual(resolveJobMapLocation(location)?.label, label);
+    }
+    assertEqual(resolveJobMapLocation("Delhi, NY"), undefined);
+    assertEqual(resolveJobMapLocation("Delhi, CA"), undefined);
+    assertEqual(resolveJobMapLocation("Kochi, Japan"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, WV"), undefined);
+    assertEqual(resolveJobMapLocation("Indore; WV"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia 25111"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia (Remote) 25111"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, WV, Hybrid, U.S.A."), undefined);
+    assertEqual(resolveJobMapLocation("India, TX"), undefined);
+    assertEqual(resolveJobMapLocation("India, Texas"), undefined);
+    assertEqual(resolveJobMapLocation("Bengaluru, Indiana"), undefined);
+    assertEqual(resolveJobMapLocation("Bengaluru, IN, U.S."), undefined);
+    assertEqual(resolveJobMapLocation("Chennai, Tennessee"), undefined);
+    assertEqual(resolveJobMapLocation("Berlin, Delaware"), undefined);
+    assertEqual(resolveJobMapLocation("Berlin, DE, U.S."), undefined);
     assertEqual(resolveJobMapLocation("12 locations"), undefined);
     assertIncludes(sources.mapLocation, "locationCoordinates");
     assertIncludes(sources.mapLocation, "searchableLocationCoordinates");

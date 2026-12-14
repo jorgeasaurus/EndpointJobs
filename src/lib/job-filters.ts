@@ -42,6 +42,22 @@ export function isLeadershipJob(job: Pick<Job, "title">) {
   return isLeadershipTitle(job.title);
 }
 
+// Country names that are strict prefixes of unrelated place names (e.g.
+// India vs Indiana/Indianapolis/Indian Head, Niger vs Nigeria, Peru vs Perugia).
+const exactBoundaryFinalLocationTokens = new Set(["india", "niger", "peru"]);
+
+function matchesLocationQuery(haystack: string, location: string) {
+  const paddedHaystack = ` ${haystack} `;
+  const lastSpace = location.lastIndexOf(" ");
+  const finalToken = lastSpace >= 0 ? location.slice(lastSpace + 1) : location;
+
+  if (exactBoundaryFinalLocationTokens.has(finalToken)) {
+    return paddedHaystack.includes(` ${location} `);
+  }
+
+  return paddedHaystack.includes(` ${location}`);
+}
+
 export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
   const query = filters.query.trim().toLowerCase();
   const location = foldTokens(filters.locationQuery);
@@ -57,7 +73,7 @@ export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
     }
     if (location) {
       const locationHaystack = foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${workplace}`);
-      if (!locationHaystack.includes(location)) return false;
+      if (!matchesLocationQuery(locationHaystack, location)) return false;
     }
     if (selectedPlatforms.size && !job.platforms.some((value) => selectedPlatforms.has(value))) return false;
     if (selectedTools.size && !job.tools.some((value) => selectedTools.has(value))) return false;
