@@ -169,6 +169,8 @@ export function getRapidApiLinkedInLocationFilters() {
     || "\"United States\" OR \"Remote\"";
   const spain = process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER?.trim();
   const latam = process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER?.trim();
+  const singapore = process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER?.trim();
+  const india = process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER?.trim();
   const filters = [primary];
 
   if (spain) {
@@ -177,6 +179,14 @@ export function getRapidApiLinkedInLocationFilters() {
 
   if (latam) {
     filters.push(latam);
+  }
+
+  if (singapore) {
+    filters.push(singapore);
+  }
+
+  if (india) {
+    filters.push(india);
   }
 
   return filters;

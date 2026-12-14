@@ -35,6 +35,8 @@ for (const name of ["AI Dev Board", "SerpAPI", "RapidAPI LinkedIn"] as const) {
     process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER = "United States";
     delete process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER;
     delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
+    delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
+    delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
     const fetchJobs = async (query: string) => {
       if (name === "SerpAPI") {
         return listings.map((listing) => normalizeSerpApiGoogleJob(listing, query, fetchedAt));

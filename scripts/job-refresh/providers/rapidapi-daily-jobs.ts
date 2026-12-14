@@ -1,5 +1,10 @@
 import type { Job, Workplace } from "../../../src/types/job";
 
+import {
+  formatQualifiedCountry,
+  joinUniqueLocationParts,
+  qualifyLocationForCountry
+} from "../country-location";
 import { isHighVolumeJobCountry, isSpainJobCountry } from "../high-volume-countries";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -502,18 +507,30 @@ function getRapidApiDailyJobUrl(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | 
 }
 
 function getRapidApiDailyJobLocation(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | undefined) {
-  const direct = cleanText([raw.city, raw.state, raw.countryCode].filter(Boolean).join(", "));
+  const direct = joinUniqueLocationParts([
+    raw.city,
+    raw.state,
+    formatQualifiedCountry(raw.countryCode)
+  ]);
 
   if (direct) {
     return direct;
   }
 
   const locations = toArray(jsonLd?.jobLocation)
-    .map((location) => cleanText(location.name) || cleanText([
-      location.address?.addressLocality,
-      location.address?.addressRegion,
-      location.address?.addressCountry
-    ].filter(Boolean).join(", ")))
+    .map((location) => {
+      const countryCode = location.address?.addressCountry ?? raw.countryCode;
+      const name = cleanText(location.name);
+      if (name) {
+        return qualifyLocationForCountry(name, countryCode);
+      }
+
+      return joinUniqueLocationParts([
+        location.address?.addressLocality,
+        location.address?.addressRegion,
+        formatQualifiedCountry(countryCode)
+      ]);
+    })
     .filter(Boolean);
 
   return locations.slice(0, 2).join("; ");

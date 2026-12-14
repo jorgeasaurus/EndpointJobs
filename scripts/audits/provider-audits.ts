@@ -283,16 +283,18 @@ export async function auditProviders({ run, sources }: AuditContext) {
     );
     assertIncludes(sources.readme, "SpaceX", "README source documentation");
     assertIncludes(sources.readme, "GitLab", "README expanded source documentation");
-    assertIncludes(sources.workflow, "us,ch,it,es,fr,de,br,mx", "scheduled Adzuna Mexico coverage");
+    assertIncludes(sources.workflow, "us,ch,it,es,fr,de,br,mx,gb,sg,in", "scheduled Adzuna SG and IN coverage");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_SG_QUERIES:", "scheduled Adzuna Singapore queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_IN_QUERIES:", "scheduled Adzuna India queries");
     assertIncludes(
       sources.workflow,
-      "US,CH,IT,ES,FR,DE,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR",
-      "scheduled TheirStack Andean and Caribbean coverage"
+      "US,CH,IT,ES,FR,DE,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR,SG,IN",
+      "scheduled TheirStack Andean, Caribbean, SG, and IN coverage"
     );
     assertIncludes(
       sources.workflow,
-      "us,ch,it,es,fr,de,br,ar,cl,co,pe,mx,gt,bz,sv,hn,ni,cr,pa,ec,uy,py,bo,do,jm,pr",
-      "scheduled RapidAPI Andean and Caribbean coverage"
+      "us,ch,it,es,fr,de,br,ar,cl,co,pe,mx,gt,bz,sv,hn,ni,cr,pa,ec,uy,py,bo,do,jm,pr,sg,in",
+      "scheduled RapidAPI Andean, Caribbean, SG, and IN coverage"
     );
     assertIncludes(sources.workflow, '"Mexico" OR "Guatemala"', "scheduled LinkedIn Mexico coverage");
     assertIncludes(sources.workflow, '"Central America" OR "Caribbean"', "scheduled LinkedIn Caribbean coverage");
@@ -311,9 +313,21 @@ export async function auditProviders({ run, sources }: AuditContext) {
       '"España"',
       "España is not in the primary LinkedIn US/EU OR"
     );
+    assertNotIncludes(
+      linkedInPrimaryLocationFilter ?? "",
+      '"Singapore"',
+      "Singapore is not in the primary LinkedIn US/EU OR"
+    );
+    assertNotIncludes(
+      linkedInPrimaryLocationFilter ?? "",
+      '"India"',
+      "India is not in the primary LinkedIn US/EU OR"
+    );
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER", "LinkedIn Spain batch is separate");
     assertIncludes(sources.workflow, '"Spain" OR "España"', "scheduled LinkedIn Spain batch covers Spain");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER", "LinkedIn LATAM batch is separate");
+    assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore batch is separate");
+    assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India batch is separate");
     assertIncludes(sources.theirStack, "partitionJobCountryCodes", "TheirStack splits US/EU from LATAM");
     assertIncludes(sources.rapidApiDaily, "isHighVolumeJobCountry", "RapidAPI Daily uses the shared US/EU country set");
     assertIncludes(sources.rapidApiDaily, "JOB_RAPIDAPI_LATAM_HAS_SALARY", "RapidAPI Daily does not require LATAM salary");
@@ -336,7 +350,11 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.readme, "do not multiply the request budget", "README says title terms stay one request");
     assertIncludes(sources.rapidApiLinkedIn, "getRapidApiLinkedInLocationFilters", "LinkedIn location filters are batched");
     assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER", "LinkedIn Spain filter is read from env");
+    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore filter is read from env");
+    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India filter is read from env");
     assertIncludes(sources.readme, "dedicated Spain (`es`) batch");
+    assertIncludes(sources.readme, "dedicated Singapore (`sg`) batch");
+    assertIncludes(sources.readme, "dedicated India (`in`) batch");
     assertIncludes(sources.readme, "Spain is no longer in the primary LinkedIn US/EU/Remote OR");
     assertIncludes(sources.readme, "Spain and LATAM/Caribbean omit the salary requirement");
     assertIncludes(sources.readme, "Spain, South America, Mexico, Central America, and the Caribbean are not added to SerpAPI");
