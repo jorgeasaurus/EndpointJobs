@@ -4315,6 +4315,11 @@
       "title": "Infrastructure Engineer",
       "company": "DRW",
       "location": "Singapore",
+      "mapLocation": {
+        "label": "Singapore",
+        "latitude": 1.3521,
+        "longitude": 103.8198
+      },
       "workplace": "On-site",
       "postedAt": "2026-11-04T14:42:32.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -7308,9 +7313,9 @@
       "company": "S&P Global",
       "location": "Gurugram, Haryana, India; Noida, Uttar Pradesh, India; Bengaluru, Karnataka, India",
       "mapLocation": {
-        "label": "India",
-        "latitude": 20.5937,
-        "longitude": 78.9629
+        "label": "Gurugram, India",
+        "latitude": 28.4595,
+        "longitude": 77.0266
       },
       "workplace": "Hybrid",
       "postedAt": "2026-11-03T12:22:38.000Z",
@@ -53163,6 +53168,11 @@
       "title": "Cloud Platform Engineer",
       "company": "Accenture",
       "location": "Gurugram",
+      "mapLocation": {
+        "label": "Gurugram, India",
+        "latitude": 28.4595,
+        "longitude": 77.0266
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-13T18:08:32.170Z",
       "postedAtEvidence": "Posted 23 Days Ago",

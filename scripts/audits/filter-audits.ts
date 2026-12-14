@@ -135,6 +135,107 @@ export async function auditFilters({ filterFixtureJobs, run, sources }: AuditCon
         ["central-america-remote-country-search"]
       );
     }
+    const indiaAndUsFixtures = [
+      makeJob({
+        id: "india-mumbai",
+        location: "Mumbai, Maharashtra, India",
+        mapLocation: { label: "Mumbai, India", latitude: 19.076, longitude: 72.8777 }
+      }),
+      makeJob({
+        id: "india-remote",
+        location: "India, Remote",
+        workplace: "Remote",
+        mapLocation: { label: "India", latitude: 20.5937, longitude: 78.9629 }
+      }),
+      makeJob({
+        id: "india-bengaluru",
+        location: "Bengaluru, India",
+        mapLocation: { label: "Bengaluru, India", latitude: 12.9716, longitude: 77.5946 }
+      }),
+      makeJob({
+        id: "us-indiana",
+        location: "Indiana",
+        mapLocation: { label: "Indianapolis, IN", latitude: 39.7684, longitude: -86.1581 }
+      }),
+      makeJob({
+        id: "us-indianapolis",
+        location: "Zionsville, Boone County",
+        mapLocation: { label: "Indianapolis, IN", latitude: 39.7684, longitude: -86.1581 }
+      }),
+      makeJob({
+        id: "us-indian-head",
+        location: "Indian Head, MD"
+      }),
+      makeJob({
+        id: "west-indies",
+        location: "West Indies",
+        mapLocation: { label: "Caribbean", latitude: 15, longitude: -73 }
+      }),
+      makeJob({
+        id: "singapore-sg",
+        location: "Central Region, Singapore",
+        mapLocation: { label: "Singapore", latitude: 1.3521, longitude: 103.8198 }
+      }),
+      makeJob({
+        id: "niger-niamey",
+        location: "Niamey, Niger"
+      }),
+      makeJob({
+        id: "nigeria-lagos",
+        location: "Lagos, Nigeria"
+      }),
+      makeJob({
+        id: "peru-lima",
+        location: "Lima, Perú",
+        mapLocation: { label: "Lima, Peru", latitude: -12.0464, longitude: -77.0428 }
+      }),
+      makeJob({
+        id: "italy-perugia",
+        location: "Perugia, Italy",
+        mapLocation: { label: "Italy", latitude: 41.8719, longitude: 12.5674 }
+      }),
+      makeJob({
+        id: "us-austin",
+        location: "Austin, TX",
+        mapLocation: { label: "Austin, TX", latitude: 30.2672, longitude: -97.7431 }
+      })
+    ];
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "India" }),
+      ["india-mumbai", "india-remote", "india-bengaluru"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Bengaluru, India" }),
+      ["india-bengaluru"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Indiana" }),
+      ["us-indiana", "us-indianapolis"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Indi" }),
+      ["india-mumbai", "india-remote", "india-bengaluru", "us-indiana", "us-indianapolis", "us-indian-head", "west-indies"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Singapore" }),
+      ["singapore-sg"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Niger" }),
+      ["niger-niamey"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Peru" }),
+      ["peru-lima"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "Perú" }),
+      ["peru-lima"]
+    );
+    assertIds(
+      filterJobs(indiaAndUsFixtures, { ...initialFilterState, locationQuery: "US" }),
+      []
+    );
     assertIds(
       filterJobs(filterFixtureJobs, { ...initialFilterState, locationQuery: "" }),
       ["recent-intune", "mac-jamf", "security-tanium"]
