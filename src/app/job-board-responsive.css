@@ -458,6 +458,28 @@
     font-size: 1.22rem;
   }
 
+  .results-heading-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .results-sort,
+  .results-heading-controls select {
+    width: 100%;
+    max-width: 11.25rem;
+  }
+
+  .results-heading-controls select,
+  .results-heading-controls .action-button {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .results-heading-controls .action-button {
+    width: auto;
+    max-width: 100%;
+  }
+
   .pagination-bar {
     align-items: stretch;
     flex-direction: column;
