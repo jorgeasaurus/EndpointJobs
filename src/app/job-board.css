@@ -977,15 +977,76 @@ h1 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .results-sort {
-  margin-top: 0;
-  width: 160px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  width: auto;
   max-width: 100%;
-  flex-shrink: 0;
+  min-width: 0;
+}
+
+.results-heading-controls select,
+.results-heading-controls .action-button {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 34%);
+  color: var(--white);
+  font-family: var(--sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.results-heading-controls select {
+  width: 11.25rem;
+  max-width: 100%;
+  padding-right: 2rem;
+  cursor: pointer;
+}
+
+.results-heading-controls .action-button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.results-heading-controls .action-button:hover {
+  transform: none;
+  border-color: var(--glass-border-strong);
+  background: rgb(255 255 255 / 6%);
+  color: var(--white);
+  box-shadow: none;
+}
+
+.results-heading-controls .action-button[aria-pressed="true"] {
+  color: var(--black);
+  background: var(--lime);
+  border-color: var(--lime);
+}
+
+.results-heading-controls .action-button[aria-pressed="true"]:hover {
+  color: var(--black);
+  background: var(--lime);
+  border-color: var(--lime);
+}
+
+.results-heading-controls select:focus-visible,
+.results-heading-controls .action-button:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+  border-color: var(--lime);
 }
 
 #comparison-title {

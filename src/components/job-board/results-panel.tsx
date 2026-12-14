@@ -71,8 +71,8 @@ export function ResultsPanel({
           </h1>
         </div>
         <div className="results-heading-controls">
-          <label className="field results-sort">
-            <span>Sort by</span>
+          <label className="results-sort">
+            <span className="sr-only">Sort by</span>
             <select
               id="results-sort"
               name="resultsSort"
