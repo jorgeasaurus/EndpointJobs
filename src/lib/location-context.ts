@@ -2,7 +2,8 @@
 function stripUsCountryAndZip(location: string) {
   return location
     .replace(/ \d{5}(?: \d{4})?$/, "")
-    .replace(/ (?:us|usa|united states(?: of america)?)$/, "");
+    .replace(/ (?:us|usa|united states(?: of america)?)$/, "")
+    .replace(/ \d{5}(?: \d{4})?$/, "");
 }
 
 const usStateNames = new Set(
@@ -18,10 +19,18 @@ export function isUsStateOnlyQualifier(normalizedLocation: string) {
   return getUsStateSuffix(qualifier) === qualifier || usStateNames.has(qualifier);
 }
 
+const usStateNameSuffixPattern = new RegExp(
+  `(?:^| )(${[...usStateNames].sort((a, b) => b.length - a.length).join("|")})$`
+);
+
 export function getUsStateSuffix(normalizedLocation: string) {
   return /(?:^| )(al|ak|az|ar|ca|co|ct|de|dc|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)$/.exec(
     stripUsCountryAndZip(normalizedLocation)
   )?.[1];
+}
+
+export function getUsStateNameSuffix(normalizedLocation: string) {
+  return usStateNameSuffixPattern.exec(stripUsCountryAndZip(normalizedLocation))?.[1];
 }
 
 export function isAmbiguousPanamaCity(normalizedLocation: string) {

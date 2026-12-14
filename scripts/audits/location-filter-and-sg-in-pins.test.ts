@@ -118,6 +118,9 @@ test("resolveJobMapLocation maps Singapore and major Indian cities while guardin
   assert.equal(resolveJobMapLocation("Central Region, Singapore")?.label, "Singapore");
   assert.equal(resolveJobMapLocation("Singapore, MI"), undefined);
   assert.equal(resolveJobMapLocation("Singapore; MI"), undefined);
+  assert.equal(resolveJobMapLocation("Singapore, Michigan"), undefined);
+  assert.equal(resolveJobMapLocation("Singapore, Michigan (Remote)"), undefined);
+  assert.equal(resolveJobMapLocation("Singapore, Michigan 49453, US"), undefined);
 
   const expectedIndianPins: Array<[string, string]> = [
     ["Bengaluru, IN", "Bengaluru, India"],
@@ -156,7 +159,14 @@ test("resolveJobMapLocation maps Singapore and major Indian cities while guardin
     "Kochi, Japan",
     "Indore, WV",
     "Indore; WV",
-    "India, TX"
+    "Indore, West Virginia",
+    "Indore, West Virginia 25111",
+    "Indore, West Virginia (Hybrid)",
+    "India, TX",
+    "India, Texas",
+    "Bengaluru, Indiana",
+    "Chennai, Tennessee",
+    "Berlin, Delaware"
   ]) {
     assert.equal(resolveJobMapLocation(unmapped), undefined, unmapped);
   }

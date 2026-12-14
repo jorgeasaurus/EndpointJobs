@@ -1,4 +1,5 @@
 import {
+  getUsStateNameSuffix,
   getUsStateSuffix,
   isUsStateOnlyQualifier,
   isAmbiguousPanamaCity,
@@ -737,11 +738,16 @@ function isInternationalCityWithExplicitUsState(
     return false;
   }
 
-  const state = getUsStateSuffix(normalizedLocation);
+  const normalizedWithoutWorkplace = normalizedLocation.replace(
+    /(?: (?:remote|hybrid|on site|onsite))+$/,
+    ""
+  );
+  const state = getUsStateSuffix(normalizedWithoutWorkplace);
+  const stateName = getUsStateNameSuffix(normalizedWithoutWorkplace);
   // German cities may use DE as a country code, and Indian locations may use IN
-  // as a country code (or TN for Chennai, Tamil Nadu); other guarded labels
-  // retain the full US-state collision check, including Delaware.
-  return (state !== undefined || hasAdjacentUsState)
+  // as a country code (or TN for Chennai, Tamil Nadu); spelled-out US state
+  // names and other abbreviations retain the full US-state collision check.
+  return (state !== undefined || stateName !== undefined || hasAdjacentUsState)
     && !(state === "de" && label.endsWith(", Germany"))
     && !(state === "in" && (label === "India" || label.endsWith(", India")))
     && !(state === "tn" && label === "Chennai, India");

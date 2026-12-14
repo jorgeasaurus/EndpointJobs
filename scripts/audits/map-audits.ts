@@ -365,6 +365,9 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Central Region, Singapore")?.label, "Singapore");
     assertEqual(resolveJobMapLocation("Singapore, MI"), undefined);
     assertEqual(resolveJobMapLocation("Singapore; MI"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan (Remote)"), undefined);
+    assertEqual(resolveJobMapLocation("Singapore, Michigan 49453, US"), undefined);
     for (const [location, label] of [
       ["Bengaluru, IN", "Bengaluru, India"],
       ["Mumbai, Maharashtra, India", "Mumbai, India"],
@@ -397,7 +400,13 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Kochi, Japan"), undefined);
     assertEqual(resolveJobMapLocation("Indore, WV"), undefined);
     assertEqual(resolveJobMapLocation("Indore; WV"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia"), undefined);
+    assertEqual(resolveJobMapLocation("Indore, West Virginia 25111"), undefined);
     assertEqual(resolveJobMapLocation("India, TX"), undefined);
+    assertEqual(resolveJobMapLocation("India, Texas"), undefined);
+    assertEqual(resolveJobMapLocation("Bengaluru, Indiana"), undefined);
+    assertEqual(resolveJobMapLocation("Chennai, Tennessee"), undefined);
+    assertEqual(resolveJobMapLocation("Berlin, Delaware"), undefined);
     assertEqual(resolveJobMapLocation("12 locations"), undefined);
     assertIncludes(sources.mapLocation, "locationCoordinates");
     assertIncludes(sources.mapLocation, "searchableLocationCoordinates");
