@@ -245,6 +245,17 @@ function workdayRequestSignal(deadline: number | undefined) {
 }
 
 const retryableWorkdayStatuses = new Set([429, 502, 503, 504]);
+const retryableWorkdayTimeoutCodes = new Set([
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+const retryableWorkdayTimeoutNames = new Set([
+  "ConnectTimeoutError",
+  "HeadersTimeoutError",
+  "BodyTimeoutError",
+]);
 const maxWorkdayRetryAfterMs = 30_000;
 const defaultWorkdayThrottleDelaysMs = [5_000, 15_000, 30_000];
 
@@ -263,14 +274,61 @@ export function isWorkdayThrottleError(error: unknown) {
   return error instanceof WorkdayRetryableError && error.throttled;
 }
 
+function isWorkdayTimeoutError(error: unknown) {
+  if (
+    (error instanceof Error ||
+      (typeof DOMException !== "undefined" && error instanceof DOMException)) &&
+    error.name === "TimeoutError"
+  ) {
+    return true;
+  }
+
+  return error instanceof TypeError && isWorkdayTimeoutCause(error.cause);
+}
+
+function isWorkdayTimeoutCause(
+  cause: unknown,
+  seen = new Set<unknown>(),
+): boolean {
+  if (!cause || typeof cause !== "object" || seen.has(cause)) {
+    return false;
+  }
+  seen.add(cause);
+
+  const record = cause as {
+    code?: unknown;
+    name?: unknown;
+    errors?: unknown;
+    cause?: unknown;
+  };
+  if (
+    (typeof record.code === "string" &&
+      retryableWorkdayTimeoutCodes.has(record.code)) ||
+    (typeof record.name === "string" &&
+      retryableWorkdayTimeoutNames.has(record.name))
+  ) {
+    return true;
+  }
+
+  if (
+    Array.isArray(record.errors) &&
+    record.errors.some((entry) => isWorkdayTimeoutCause(entry, seen))
+  ) {
+    return true;
+  }
+
+  return isWorkdayTimeoutCause(record.cause, seen);
+}
+
 // Workday throttles GitHub runners one tenant at a time: every query on a
 // site gets 429 for tens of seconds while neighbouring sites answer, and no
 // Retry-After header is sent. One such response on a detail-fetching site
 // aborts the whole refresh, so a 429 waits through a long schedule
-// (JOB_WORKDAY_THROTTLE_DELAYS_MS, default 5s, 15s, 30s). Gateway errors and
-// HTML bot-check pages get short retries (JOB_WORKDAY_MAX_RETRIES from
-// JOB_WORKDAY_RETRY_DELAY_MS). Other failures (500, malformed JSON) still
-// fail at once so the refresh never publishes a partial snapshot.
+// (JOB_WORKDAY_THROTTLE_DELAYS_MS, default 5s, 15s, 30s). Gateway errors,
+// per-request timeouts, and HTML bot-check pages get short retries
+// (JOB_WORKDAY_MAX_RETRIES from JOB_WORKDAY_RETRY_DELAY_MS). Other failures
+// (500, malformed JSON) still fail at once so the refresh never publishes a
+// partial snapshot.
 async function fetchWorkdayJson(
   url: string,
   init: RequestInit,
@@ -287,12 +345,14 @@ async function fetchWorkdayJson(
     try {
       return await fetchWorkdayJsonOnce(url, init, deadline, passthroughStatuses);
     } catch (error) {
-      if (!(error instanceof WorkdayRetryableError)) {
+      const retryable = error instanceof WorkdayRetryableError;
+      const timedOut = isWorkdayTimeoutError(error);
+      if (!retryable && !timedOut) {
         throw error;
       }
 
       let delayMs: number;
-      if (error.throttled) {
+      if (retryable && error.throttled) {
         if (throttleRetries >= throttleDelaysMs.length) throw error;
         delayMs = error.retryAfterMs ?? throttleDelaysMs[throttleRetries];
         throttleRetries += 1;
