@@ -21,7 +21,7 @@ import {
 import type { JobsFeed } from "../../src/types/job";
 import { makeJob } from "./shared";
 
-const feed = getActiveBoardFeed(feedData as JobsFeed);
+const feed = getActiveBoardFeed(feedData as JobsFeed, new Date(feedData.updatedAt));
 
 test("home board page serializes one trimmed page instead of the full feed", () => {
   const page = queryBoardPage(feed, initialFilterState, 1);

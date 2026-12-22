@@ -393,7 +393,9 @@ test("Workday treats 404 and 410 details as closed postings and continues", asyn
 
 test("Workday bounds detail requests and propagates timeouts", async (t) => {
   const originalSites = process.env.JOB_WORKDAY_SITES;
+  const originalRetryDelay = process.env.JOB_WORKDAY_RETRY_DELAY_MS;
   process.env.JOB_WORKDAY_SITES = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint;Intune|true";
+  process.env.JOB_WORKDAY_RETRY_DELAY_MS = "0";
   const controller = new AbortController();
   const timeoutError = new DOMException("Detail timed out", "TimeoutError");
   controller.abort(timeoutError);
@@ -409,11 +411,84 @@ test("Workday bounds detail requests and propagates timeouts", async (t) => {
   });
   try {
     await assert.rejects(workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt: new Date("2026-09-12T12:00:00Z") }), (error) => error instanceof WorkdayDetailError && error.cause === timeoutError);
-    assert.equal(timeout.mock.callCount(), 2);
+    assert.equal(timeout.mock.callCount(), 4);
   } finally {
     if (originalSites === undefined) delete process.env.JOB_WORKDAY_SITES;
     else process.env.JOB_WORKDAY_SITES = originalSites;
+    if (originalRetryDelay === undefined) delete process.env.JOB_WORKDAY_RETRY_DELAY_MS;
+    else process.env.JOB_WORKDAY_RETRY_DELAY_MS = originalRetryDelay;
   }
+});
+
+test("Workday retries transient search and detail timeouts, then completes the snapshot", async (t) => {
+  const originalEnv = { ...process.env };
+  process.env.JOB_WORKDAY_SITES = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true";
+  process.env.JOB_WORKDAY_RETRY_DELAY_MS = "0";
+  t.after(() => {
+    process.env = originalEnv;
+  });
+  const calls = { search: 0, detail: 0 };
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      calls.search += 1;
+      if (calls.search === 1) {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }
+      return workdaySearchResponse([detailPosting]);
+    }
+    calls.detail += 1;
+    if (calls.detail === 1) {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }
+    if (calls.detail === 2) {
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("Connect Timeout Error"), {
+          code: "UND_ERR_CONNECT_TIMEOUT",
+          name: "ConnectTimeoutError",
+        }),
+      });
+    }
+    return Response.json({ jobPostingInfo: validDetail });
+  });
+
+  const jobs = await workdayProvider.fetchJobs({
+    url: workdayProvider.defaultUrl,
+    fetchedAt: new Date("2026-09-12T12:00:00Z"),
+  });
+  assert.equal(jobs.filter(Boolean).length, 1);
+  assert.deepEqual(calls, { search: 2, detail: 3 });
+});
+
+test("Workday stops retrying timeouts when the site deadline leaves no room for backoff", async (t) => {
+  const originalEnv = { ...process.env };
+  process.env.JOB_WORKDAY_SITES = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true";
+  process.env.JOB_WORKDAY_RETRY_DELAY_MS = "1000";
+  t.after(() => {
+    process.env = originalEnv;
+  });
+  let now = 0;
+  let detailAttempts = 0;
+  const timeoutError = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      now = 104_500;
+      return workdaySearchResponse([detailPosting]);
+    }
+    detailAttempts += 1;
+    now = 119_500;
+    throw timeoutError;
+  });
+
+  await assert.rejects(
+    workdayProvider.fetchJobs({
+      url: workdayProvider.defaultUrl,
+      fetchedAt: new Date("2026-09-12T12:00:00Z"),
+    }),
+    (error) => error instanceof WorkdayDetailError && error.cause === timeoutError,
+  );
+  assert.equal(detailAttempts, 1);
 });
 
 test("Workday detail overrides honor explicit false and inherit defaults only when omitted", async () => {
