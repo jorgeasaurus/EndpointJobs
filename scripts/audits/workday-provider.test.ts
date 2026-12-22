@@ -459,6 +459,60 @@ test("Workday retries transient search and detail timeouts, then completes the s
   assert.deepEqual(calls, { search: 2, detail: 3 });
 });
 
+test("Workday retries AggregateError ETIMEDOUT connect failures and rejects non-timeout AggregateErrors immediately", async (t) => {
+  const originalEnv = { ...process.env };
+  process.env.JOB_WORKDAY_SITES = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true";
+  process.env.JOB_WORKDAY_RETRY_DELAY_MS = "0";
+  t.after(() => {
+    process.env = originalEnv;
+  });
+  let detailAttempts = 0;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") return workdaySearchResponse([detailPosting]);
+    detailAttempts += 1;
+    if (detailAttempts === 1) {
+      throw new TypeError("fetch failed", {
+        cause: new AggregateError(
+          [
+            Object.assign(new Error("connect ENETUNREACH"), { code: "ENETUNREACH" }),
+            Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" }),
+          ],
+          "",
+        ),
+      });
+    }
+    return Response.json({ jobPostingInfo: validDetail });
+  });
+
+  const jobs = await workdayProvider.fetchJobs({
+    url: workdayProvider.defaultUrl,
+    fetchedAt: new Date("2026-09-12T12:00:00Z"),
+  });
+  assert.equal(jobs.filter(Boolean).length, 1);
+  assert.equal(detailAttempts, 2);
+
+  let nonTimeoutAttempts = 0;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") return workdaySearchResponse([detailPosting]);
+    nonTimeoutAttempts += 1;
+    throw new TypeError("fetch failed", {
+      cause: new AggregateError(
+        [Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })],
+        "",
+      ),
+    });
+  });
+
+  await assert.rejects(
+    workdayProvider.fetchJobs({
+      url: workdayProvider.defaultUrl,
+      fetchedAt: new Date("2026-09-12T12:00:00Z"),
+    }),
+    WorkdayDetailError,
+  );
+  assert.equal(nonTimeoutAttempts, 1);
+});
+
 test("Workday stops retrying timeouts when the site deadline leaves no room for backoff", async (t) => {
   const originalEnv = { ...process.env };
   process.env.JOB_WORKDAY_SITES = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true";

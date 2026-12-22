@@ -245,12 +245,13 @@ function workdayRequestSignal(deadline: number | undefined) {
 }
 
 const retryableWorkdayStatuses = new Set([429, 502, 503, 504]);
-const retryableUndiciTimeoutCodes = new Set([
+const retryableWorkdayTimeoutCodes = new Set([
+  "ETIMEDOUT",
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_BODY_TIMEOUT",
 ]);
-const retryableUndiciTimeoutNames = new Set([
+const retryableWorkdayTimeoutNames = new Set([
   "ConnectTimeoutError",
   "HeadersTimeoutError",
   "BodyTimeoutError",
@@ -282,21 +283,41 @@ function isWorkdayTimeoutError(error: unknown) {
     return true;
   }
 
+  return error instanceof TypeError && isWorkdayTimeoutCause(error.cause);
+}
+
+function isWorkdayTimeoutCause(
+  cause: unknown,
+  seen = new Set<unknown>(),
+): boolean {
+  if (!cause || typeof cause !== "object" || seen.has(cause)) {
+    return false;
+  }
+  seen.add(cause);
+
+  const record = cause as {
+    code?: unknown;
+    name?: unknown;
+    errors?: unknown;
+    cause?: unknown;
+  };
   if (
-    error instanceof TypeError &&
-    error.cause &&
-    typeof error.cause === "object"
+    (typeof record.code === "string" &&
+      retryableWorkdayTimeoutCodes.has(record.code)) ||
+    (typeof record.name === "string" &&
+      retryableWorkdayTimeoutNames.has(record.name))
   ) {
-    const cause = error.cause as { code?: unknown; name?: unknown };
-    return (
-      (typeof cause.code === "string" &&
-        retryableUndiciTimeoutCodes.has(cause.code)) ||
-      (typeof cause.name === "string" &&
-        retryableUndiciTimeoutNames.has(cause.name))
-    );
+    return true;
   }
 
-  return false;
+  if (
+    Array.isArray(record.errors) &&
+    record.errors.some((entry) => isWorkdayTimeoutCause(entry, seen))
+  ) {
+    return true;
+  }
+
+  return isWorkdayTimeoutCause(record.cause, seen);
 }
 
 // Workday throttles GitHub runners one tenant at a time: every query on a
