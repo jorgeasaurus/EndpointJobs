@@ -2,6 +2,7 @@ import { getCurrencySymbol } from "@/lib/currency";
 import { isActiveJob } from "@/lib/jobs";
 import { hasUsLocationContext } from "@/lib/location-context";
 import { foldTokens } from "@/lib/text";
+import { requisitionRoleKeys } from "@/lib/workday-requisition";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job, JobsFeed, Workplace } from "@/types/job";
 
@@ -118,10 +119,11 @@ export function dedupeJobs(jobs: readonly Job[]) {
     if (leftRoot !== rightRoot) parent[leftRoot] = rightRoot;
   };
 
+  const roles = requisitionRoleKeys(jobs, duplicateKey);
   const roleOwners = new Map<string, number>();
   const postingOwners = new Map<string, number>();
   jobs.forEach((job, index) => {
-    const role = duplicateKey(job);
+    const role = roles[index];
     const roleOwner = roleOwners.get(role);
     if (roleOwner === undefined) roleOwners.set(role, index);
     else union(roleOwner, index);
