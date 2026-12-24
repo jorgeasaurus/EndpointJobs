@@ -20,6 +20,6 @@ export function getCurrencySymbol(currency: string) {
 
 /** A salary label, with its currency symbol added when the source left it out. */
 export function salaryLabelWithCurrency({ currency, label }: { currency: string; label: string }) {
-  if (/\p{Sc}|\b[A-Z]{3}\b/u.test(label)) return label;
+  if (/\p{Sc}/u.test(label) || label.toUpperCase().includes(currency.trim().toUpperCase())) return label;
   return label.replace(/\d/, (digit) => `${getCurrencySymbol(currency)}${digit}`);
 }

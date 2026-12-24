@@ -32,4 +32,6 @@ test("salary labels show one currency marker", () => {
   assert.equal(salaryLabelWithCurrency({ currency: "USD", label: "120k-150k" }), "$120k-150k");
   assert.equal(salaryLabelWithCurrency({ currency: "EUR", label: "Up to 90k" }), "Up to \u20ac90k");
   assert.equal(salaryLabelWithCurrency({ currency: "CHF", label: "100k CHF" }), "100k CHF");
+  assert.equal(salaryLabelWithCurrency({ currency: "USD", label: "120kusd" }), "120kusd");
+  assert.equal(salaryLabelWithCurrency({ currency: "USD", label: "120k OTE" }), "$120k OTE");
 });
