@@ -438,8 +438,7 @@
   }
 
   .results-heading,
-  .job-main,
-  .job-actions {
+  .job-main {
     align-items: stretch;
     flex-direction: column;
   }
@@ -616,15 +615,17 @@
 
   .job-actions {
     grid-column: 1;
-    grid-row: auto;
-    gap: 8px;
-    margin-top: 14px;
+    flex-wrap: wrap;
+    margin-top: 12px;
   }
 
   .apply-link {
-    order: 1;
-    width: 100%;
+    flex: 1 0 auto;
     min-height: 44px;
+  }
+
+  .job-actions > * {
+    padding: 0 10px;
   }
 
   .action-button,
@@ -647,13 +648,6 @@
 
   .comparison-job-heading {
     padding-right: 64px;
-  }
-
-  .attribution-label {
-    order: 2;
-    max-width: 100%;
-    text-align: center;
-    white-space: normal;
   }
 }
 

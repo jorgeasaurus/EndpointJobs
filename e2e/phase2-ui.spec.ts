@@ -93,6 +93,16 @@ test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, inf
   expect(offenders, JSON.stringify(offenders)).toEqual([]);
 });
 
+test("[JOB-05] card actions share one row", async ({ page }) => {
+  await page.goto("/board?e2e-auth=in");
+  await expect(page.locator("article.job-card .save-button").first()).toBeVisible();
+  const stacked = await page.locator("article.job-card .job-actions").evaluateAll((rows) => rows.filter((row) => (
+    new Set([...row.children].map((control) => Math.round(control.getBoundingClientRect().top))).size > 1
+  )).length);
+  expect(stacked).toBe(0);
+  await expect(page.locator("article.job-card").getByText(/^Description on /)).toHaveCount(0);
+});
+
 test("[RESP-01] comparison remove clears the title", async ({ page }, info) => {
   test.skip(info.project.name !== "mobile", "390px measurement");
   await page.setViewportSize({ width: 390, height: 844 });
