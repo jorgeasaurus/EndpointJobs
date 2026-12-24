@@ -64,6 +64,8 @@ test("La Cañada, California is not read as Canada", () => {
   for (const location of [
     "La Canada, Los Angeles County",
     "La Cañada, CA",
+    "La Cañada, CA (Hybrid)",
+    "La Canada, CA 91011 - Remote",
     "La Cañada Flintridge, California, United States",
     "La Canada Flintridge"
   ]) {
@@ -72,6 +74,8 @@ test("La Cañada, California is not read as Canada", () => {
     assert.equal(inferAddressCountry(makeJob({ location, mapLocation })), "US", location);
     assert.equal(inferLocationCurrency(location), undefined, location);
   }
+  const mexican = "La Cañada, Baja California, Mexico";
+  assert.notEqual(inferAddressCountry(makeJob({ location: mexican, mapLocation: resolveJobMapLocation(mexican) })), "US");
   for (const location of ["Canada", "Toronto, Canada", "Calgary, Alberta, Canada"]) {
     assert.equal(inferAddressCountry(makeJob({ location, mapLocation: resolveJobMapLocation(location) })), "CA", location);
     assert.equal(inferLocationCurrency(location), "CAD", location);
