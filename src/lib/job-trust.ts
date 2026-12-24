@@ -2,6 +2,7 @@ import { getCurrencySymbol } from "@/lib/currency";
 import { isActiveJob } from "@/lib/jobs";
 import { hasUsLocationContext } from "@/lib/location-context";
 import { foldTokens } from "@/lib/text";
+import { requisitionKeys, workdayRequisitionKey } from "@/lib/workday-requisition";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job, JobsFeed, Workplace } from "@/types/job";
 
@@ -112,22 +113,31 @@ export function dedupeJobs(jobs: readonly Job[]) {
     }
     return root;
   };
+  // The known requisition of each group, stored at its root.
+  const requisitions = jobs.map(workdayRequisitionKey);
   const union = (left: number, right: number) => {
     const leftRoot = find(left);
     const rightRoot = find(right);
-    if (leftRoot !== rightRoot) parent[leftRoot] = rightRoot;
+    if (leftRoot === rightRoot) return;
+    const leftRequisition = requisitions[leftRoot];
+    const rightRequisition = requisitions[rightRoot];
+    // A listing without an ID can match one opening by role and another by link.
+    if (leftRequisition && rightRequisition && leftRequisition !== rightRequisition) return;
+    parent[leftRoot] = rightRoot;
+    requisitions[rightRoot] = rightRequisition ?? leftRequisition;
   };
 
+  const roles = requisitionKeys(jobs, duplicateKey);
+  const postings = requisitionKeys(jobs, (job) => postingKey(job) ?? `id:${job.id}`);
   const roleOwners = new Map<string, number>();
   const postingOwners = new Map<string, number>();
   jobs.forEach((job, index) => {
-    const role = duplicateKey(job);
+    const role = roles[index];
     const roleOwner = roleOwners.get(role);
     if (roleOwner === undefined) roleOwners.set(role, index);
     else union(roleOwner, index);
 
-    const posting = postingKey(job);
-    if (!posting) return;
+    const posting = postings[index];
     const postingOwner = postingOwners.get(posting);
     if (postingOwner === undefined) postingOwners.set(posting, index);
     else union(postingOwner, index);
