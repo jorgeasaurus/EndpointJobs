@@ -1,5 +1,5 @@
 import { normalizeJobSourceUrl } from "../../src/lib/job-exclusions";
-import { requisitionRoleKeys } from "../../src/lib/workday-requisition";
+import { requisitionKeys } from "../../src/lib/workday-requisition";
 import type { Job } from "../../src/types/job";
 import { normalizeSearchText } from "./shared";
 
@@ -37,7 +37,7 @@ export function selectFeedJobs(
 
   const byEquivalentRole = new Map<string, Job>();
   const uniqueUrlJobs = Array.from(byCanonicalSourceUrl.values());
-  const roleKeys = requisitionRoleKeys(uniqueUrlJobs, (job) =>
+  const roleKeys = requisitionKeys(uniqueUrlJobs, (job) =>
     normalizeSearchText([job.title, job.company, job.location].join("|")));
 
   for (const [index, job] of uniqueUrlJobs.entries()) {

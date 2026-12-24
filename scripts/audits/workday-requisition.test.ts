@@ -70,3 +70,24 @@ test("Workday requisition keys read the tenant and ID", () => {
   assert.equal(key("https://jobs.example.com/job/Product-Manager_Req-004118"), undefined);
   assert.equal(key("not a url"), undefined);
 });
+
+test("dedupeJobs keeps requisitions apart when they share an apply link", () => {
+  const applyUrl = "https://careers.example.com/apply";
+  const first = posting("req-4118", `${base}_Req-004118`, { applyUrl });
+  const second = posting("req-4119", `${base}_Req-004119`, { applyUrl });
+  const copy = posting("copy", "https://aggregator.example/pm", { applyUrl, location: "Charlotte" });
+
+  assert.equal(dedupeJobs([first, second]).length, 2);
+  assert.equal(dedupeJobs([copy, first, second]).length, 2);
+});
+
+test("dedupeJobs keeps requisitions apart when a copy matches one by role and one by link", () => {
+  const applyUrl = "https://careers.example.com/apply/4119";
+  const first = posting("req-4118", `${base}_Req-004118`);
+  const second = posting("req-4119", `${base}_Req-004119`, { applyUrl });
+  const copy = posting("copy", "https://aggregator.example/pm", { applyUrl });
+
+  for (const jobs of [[copy, first, second], [first, copy, second], [first, second, copy]]) {
+    assert.equal(dedupeJobs(jobs).length, 2);
+  }
+});

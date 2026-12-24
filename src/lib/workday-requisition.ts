@@ -32,19 +32,19 @@ function parseRequisitionUrl(value: string) {
 }
 
 /**
- * Role keys that keep known, different Workday requisitions apart. A listing
- * without a requisition ID, such as an aggregator copy, joins the first known
- * requisition for its role, so it neither merges two openings nor adds a third.
+ * Duplicate keys that keep known, different Workday requisitions apart. A
+ * listing without a requisition ID, such as an aggregator copy, joins the first
+ * known requisition with its key, so it doesn't add another opening.
  */
-export function requisitionRoleKeys<T extends RequisitionUrls>(
+export function requisitionKeys<T extends RequisitionUrls>(
   jobs: readonly T[],
-  roleKey: (job: T) => string
+  keyOf: (job: T) => string
 ) {
-  const entries = jobs.map((job) => ({ role: roleKey(job), requisition: workdayRequisitionKey(job) }));
+  const entries = jobs.map((job) => ({ key: keyOf(job), requisition: workdayRequisitionKey(job) }));
   const firstRequisitions = new Map<string, string>();
-  for (const { role, requisition } of entries) {
-    if (requisition && !firstRequisitions.has(role)) firstRequisitions.set(role, requisition);
+  for (const { key, requisition } of entries) {
+    if (requisition && !firstRequisitions.has(key)) firstRequisitions.set(key, requisition);
   }
-  return entries.map(({ role, requisition }) =>
-    `${role}|${requisition ?? firstRequisitions.get(role) ?? ""}`);
+  return entries.map(({ key, requisition }) =>
+    `${key}|${requisition ?? firstRequisitions.get(key) ?? ""}`);
 }
