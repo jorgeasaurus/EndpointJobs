@@ -60,7 +60,11 @@ export function hasUsCountryToken(normalizedLocation: string) {
 }
 
 export function hasUsLocationContext(normalizedLocation: string) {
-  if (getUsStateSuffix(normalizedLocation) || hasUsCountryToken(normalizedLocation)) {
+  if (
+    getUsStateSuffix(normalizedLocation)
+    || hasUsCountryToken(normalizedLocation)
+    || isLaCanadaUsCity(normalizedLocation)
+  ) {
     return true;
   }
 
@@ -77,6 +81,17 @@ export function isNewMexicoUsLocation(normalizedLocation: string) {
   }
 
   return /(?:^| )nm$/.test(stripUsCountryAndZip(normalizedLocation));
+}
+
+// The state must follow the city, so "La Cañada, Baja California" does not match
+// and "La Cañada, CA (Hybrid)" does.
+const laCanadaCaliforniaPattern =
+  /(?:^| )la canada (?:flintridge|ca|california|los angeles)(?: |$)/;
+
+/** La Cañada Flintridge, CA. A bare "La Canada" has no US evidence. */
+export function isLaCanadaUsCity(normalizedLocation: string) {
+  return laCanadaCaliforniaPattern.test(normalizedLocation)
+    || (` ${normalizedLocation} `.includes(" la canada ") && hasUsCountryToken(normalizedLocation));
 }
 
 export function isJamaicaUsNeighborhood(normalizedLocation: string) {

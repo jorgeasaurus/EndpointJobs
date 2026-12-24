@@ -5,6 +5,7 @@ import {
   isAmbiguousPanamaCity,
   isExplicitUsStateName,
   isJamaicaUsNeighborhood,
+  isLaCanadaUsCity,
   isNewMexicoUsLocation
 } from "@/lib/location-context";
 import { hasGermanLocationEvidence } from "@/lib/map-location";
@@ -84,7 +85,7 @@ export function inferAddressCountry(job: Pick<Job, "location" | "mapLocation">) 
     return "US";
   }
 
-  if (isJamaicaUsNeighborhood(foldedJobLocation)) {
+  if (isJamaicaUsNeighborhood(foldedJobLocation) || isLaCanadaUsCity(foldedJobLocation)) {
     return "US";
   }
 
