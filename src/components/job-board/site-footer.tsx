@@ -2,6 +2,7 @@ import type { Route } from "next";
 import Link from "next/link";
 
 import { AppreciateButton } from "@/components/appreciate-button";
+import { VisitCounter } from "@/components/visit-counter";
 import { formatUpdatedAt } from "@/lib/jobs";
 import {
   appVersion,
@@ -72,6 +73,7 @@ export function SiteFooter({ updatedAt }: { updatedAt: string }) {
           <span>Made by Jorgeasaurus</span>
           <span>v{appVersion}</span>
           <span>{formatUpdatedAt(updatedAt)}</span>
+          <VisitCounter />
         </div>
 
         <nav className="footer-links" aria-label="Project links">

@@ -63,6 +63,10 @@
   gap: 10px;
 }
 
+.footer-visits {
+  white-space: nowrap;
+}
+
 .footer-links {
   justify-content: flex-end;
 }

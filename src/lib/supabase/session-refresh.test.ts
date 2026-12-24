@@ -19,6 +19,7 @@ test("session refresh skips the jobs API, MCP, and static assets", () => {
     "/api/board/listings/example",
     "/api/mcp",
     "/api/internal/revalidate",
+    "/api/visits",
     "/mcp",
     "/mcp/guide",
     "/_next/static/chunks/app.js",
