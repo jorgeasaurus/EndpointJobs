@@ -28,7 +28,7 @@ export function isRichResultEligible(job: Job) {
       job.termsProfile === "public-api"
   );
   const hasSinglePhysicalLocation =
-    getJobWorkplace(job) !== "Remote" && !job.location.includes(";");
+    getJobWorkplace(job) !== "Remote" && !/[;|]|^\s*remote\b/i.test(job.location);
 
   return hasCompleteDescription && hasSinglePhysicalLocation;
 }
@@ -291,8 +291,28 @@ const ambiguousCityRegions = new Set([
   "genf"
 ]);
 
-export function jobPostingAddress(location: string, addressCountry: string): PostalAddress {
-  const trimmed = location.trim().replace(/\s+/g, " ");
+/**
+ * Builds the address from the listing text. A bare US city takes its state from
+ * the map pin, but only when the pin names that same city.
+ */
+export function jobPostingAddress(
+  location: string,
+  addressCountry: string,
+  mapLabel?: string
+): PostalAddress {
+  const address = parseListingAddress(location, addressCountry);
+  if (!mapLabel || addressCountry !== "US" || address.addressRegion || !address.addressLocality) return address;
+
+  const pin = parseListingAddress(mapLabel, addressCountry);
+  if (!pin.addressRegion || !pin.addressLocality) return address;
+  return foldTokens(pin.addressLocality) === foldTokens(address.addressLocality)
+    ? { ...address, addressRegion: pin.addressRegion }
+    : address;
+}
+
+function parseListingAddress(location: string, addressCountry: string): PostalAddress {
+  // Ashby writes "Denver, CO - US".
+  const trimmed = location.trim().replace(/\s+/g, " ").replace(/, ([A-Z]{2}) - US$/, ", $1, US");
   const commaParts = trimmed.split(",").map((part) => part.trim());
   if (commaParts.some((part) => part.length === 0)) {
     return {
@@ -329,6 +349,15 @@ export function jobPostingAddress(location: string, addressCountry: string): Pos
       "@type": "PostalAddress",
       addressLocality: washington,
       addressRegion: district,
+      addressCountry
+    };
+  }
+
+  if (places.length === 0 && regions.length === 2 && isCityInSameNamedRegion(regions[0], regions[1])) {
+    return {
+      "@type": "PostalAddress",
+      addressLocality: regions[0],
+      addressRegion: regions[1],
       addressCountry
     };
   }
@@ -383,6 +412,15 @@ export function jobPostingAddress(location: string, addressCountry: string): Pos
     ...(places.length === 1 ? { addressLocality: places[0] } : {}),
     ...(regions.length === 1 ? { addressRegion: regions[0] } : {})
   };
+}
+
+// "New York, NY", "Washington, District of Columbia" and "Luzern, Luzern".
+function isCityInSameNamedRegion(city: string, region: string) {
+  const foldedCity = foldTokens(city);
+  const foldedRegion = foldTokens(region);
+  if (foldedCity === "washington") return foldedRegion === "district of columbia";
+  if (foldedCity === "new york" && foldedRegion === "ny") return true;
+  return ambiguousCityRegions.has(foldedCity) && foldedCity === foldedRegion;
 }
 
 function splitTrailingCountry(part: string, addressCountry: string) {

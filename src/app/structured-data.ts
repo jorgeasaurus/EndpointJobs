@@ -7,6 +7,7 @@ import {
   jobPostingAddress,
   normalizeEmploymentType
 } from "@/lib/rich-result-schema";
+import { jobPostingBaseSalary } from "@/lib/shown-salary";
 import {
   getJobUrl,
   repositoryUrl,
@@ -173,6 +174,8 @@ export function getJobJsonLd(job: Job) {
 }
 
 function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
+  const baseSalary = jobPostingBaseSalary(job, addressCountry);
+
   return {
     "@type": "JobPosting",
     "@id": `${jobUrl}#job-posting`,
@@ -194,8 +197,9 @@ function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
     },
     jobLocation: {
       "@type": "Place",
-      address: jobPostingAddress(job.location, addressCountry)
-    }
+      address: jobPostingAddress(job.location, addressCountry, job.mapLocation?.label)
+    },
+    ...(baseSalary ? { baseSalary } : {})
   };
 }
 
