@@ -12,6 +12,7 @@ import {
   MapPin
 } from "lucide-react";
 
+import { salaryLabelWithCurrency } from "@/lib/currency";
 import { cardSourceLabels, isBoilerplateListingText, presentSummary } from "@/lib/listing-copy";
 import { formatPostedDate, getCardPostedLabel } from "@/lib/jobs";
 import { getJobWorkplace } from "@/lib/workplace";
@@ -44,6 +45,7 @@ export function JobCard({
 }) {
   const presentation = presentJobCard(job);
   const salary = presentSalary(job);
+  const salaryLabel = salary ? salaryLabelWithCurrency(salary) : "";
 
   return (
     <article className="job-card" id={`job-${job.id}`}>
@@ -80,8 +82,8 @@ export function JobCard({
             <HighlightedText query={query} text={job.company} />
           </p>
           {salary ? (
-            <span aria-label={`Salary ${salary.label}`} className="salary-pill" role="group">
-              {salary.label}
+            <span aria-label={`Salary ${salaryLabel}`} className="salary-pill" role="group">
+              {salaryLabel}
             </span>
           ) : null}
           <span className="workplace">{getJobWorkplace(job)}</span>

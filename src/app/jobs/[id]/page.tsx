@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 
+import { salaryLabelWithCurrency } from "@/lib/currency";
 import { getCanonicalSeoIndex } from "@/lib/job-seo";
 import {
   getJobDescriptionBlocks,
@@ -149,7 +150,7 @@ export default async function JobPage({ params }: JobPageProps) {
             <h1>{job.title}</h1>
             <p className="job-detail-company">{job.company}</p>
             <ul aria-label="Key facts" className="job-detail-facts">
-              {salary ? <li className="job-detail-salary">{salary.label}</li> : null}
+              {salary ? <li className="job-detail-salary">{salaryLabelWithCurrency(salary)}</li> : null}
               <li>{getJobWorkplace(job)}</li>
               <li>{job.location}</li>
               <li>{job.employmentType}</li>
@@ -220,7 +221,7 @@ export default async function JobPage({ params }: JobPageProps) {
                   {salary ? (
                     <div>
                       <dt>Salary</dt>
-                      <dd>{salary.label}</dd>
+                      <dd>{salaryLabelWithCurrency(salary)}</dd>
                     </div>
                   ) : null}
                 </dl>

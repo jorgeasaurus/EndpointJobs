@@ -150,6 +150,7 @@ test("names that start with capitals stay whole, including ones stored with a br
   );
   assert.equal(repairJobDescription("REQUIREMENTSThe role needs MDMHands on work in Austin, TXJoin us"),
     "REQUIREMENTS\nThe role needs MDM\nHands on work in Austin, TX\nJoin us");
+  assert.equal(repairJobDescription("TOOLSIntune SKILLSPython SCCMWindows"), "TOOLS\nIntune SKILLS\nPython SCCM\nWindows");
 });
 
 test("wrapped lines, lone markers, and a repeated opening do not become list items", () => {

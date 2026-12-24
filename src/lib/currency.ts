@@ -17,3 +17,9 @@ export function getCurrencySymbol(currency: string) {
   currencySymbols.set(code, symbol);
   return symbol;
 }
+
+/** A salary label, with its currency symbol added when the source left it out. */
+export function salaryLabelWithCurrency({ currency, label }: { currency: string; label: string }) {
+  if (/\p{Sc}|\b[A-Z]{3}\b/u.test(label)) return label;
+  return label.replace(/\d/, (digit) => `${getCurrencySymbol(currency)}${digit}`);
+}

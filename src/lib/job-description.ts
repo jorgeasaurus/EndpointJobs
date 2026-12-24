@@ -79,6 +79,13 @@ const clauseStarters = [
   "Reverse", "Skill", "Skills", "Strong", "Support", "The", "This", "Treat", "Visa", "We", "Wireless", "You", "Your"
 ].join("|");
 
+// Capitals that end a phrase. A new sentence or item can start right after them,
+// unlike the capitals that open a name such as NBCUniversal.
+const phraseEndings = [
+  "ABOUT", "DETAILS", "DUTIES", "FIELD", "HOURS", "OFFER", "OTHER", "PERKS", "ROLE", "SALARY", "SKILLS", "SUMMARY", "TOOLS",
+  "CMMC", "DHCP", "ITIL", "MECM", "SCCM", "SCIM"
+].join("|");
+
 const stateCodes = "A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]";
 
 const summaryLabels = [
@@ -314,7 +321,10 @@ function splitJoinedClauses(value: string) {
       new RegExp(`(, (?:${stateCodes}))(?=[A-Z][a-z]{2,}(?:[^A-Za-z]|$))`, "g"),
       "$1\n"
     )
-    .replace(/(^|[^A-Za-z0-9])([A-Z]{8,})(?=[A-Z][a-z]{2,}(?:[^A-Za-z]|$))/g, "$1$2\n")
+    .replace(
+      new RegExp(`(^|[^A-Za-z0-9])([A-Z]{8,}|${phraseEndings})(?=[A-Z][a-z]{2,}(?:[^A-Za-z]|$))`, "g"),
+      "$1$2\n"
+    )
     .replace(
       new RegExp(`(^|[^A-Za-z0-9])([A-Z]{2,})(?=(?:${clauseStarters})(?:[^A-Za-z]|$))`, "g"),
       "$1$2\n"

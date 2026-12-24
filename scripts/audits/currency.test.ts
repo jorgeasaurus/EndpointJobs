@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCurrencySymbol } from "../../src/lib/currency";
+import { getCurrencySymbol, salaryLabelWithCurrency } from "../../src/lib/currency";
 
 test("salary currency symbols preserve country qualifiers", () => {
   for (const [currency, symbol] of [
@@ -25,4 +25,11 @@ test("repeated normalized currencies reuse the cached symbol", (t) => {
   getCurrencySymbol(" chf ");
   getCurrencySymbol("CHF");
   assert.equal(formatter.mock.callCount(), 1);
+});
+
+test("salary labels show one currency marker", () => {
+  assert.equal(salaryLabelWithCurrency({ currency: "USD", label: "$120k-$150k" }), "$120k-$150k");
+  assert.equal(salaryLabelWithCurrency({ currency: "USD", label: "120k-150k" }), "$120k-150k");
+  assert.equal(salaryLabelWithCurrency({ currency: "EUR", label: "Up to 90k" }), "Up to \u20ac90k");
+  assert.equal(salaryLabelWithCurrency({ currency: "CHF", label: "100k CHF" }), "100k CHF");
 });
