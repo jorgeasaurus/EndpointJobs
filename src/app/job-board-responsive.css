@@ -624,6 +624,10 @@
     min-height: 44px;
   }
 
+  .job-actions > * {
+    padding: 0 10px;
+  }
+
   .action-button,
   .saved-only-button,
   .hide-viewed-button,

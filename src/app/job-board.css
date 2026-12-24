@@ -1150,6 +1150,7 @@ h1 {
 }
 
 .posted-pill {
+  flex: 0 0 auto;
   gap: 6px;
   padding: 0 4px;
   color: var(--white-45);
