@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { getJobJsonLd, serializeJsonLd } from "../../src/app/structured-data";
 import { isRichResultEligible, jobPostingAddress } from "../../src/lib/rich-result-schema";
+import { jobPostingBaseSalary } from "../../src/lib/shown-salary";
 import type { Job } from "../../src/types/job";
 import { makeJob } from "./shared";
 
@@ -291,24 +292,59 @@ test("ambiguous extra commas do not become a region", () => {
     addressLocality: "Austin, Downtown, TX",
     addressCountry: "US"
   });
-  assert.deepEqual(address("New York, NY", "US"), {
+});
+
+test("a city inside a region of the same name gets both fields", () => {
+  for (const [location, country, addressLocality, addressRegion] of [
+    ["New York, NY", "US", "New York", "NY"],
+    ["New York, New York, United States", "US", "New York", "New York"],
+    ["Washington, District of Columbia, United States", "US", "Washington", "District of Columbia"],
+    ["Luzern, Luzern, Switzerland", "CH", "Luzern", "Luzern"]
+  ]) {
+    assert.deepEqual(address(location, country), {
+      "@type": "PostalAddress",
+      addressLocality,
+      addressRegion,
+      addressCountry: country
+    }, location);
+  }
+  for (const location of ["New York, NJ", "Washington, Washington", "California, TX"]) {
+    assert.equal("addressRegion" in address(location, "US"), false, location);
+  }
+});
+
+test("a trailing dash country does not hide the state", () => {
+  assert.deepEqual(address("Denver, CO - US", "US"), {
     "@type": "PostalAddress",
-    addressLocality: "New York, NY",
-    addressCountry: "US"
-  });
-  assert.deepEqual(address("Luzern, Luzern, Switzerland", "CH"), {
-    "@type": "PostalAddress",
-    addressLocality: "Luzern, Luzern, Switzerland",
-    addressCountry: "CH"
-  });
-  assert.deepEqual(address("Washington, District of Columbia, United States", "US"), {
-    "@type": "PostalAddress",
-    addressLocality: "Washington, District of Columbia, United States",
+    addressLocality: "Denver",
+    addressRegion: "CO",
     addressCountry: "US"
   });
 });
 
-test("JobPosting omits unknown street, postal code, and salary period", () => {
+test("a bare US city takes its state only from a pin for the same city", () => {
+  assert.deepEqual(jobPostingAddress("San Francisco", "US", "San Francisco, CA"), {
+    "@type": "PostalAddress",
+    addressLocality: "San Francisco",
+    addressRegion: "CA",
+    addressCountry: "US"
+  });
+  assert.deepEqual(jobPostingAddress("New York, United States", "US", "New York, NY"), {
+    "@type": "PostalAddress",
+    addressLocality: "New York",
+    addressRegion: "NY",
+    addressCountry: "US"
+  });
+  for (const [location, country, label] of [
+    ["Hawthorne", "US", "Los Angeles, CA"],
+    ["Central US", "US", "United States"],
+    ["Hyderabad, India", "IN", "Hyderabad, India"]
+  ]) {
+    assert.equal("addressRegion" in jobPostingAddress(location, country, label), false, location);
+  }
+});
+
+test("JobPosting emits the listed salary and omits unknown street and postal code", () => {
   const job = makeJob({
     location: "Costa Mesa, California, United States",
     workplace: "Hybrid",
@@ -325,10 +361,38 @@ test("JobPosting omits unknown street, postal code, and salary period", () => {
   assert.match(serialized, /"addressLocality":"Costa Mesa"/);
   assert.match(serialized, /"addressRegion":"California"/);
   assert.match(serialized, /"addressCountry":"US"/);
-  assert.doesNotMatch(serialized, /streetAddress|postalCode|baseSalary/);
+  assert.doesNotMatch(serialized, /streetAddress|postalCode/);
+  assert.match(serialized, /"baseSalary":\{"@type":"MonetaryAmount","currency":"USD","value":\{"@type":"QuantitativeValue","minValue":132000,"maxValue":175000,"unitText":"YEAR"\}\}/);
   assert.equal(serialized.includes("\\u003cp>"), true);
   assert.equal(serialized.includes("&lt;Engineer&gt;"), true);
   assert.equal(serialized.includes("<"), false);
+});
+
+test("baseSalary needs a known currency and pay period", () => {
+  const base = (location: string, country: string, salary: Job["salary"]) =>
+    jobPostingBaseSalary(makeJob({ location, salary }), country);
+  const value = (location: string, country: string, salary: Job["salary"]) => base(location, country, salary)?.value;
+
+  assert.deepEqual(value("Austin, TX", "US", {
+    min: 55, max: 70, currency: "USD", currencySource: "source", label: "$55-$70/hr"
+  }), { "@type": "QuantitativeValue", minValue: 55, maxValue: 70, unitText: "HOUR" });
+  assert.deepEqual(value("Austin, TX", "US", {
+    min: 90000, max: 90000, currency: "USD", currencySource: "default", label: "$90k-$90k"
+  }), { "@type": "QuantitativeValue", value: 90000, unitText: "YEAR" });
+  assert.equal(base("London, UK", "GB", {
+    min: 65000, max: 80000, currency: "GBP", currencySource: "source", label: "£65k-£80k"
+  })?.currency, "GBP");
+
+  assert.equal(base("Austin, TX", "US", undefined), undefined);
+  assert.equal(base("Austin, TX", "US", {
+    min: 35, max: 40, currency: "USD", currencySource: "source", label: "$35-$40"
+  }), undefined);
+  assert.equal(base("Austin, TX", "US", {
+    min: 5000, max: 6000, currency: "USD", currencySource: "source", label: "$5k-$6k"
+  }), undefined);
+  assert.equal(base("Madrid, Spain", "ES", {
+    min: 60000, max: 90000, currency: "USD", currencySource: "default", label: "$60k-$90k"
+  }), undefined);
 });
 
 test("remote and multi-location jobs still omit JobPosting", () => {
@@ -345,6 +409,9 @@ test("remote and multi-location jobs still omit JobPosting", () => {
   });
   assert.equal(isRichResultEligible(remote), false);
   assert.equal(isRichResultEligible(multi), false);
+  for (const location of ["San Francisco, CA | New York City, NY", "Remote (US)"]) {
+    assert.equal(isRichResultEligible(makeJob({ description, location, workplace: "Hybrid" })), false, location);
+  }
   assert.equal(posting(remote), undefined);
   assert.equal(posting(multi), undefined);
   assert.doesNotMatch(serializeJsonLd(getJobJsonLd(remote)), /TELECOMMUTE|applicantLocationRequirements/);
