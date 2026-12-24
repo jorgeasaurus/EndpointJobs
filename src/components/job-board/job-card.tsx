@@ -57,6 +57,11 @@ export function JobCard({
       <div className="job-card-top">
         <span className="job-card-pills">
           {presentation.sourceLabels.badge ? <span className="source-pill">{presentation.sourceLabels.badge}</span> : null}
+          {presentation.sourceLabels.detail ? (
+            <span className="attribution-label" title={presentation.sourceLabels.detail}>
+              {presentation.sourceLabels.detail}
+            </span>
+          ) : null}
           {isViewed ? <span className="viewed-pill">Viewed</span> : null}
           {presentation.language ? <span className="language-pill">{presentation.language}</span> : null}
         </span>
@@ -125,13 +130,11 @@ export function JobCard({
 
       <JobCardActions
         compareDisabled={compareDisabled}
-        detailLabel={presentation.sourceLabels.detail}
         isCompared={isCompared}
         isSaved={isSaved}
         job={job}
         onToggleComparison={onToggleComparison}
         onToggleSaved={onToggleSaved}
-        previewOnly={presentation.previewOnly}
       />
     </article>
   );
@@ -139,30 +142,21 @@ export function JobCard({
 
 function JobCardActions({
   compareDisabled,
-  detailLabel,
   isCompared,
   isSaved,
   job,
   onToggleComparison,
-  onToggleSaved,
-  previewOnly
+  onToggleSaved
 }: {
   compareDisabled: boolean;
-  detailLabel?: string;
   isCompared: boolean;
   isSaved: boolean;
   job: BoardCardJob;
   onToggleComparison: (job: BoardCardJob) => void;
   onToggleSaved?: (job: BoardCardJob) => void;
-  previewOnly: boolean;
 }) {
   return (
     <div className="job-actions">
-      {detailLabel ? (
-        <span className="attribution-label" title={detailLabel}>
-          {detailLabel}
-        </span>
-      ) : null}
       <button
         aria-pressed={isCompared ? "true" : "false"}
         className={`action-button compare-button${isCompared ? " is-active" : ""}`}
@@ -182,9 +176,6 @@ function JobCardActions({
         >
           {isSaved ? "Saved" : "Save"}
         </button>
-      ) : null}
-      {previewOnly ? (
-        <span className="description-on-source">Description on {job.source}</span>
       ) : null}
       {job.applyUrl ? (
         <a
@@ -240,7 +231,6 @@ function presentJobCard(job: BoardCardJob, loadedDescription: string | undefined
       : job.language,
     postedKnown: postedLabel !== "Date unknown",
     postedLabel,
-    previewOnly,
     sourceLabels: cardSourceLabels(job.source, job.attributionLabel)
   };
 }
