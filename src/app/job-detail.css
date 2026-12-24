@@ -26,7 +26,8 @@
 }
 
 .job-detail {
-  overflow: hidden;
+  /* clip keeps the rounded corners and, unlike hidden, lets the sidebar stick. */
+  overflow: clip;
   margin-bottom: 18px;
   background: rgb(13 17 20 / 88%);
   border: 1px solid var(--glass-border);
@@ -35,7 +36,7 @@
 }
 
 .job-detail-header {
-  padding: clamp(24px, 5vw, 58px);
+  padding: clamp(20px, 3vw, 36px) clamp(20px, 4vw, 46px);
   background:
     linear-gradient(125deg, rgb(190 242 100 / 8%), transparent 42%),
     linear-gradient(180deg, rgb(255 255 255 / 4%), transparent);
@@ -51,7 +52,7 @@
 
 .job-detail-kicker {
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
   color: var(--white-60);
   font-family: var(--mono);
   font-size: var(--text-xs);
@@ -63,17 +64,33 @@
   max-width: 920px;
   margin: 0;
   color: var(--white);
-  font-size: clamp(2.25rem, 6vw, 5rem);
-  line-height: 0.98;
-  letter-spacing: -0.055em;
+  font-size: clamp(1.6rem, 3.2vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
 
 .job-detail-company {
-  margin: 18px 0 0;
+  margin: 8px 0 0;
   color: var(--emerald);
-  font-size: clamp(1.2rem, 3vw, 1.7rem);
+  font-size: 1.2rem;
   font-weight: 600;
+}
+
+.job-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 0;
+  margin: 14px 0 0;
+  color: var(--white-60);
+  list-style: none;
+}
+
+.job-detail-salary {
+  color: var(--lime);
+  font-family: var(--mono);
+  font-weight: 700;
 }
 
 .job-detail-summary {
@@ -86,7 +103,7 @@
 
 .job-detail-actions {
   gap: 10px;
-  margin-top: 30px;
+  margin-top: 20px;
 }
 
 .job-detail-apply,
@@ -104,6 +121,10 @@
   text-transform: uppercase;
 }
 
+.job-detail-actions .action-button {
+  min-height: 46px;
+}
+
 .job-detail-apply {
   color: var(--black);
   background: var(--lime);
@@ -119,23 +140,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
 }
 
-.job-detail-layout--summary-only {
-  grid-template-columns: 1fr;
-}
-
 .job-detail-description,
 .job-detail-sidebar {
   min-width: 0;
-  padding: clamp(24px, 4vw, 46px);
-}
-
-.job-detail-layout--summary-only .job-detail-sidebar {
-  border-left: 0;
-}
-
-.job-detail-layout--summary-only .job-detail-sidebar dl {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  column-gap: 28px;
+  padding: clamp(20px, 4vw, 46px);
 }
 
 .job-detail-description h2,
@@ -170,6 +178,35 @@
 .job-detail-sidebar {
   border-left: 1px solid var(--glass-border);
   background: rgb(0 0 0 / 18%);
+}
+
+.job-detail-sidebar {
+  padding: 0;
+}
+
+.job-detail-sidebar-body {
+  padding: clamp(20px, 4vw, 46px) clamp(20px, 3vw, 34px);
+}
+
+.job-detail-sidebar .job-detail-apply {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.job-detail-sidebar-body > dl > div {
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+}
+
+@media (min-width: 761px) {
+  .job-detail-sidebar-body {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100vh - 84px);
+    overflow-y: auto;
+    scrollbar-color: rgb(255 255 255 / 20%) transparent;
+    scrollbar-width: thin;
+  }
 }
 
 .job-detail-sidebar dl {
@@ -355,7 +392,33 @@
   }
 
   .job-detail-actions a {
-    width: 100%;
+    flex: 1;
+  }
+
+  .job-detail-sidebar .job-detail-apply--sidebar {
+    display: none;
+  }
+
+  /* Apply and Save stay at the bottom of the screen while the listing scrolls. */
+  .job-detail:has(.job-detail-layout) .job-detail-actions {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    flex-wrap: nowrap;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    margin: 0;
+    background: rgb(10 13 16 / 96%);
+    border-top: 1px solid var(--glass-border);
+  }
+
+  .job-detail:has(.job-detail-layout) .action-button {
+    width: auto;
+  }
+
+  .job-detail-frame:has(.job-detail-layout) {
+    padding-bottom: 84px;
   }
 }
 

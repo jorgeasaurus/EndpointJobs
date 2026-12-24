@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { formatUpdatedAt, isActiveJob } from "../../src/lib/jobs";
 import { JobContextCards } from "../../src/components/job-board/job-context-cards";
 import { WorkplaceFilters } from "../../src/components/job-board/workplace-filters";
-import { MatchRecommendation } from "../../src/components/job-board/match-recommendation";
 import { ToggleButton } from "../../src/components/job-board/toggle-button";
 import { ToolChips } from "../../src/components/job-board/tool-chips";
 import { JobMapCanvasLoading } from "../../src/components/job-board/job-map-loading";
@@ -80,7 +79,6 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
       "Intune Endpoint Engineer",
       "Card Company",
       "Hybrid",
-      "Long endpoint operations details.",
       "Seattle, WA",
       "Endpoint Engineering",
       "Senior",
@@ -91,31 +89,24 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
   await run("FEAT-026", "Salary pill renders accessible salary label", () => {
     assertIncludes(jobCardMarkup, "salary-pill");
     assertIncludes(jobCardMarkup, "Salary $120k-$150k");
+    assertIncludes(jobCardMarkup, ">$120k-$150k</span>", "the currency symbol appears once");
+    assertNotIncludes(jobCardMarkup, "salary-currency");
   });
 
-  await run("FEAT-028", "Match reasons render on job cards", () => {
-    assertIncludes(jobCardMarkup, "match-recommendation");
-    assertIncludes(jobCardMarkup, "Why this role is included");
-    assertIncludes(jobCardMarkup, "4 signals");
-    assertIncludes(jobCardMarkup, "View 1 more");
-    assertIncludes(jobCardMarkup, "Intune + Autopilot");
-    assertIncludes(jobCardMarkup, "Device management");
-    assertNotIncludes(jobCardMarkup, "confidence");
-
-    const singleSignalMarkup = renderToStaticMarkup(
-      createElement(MatchRecommendation, { reasons: ["Endpoint engineering"] })
-    );
-    assertIncludes(singleSignalMarkup, "1 signal");
-    assertNotIncludes(singleSignalMarkup, "1 signals");
+  await run("FEAT-028", "Match reasons render on the job page", () => {
+    const job = feed.jobs.find((candidate) => candidate.matchReasons.length > 3);
+    assertTruthy(job, "feed needs a job with several match reasons");
+    if (!job) return;
+    const markup = stripHtml(renderToStaticMarkup(createElement(JobContextCards, { job })));
+    job.matchReasons.forEach((reason) => assertIncludes(markup, stripHtml(renderToStaticMarkup(createElement("span", null, reason)))));
   });
 
-  await run("FEAT-029", "Platform and tool tags render on job cards", () => {
-    assertIncludes(jobCardMarkup, "Matched tools and platforms");
-    assertIncludes(jobCardMarkup, "Windows");
-    assertIncludes(jobCardMarkup, "Autopilot");
-    assertIncludes(jobCardMarkup, "Platform: Windows");
+  await run("FEAT-029", "Tool tags render on job cards", () => {
     assertIncludes(jobCardMarkup, "Tool: Autopilot");
-    const technologyList = jobCardMarkup.match(/<ul\b[^>]*aria-label="Matched tools and platforms"[^>]*>([\s\S]*?)<\/ul>/)?.[1];
+    assertNotIncludes(jobCardMarkup, "Platform: Windows");
+    assertNotIncludes(jobCardMarkup, "More description");
+    const chipMarkup = renderToStaticMarkup(createElement(ToolChips, { platforms: ["Windows"], tools: ["Autopilot"] }));
+    const technologyList = chipMarkup.match(/<ul\b[^>]*aria-label="Matched tools and platforms"[^>]*>([\s\S]*?)<\/ul>/)?.[1];
     assertTruthy(technologyList, "technologies need a named native list");
     assertTruthy(/<li\b[^>]*aria-label="Platform: Windows"/.test(technologyList ?? ""), "platform needs a list item");
     assertTruthy(/<li\b[^>]*aria-label="Tool: Autopilot"/.test(technologyList ?? ""), "tool needs a list item");

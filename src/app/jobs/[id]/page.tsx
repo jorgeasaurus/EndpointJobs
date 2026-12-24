@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 
+import { salaryLabelWithCurrency } from "@/lib/currency";
 import { getCanonicalSeoIndex } from "@/lib/job-seo";
 import {
   getJobDescriptionBlocks,
@@ -11,7 +12,7 @@ import {
   isPostedDateKnown
 } from "@/lib/jobs";
 import { getJobWorkplace } from "@/lib/workplace";
-import { dedupeJobLead } from "@/lib/listing-copy";
+import { presentSummary } from "@/lib/listing-copy";
 import { listingLanguage, presentSalary } from "@/lib/job-trust";
 import { seedPlatformChipFixture } from "@/lib/platform-chip-fixture";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
@@ -116,10 +117,7 @@ export default async function JobPage({ params }: JobPageProps) {
 
   const applicationUrl = job.applyUrl ?? job.sourceUrl;
   const descriptionBlocks = getJobDescriptionBlocks(job);
-  const descriptionText = descriptionBlocks
-    .map((block) => block.type === "list" ? block.items.join(" ") : block.text)
-    .join("\n");
-  const lead = dedupeJobLead(job.summary, descriptionText);
+  const summary = presentSummary(job.summary);
   const salary = presentSalary(job);
   const language = listingLanguage(job);
   const postedDateKnown = isPostedDateKnown(job);
@@ -151,7 +149,12 @@ export default async function JobPage({ params }: JobPageProps) {
 
             <h1>{job.title}</h1>
             <p className="job-detail-company">{job.company}</p>
-            {lead ? <p className="job-detail-summary">{lead}</p> : null}
+            <ul aria-label="Key facts" className="job-detail-facts">
+              {salary ? <li className="job-detail-salary">{salaryLabelWithCurrency(salary)}</li> : null}
+              <li>{getJobWorkplace(job)}</li>
+              <li>{job.location}</li>
+              <li>{job.employmentType}</li>
+            </ul>
 
             <div className="job-detail-actions">
               <a
@@ -166,59 +169,66 @@ export default async function JobPage({ params }: JobPageProps) {
             </div>
           </header>
 
-          <div
-            className={
-              descriptionBlocks.length > 0
-                ? "job-detail-layout"
-                : "job-detail-layout job-detail-layout--summary-only"
-            }
-          >
-            {descriptionBlocks.length > 0 ? (
-              <section aria-labelledby="job-description-heading" className="job-detail-description">
-                <h2 id="job-description-heading">Job description</h2>
+          <div className="job-detail-layout">
+            <section aria-labelledby="job-description-heading" className="job-detail-description">
+              <h2 id="job-description-heading">Job description</h2>
+              {descriptionBlocks.length > 0 ? (
                 <DescriptionContent blocks={descriptionBlocks} />
-              </section>
-            ) : null}
+              ) : (
+                <p>{summary}</p>
+              )}
+            </section>
 
             <aside aria-label="Job details" className="job-detail-sidebar">
-              <h2>Role details</h2>
-              <dl>
-                <div>
-                  <dt>Location</dt>
-                  <dd>{job.location}</dd>
-                </div>
-                <div>
-                  <dt>Workplace</dt>
-                  <dd>{getJobWorkplace(job)}</dd>
-                </div>
-                <div>
-                  <dt>Employment</dt>
-                  <dd>{job.employmentType}</dd>
-                </div>
-                <div>
-                  <dt>Seniority</dt>
-                  <dd>{job.seniority}</dd>
-                </div>
-                <div>
-                  <dt>Posted</dt>
-                  <dd>
-                    {postedDateKnown ? (
-                      <time dateTime={job.postedAt}>{getJobPostedDateLabel(job)}</time>
-                    ) : (
-                      "Date unknown"
-                    )}
-                  </dd>
-                </div>
-                {salary ? (
+              <div className="job-detail-sidebar-body">
+                <h2>Role details</h2>
+                <a
+                  className="job-detail-apply job-detail-apply--sidebar"
+                  href={applicationUrl}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Apply
+                  <span className="sr-only"> for {job.title}</span>
+                </a>
+                <dl>
                   <div>
-                    <dt>Salary</dt>
-                    <dd>{salary.label}</dd>
+                    <dt>Location</dt>
+                    <dd>{job.location}</dd>
                   </div>
-                ) : null}
-              </dl>
+                  <div>
+                    <dt>Workplace</dt>
+                    <dd>{getJobWorkplace(job)}</dd>
+                  </div>
+                  <div>
+                    <dt>Employment</dt>
+                    <dd>{job.employmentType}</dd>
+                  </div>
+                  <div>
+                    <dt>Seniority</dt>
+                    <dd>{job.seniority}</dd>
+                  </div>
+                  <div>
+                    <dt>Posted</dt>
+                    <dd>
+                      {postedDateKnown ? (
+                        <time dateTime={job.postedAt}>{getJobPostedDateLabel(job)}</time>
+                      ) : (
+                        "Date unknown"
+                      )}
+                    </dd>
+                  </div>
+                  {salary ? (
+                    <div>
+                      <dt>Salary</dt>
+                      <dd>{salaryLabelWithCurrency(salary)}</dd>
+                    </div>
+                  ) : null}
+                </dl>
 
-              <VisaSponsorship sponsorship={job.visaSponsorship} expanded />
-              <JobContextCards job={job} />
+                <VisaSponsorship sponsorship={job.visaSponsorship} expanded />
+                <JobContextCards job={job} />
+              </div>
             </aside>
           </div>
         </article>
@@ -234,7 +244,7 @@ export default async function JobPage({ params }: JobPageProps) {
 }
 
 function getMetaDescription(job: Job) {
-  const description = `${job.title} at ${job.company} in ${job.location}. ${job.summary}`;
+  const description = `${job.title} at ${job.company} in ${job.location}. ${presentSummary(job.summary)}`;
 
   if (description.length <= 155) {
     return description;

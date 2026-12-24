@@ -1,33 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 
 import { getJobPath } from "@/app/site-metadata";
 import {
   BriefcaseBusiness,
-  ChevronDown,
   Clock3,
   ExternalLink,
   GitCompareArrows,
   MapPin
 } from "lucide-react";
 
-import { cardSourceLabels, dedupeJobLead, isBoilerplateListingText } from "@/lib/listing-copy";
-import {
-  formatPostedDate,
-  getCardPostedLabel,
-  getJobDescriptionBlocks
-} from "@/lib/jobs";
+import { salaryLabelWithCurrency } from "@/lib/currency";
+import { cardSourceLabels, isBoilerplateListingText, presentSummary } from "@/lib/listing-copy";
+import { formatPostedDate, getCardPostedLabel } from "@/lib/jobs";
 import { getJobWorkplace } from "@/lib/workplace";
-import { boardListingHasMore, type BoardListing } from "@/lib/board-page";
-import { listingLanguage, presentSalary } from "@/lib/job-trust";
-import { getCurrencySymbol } from "@/lib/currency";
+import type { BoardListing } from "@/lib/board-page";
+import { presentSalary } from "@/lib/job-trust";
 
-import { DescriptionContent } from "./description-content";
-import { MatchRecommendation } from "./match-recommendation";
 import { ToolChips } from "./tool-chips";
 import { VisaSponsorship } from "./visa-sponsorship";
+
+const cardToolLimit = 4;
 
 export function JobCard({
   compareDisabled,
@@ -43,14 +38,14 @@ export function JobCard({
   isCompared: boolean;
   isSaved?: boolean;
   isViewed?: boolean;
-  job: BoardCardJob;
-  onToggleComparison: (job: BoardCardJob) => void;
-  onToggleSaved?: (job: BoardCardJob) => void;
+  job: BoardListing;
+  onToggleComparison: (job: BoardListing) => void;
+  onToggleSaved?: (job: BoardListing) => void;
   query: string;
 }) {
-  const listingDescription = useListingDescription(job);
-  const presentation = presentJobCard(job, listingDescription.description);
+  const presentation = presentJobCard(job);
   const salary = presentSalary(job);
+  const salaryLabel = salary ? salaryLabelWithCurrency(salary) : "";
 
   return (
     <article className="job-card" id={`job-${job.id}`}>
@@ -76,44 +71,29 @@ export function JobCard({
       </div>
 
       <div className="job-main">
-        <div>
-          <h2>
-            <Link className="job-title-link" href={getJobPath(job.id)}>
-              <HighlightedText query={query} text={job.title} />
-            </Link>
-          </h2>
+        <h2>
+          <Link className="job-title-link" href={getJobPath(job.id)}>
+            <HighlightedText query={query} text={job.title} />
+          </Link>
+        </h2>
+        <div className="job-facts">
           <p className="company-line">
             <BriefcaseBusiness size={16} aria-hidden="true" />
             <HighlightedText query={query} text={job.company} />
           </p>
+          {salary ? (
+            <span aria-label={`Salary ${salaryLabel}`} className="salary-pill" role="group">
+              {salaryLabel}
+            </span>
+          ) : null}
+          <span className="workplace">{getJobWorkplace(job)}</span>
         </div>
-        <span className="workplace">{getJobWorkplace(job)}</span>
       </div>
-
-      {salary ? (
-        <div className="salary-row">
-          <span
-            aria-label={`Salary ${salary.label}`}
-            className="salary-pill"
-          >
-            <span className="salary-currency" aria-hidden="true">{getCurrencySymbol(salary.currency)}</span>
-            {salary.label}
-          </span>
-        </div>
-      ) : null}
 
       {presentation.displaySummary ? (
         <p className="summary">
           <HighlightedText query={query} text={presentation.displaySummary} />
         </p>
-      ) : null}
-
-      {presentation.hasMore ? (
-        <JobCardDetails
-          blocks={presentation.descriptionBlocks}
-          job={job}
-          listingDescription={listingDescription}
-        />
       ) : null}
 
       <VisaSponsorship sponsorship={job.visaSponsorship} />
@@ -126,6 +106,7 @@ export function JobCard({
         <span>{job.roleFamily}</span>
         <span>{job.seniority}</span>
         <span>{job.employmentType}</span>
+        <ToolChips platforms={[]} tools={job.tools} limit={cardToolLimit} />
       </div>
 
       <JobCardActions
@@ -151,9 +132,9 @@ function JobCardActions({
   compareDisabled: boolean;
   isCompared: boolean;
   isSaved: boolean;
-  job: BoardCardJob;
-  onToggleComparison: (job: BoardCardJob) => void;
-  onToggleSaved?: (job: BoardCardJob) => void;
+  job: BoardListing;
+  onToggleComparison: (job: BoardListing) => void;
+  onToggleSaved?: (job: BoardListing) => void;
 }) {
   return (
     <div className="job-actions">
@@ -202,108 +183,15 @@ type HighlightPart = {
   text: string;
 };
 
-type BoardCardJob = BoardListing & { description?: string };
-
-function presentJobCard(job: BoardCardJob, loadedDescription: string | undefined) {
-  const summaryIsBoilerplate = isBoilerplateListingText(job.summary);
-  const loadedIsBoilerplate = Boolean(loadedDescription && isBoilerplateListingText(loadedDescription));
-  const descriptionBlocks = loadedIsBoilerplate
-    ? []
-    : getJobDescriptionBlocks({
-      summary: summaryIsBoilerplate ? "" : job.summary,
-      description: loadedDescription
-    });
-  const hasRealDescription = Boolean(
-    (loadedDescription && !loadedIsBoilerplate)
-    || (job.hasDescription && loadedDescription === undefined)
-  );
-  const previewOnly = summaryIsBoilerplate && !hasRealDescription;
+function presentJobCard(job: BoardListing) {
   const postedLabel = getCardPostedLabel(job);
 
   return {
-    descriptionBlocks,
-    displaySummary: summaryIsBoilerplate
-      ? ""
-      : dedupeJobLead(job.summary, loadedDescription && !loadedIsBoilerplate ? loadedDescription : ""),
-    hasMore: !previewOnly && (hasRealDescription || boardListingHasMore(job, descriptionBlocks.length)),
-    language: loadedDescription && !loadedIsBoilerplate
-      ? listingLanguage({ ...job, description: loadedDescription })
-      : job.language,
+    displaySummary: isBoilerplateListingText(job.summary) ? "" : presentSummary(job.summary),
+    language: job.language,
     postedKnown: postedLabel !== "Date unknown",
     postedLabel,
     sourceLabels: cardSourceLabels(job.source, job.attributionLabel)
-  };
-}
-
-type ListingDescription = ReturnType<typeof useListingDescription>;
-
-function JobCardDetails({
-  blocks,
-  job,
-  listingDescription
-}: {
-  blocks: ReturnType<typeof getJobDescriptionBlocks>;
-  job: BoardCardJob;
-  listingDescription: ListingDescription;
-}) {
-  const { descriptionStatus, loadDescription } = listingDescription;
-
-  return (
-    <details
-      className="description-details"
-      onToggle={(event) => {
-        if (event.currentTarget.open) loadDescription();
-      }}
-    >
-      <summary>
-        <span>More description</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
-      <div className="description-body">
-        {descriptionStatus === "loading" ? <p>Loading description…</p> : null}
-        {descriptionStatus === "error" ? (
-          <p>
-            Description did not load.{" "}
-            <button type="button" onClick={loadDescription}>
-              Try again
-            </button>
-          </p>
-        ) : null}
-        <DescriptionContent blocks={blocks} />
-        {job.matchReasons.length > 0 ? <MatchRecommendation reasons={job.matchReasons} /> : null}
-        <ToolChips platforms={job.platforms} tools={job.tools} />
-      </div>
-    </details>
-  );
-}
-
-function useListingDescription(job: BoardCardJob) {
-  const [fetchedDescription, setFetchedDescription] = useState<string | null | undefined>(undefined);
-  const [descriptionStatus, setDescriptionStatus] = useState<"idle" | "loading" | "error">("idle");
-  const description = fetchedDescription === undefined ? job.description : fetchedDescription ?? undefined;
-
-  function loadDescription() {
-    if (!job.hasDescription || job.description || fetchedDescription !== undefined || descriptionStatus === "loading") return;
-
-    setDescriptionStatus("loading");
-    fetch(`/api/board/listings/${encodeURIComponent(job.id)}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Description request failed (${response.status})`);
-        return response.json() as Promise<{ description?: string | null }>;
-      })
-      .then((body) => {
-        setFetchedDescription(body.description ?? null);
-        setDescriptionStatus("idle");
-      })
-      .catch(() => {
-        setDescriptionStatus("error");
-      });
-  }
-
-  return {
-    description,
-    descriptionStatus,
-    loadDescription
   };
 }
 

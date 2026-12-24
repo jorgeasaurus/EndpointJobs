@@ -4,31 +4,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const artifactDir = process.env.E2E_ARTIFACT_DIR ?? "test-results/artifacts";
 
 async function firstDescribedJob(page: Page) {
-  await page.goto("/board");
-  await page.waitForLoadState("networkidle");
-  const cards = page.locator("article.job-card");
-  const count = await cards.count();
-  for (let index = 0; index < count; index += 1) {
-    const card = cards.nth(index);
-    const summary = card.locator(".description-details > summary");
-    if (await summary.count() === 0) continue;
-    await summary.click();
-    const body = card.locator(".description-body p, .description-body ul:not(.tool-chips) li");
-    let text = "";
-    try {
-      await expect.poll(async () => {
-        text = (await body.first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-        return text;
-      }, { timeout: 8_000 }).not.toMatch(/^$|Loading description|Description did not load/);
-    } catch {
-      continue;
-    }
-    const href = await card.locator("a.job-title-link").getAttribute("href");
-    const title = (await card.locator("a.job-title-link").innerText()).replace(/\s+/g, " ").trim();
-    expect(href).toBeTruthy();
-    return { href: href!, title };
-  }
-  throw new Error("no job card loaded a description");
+  const response = await page.request.get("/api/board");
+  const { jobs } = await response.json() as { jobs: Array<{ hasDescription: boolean; id: string; title: string }> };
+  const job = jobs.find((candidate) => candidate.hasDescription);
+  if (!job) throw new Error("no job on the board has a description");
+  return { href: `/jobs/${job.id}`, title: job.title.replace(/\s+/g, " ").trim() };
 }
 
 test("server HTML includes the job before client paint", async ({ page, request }) => {
@@ -64,12 +44,8 @@ test("home desktop keeps counts with their labels and shortens cards", async ({ 
 
   const card = page.locator("article.job-card").first();
   await expect(card.getByRole("link", { name: "Apply" }).or(card.getByText("Apply"))).toBeVisible();
-  await expect(card.locator(".match-recommendation")).toBeHidden();
-  await expect(card.locator(".tool-chips")).toBeHidden();
-  await card.locator("summary").click();
-  await expect(card.locator(".match-recommendation")).toBeVisible();
-  await expect(card.getByText("Why this role is included")).toBeVisible();
-  await expect(card.locator(".description-body .tool-chip").first()).toBeVisible();
+  await expect(card.locator(".tool-chip--tool").first()).toBeVisible();
+  await expect(card.getByText("More description")).toHaveCount(0);
 
   const found = page.locator(".search-result-count");
   await expect(found).toHaveCount(0);
@@ -126,8 +102,7 @@ test("mobile layout keeps the first job above collapsed stats", async ({ page },
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       pill: metrics(".refresh-pill"),
       brand: metrics(".brand > span:last-child"),
-      role: metrics(".mini-field span"),
-      summary: metrics(".description-details summary")
+      tool: metrics(".job-card .tool-chip")
     };
   });
   expect(frame.overflow).toBeLessThanOrEqual(1);
@@ -135,8 +110,17 @@ test("mobile layout keeps the first job above collapsed stats", async ({ page },
   expect(frame.pill && frame.pill.scrollWidth).toBeLessThanOrEqual((frame.pill?.clientWidth ?? 0) + 1);
   expect(frame.brand?.text).toBe("Endpoint Jobs");
   expect(frame.brand && frame.brand.scrollWidth).toBeLessThanOrEqual((frame.brand?.clientWidth ?? 0) + 1);
-  expect(frame.role?.fontSize).toBeGreaterThanOrEqual(12);
-  expect(frame.summary?.fontSize).toBeGreaterThanOrEqual(12);
+  expect(frame.tool?.fontSize).toBeGreaterThanOrEqual(12);
+
+  const firstTop = (await page.locator("article.job-card").first().boundingBox())?.y ?? Infinity;
+  expect(firstTop).toBeLessThan(520);
+  await expect(page.locator("#location-query")).toBeVisible();
+  await expect(page.locator("#role-family")).toBeHidden();
+  const toggle = page.getByRole("button", { name: "Filters", exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#role-family")).toBeVisible();
+  expect(await page.locator(".mini-field span").first().evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(12);
 
   const onSite = page.getByRole("button", { name: /On-site/ });
   await expect(onSite).toBeVisible();
@@ -144,6 +128,8 @@ test("mobile layout keeps the first job above collapsed stats", async ({ page },
   expect(onSiteText).toMatch(/On-site/);
   expect(onSiteText).not.toMatch(/79\.\.\.|On-sit$/);
 
+  await toggle.click();
+  await expect(page.locator("#role-family")).toBeHidden();
   const firstCard = page.locator("article.job-card").first();
   const stats = page.locator(".search-coverage-mobile");
   const cardBox = await firstCard.boundingBox();
@@ -197,7 +183,6 @@ test("a location query keeps a matching card", async ({ page }, testInfo) => {
 test("measured label contrast is at least 4.5:1 and text is at least 12px", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop");
   await page.goto("/board");
-  await page.locator("article.job-card").first().locator("summary").click();
   const samples = await page.evaluate(() => {
     function parseColor(value: string) {
       const match = value.match(/rgba?\(([^)]+)\)/);
@@ -243,9 +228,7 @@ test("measured label contrast is at least 4.5:1 and text is at least 12px", asyn
 
     const selectors = [
       [".mini-field span", "ROLE / FRESHNESS"],
-      [".description-body .tool-chip--platform", "platform chip"],
-      [".description-body .tool-chip--tool", "tool chip"],
-      [".description-details summary", "More description"],
+      [".job-card .tool-chip--tool", "tool chip"],
       [".posted-pill", "Posted date"],
       [".metadata-row span", "Metadata"],
       [".workplace-filter-label", "WORKPLACE"]
@@ -272,9 +255,7 @@ test("measured label contrast is at least 4.5:1 and text is at least 12px", asyn
   writeFileSync(`${artifactDir}/contrast-ratios.json`, JSON.stringify(samples, null, 2));
   expect(samples.map((sample) => sample.name)).toEqual(expect.arrayContaining([
     "ROLE / FRESHNESS",
-    "platform chip",
     "tool chip",
-    "More description",
     "Posted date",
     "Metadata",
     "WORKPLACE"

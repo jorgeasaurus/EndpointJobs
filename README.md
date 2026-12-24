@@ -143,4 +143,6 @@ It installs dependencies, runs `npm run jobs:refresh`, verifies `npm run build`,
 8. Redeploy once after saving the Vercel environment variables so the runtime can read them. Later listing refreshes upload the blob and revalidate; they do not create a deployment.
 9. Keep Git integration enabled for application code. A refresh that only changes listings does not push to `main` once the blob token is present.
 
+The footer shows a visit counter once an Upstash Redis store is connected to the project (Storage tab). Vercel injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL` and `KV_REST_API_TOKEN`; redeploy once afterwards. The total is kept under `endpointjobs:visits:total`, so the store can be shared with other sites. Set `VISITS_COUNTER_KEY` to use another key. Preview deployments show the total without adding to it.
+
 `JOBS_FEED_URL` is an optional public URL for the same file. Leave it empty when `BLOB_READ_WRITE_TOKEN` is set. The server then reads `https://<store-id>.public.blob.vercel-storage.com/jobs/feed.json`. The uploaded object is public because the listings are public; the blob CDN cache is 60 seconds. The app reuses a parsed copy in memory for 60 seconds, and `/api/jobs` tells Vercel's CDN to reuse successful responses for one hour.
