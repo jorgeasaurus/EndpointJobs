@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveJobMapLocation } from "../../src/lib/map-location";
+import { inferLocationCurrency } from "../../src/lib/job-trust";
 import { inferAddressCountry } from "../../src/lib/rich-result-schema";
 import { makeJob } from "./shared";
 
@@ -57,4 +58,22 @@ test("Singapore and India infer SG and IN without breaking Indiana US listings",
   assert.equal(inferAddressCountry(makeJob({ location: "Mumbai, Maharashtra, India", mapLocation: undefined })), "IN");
   assert.equal(inferAddressCountry(makeJob({ location: "Bengaluru, India", mapLocation: undefined })), "IN");
   assert.equal(inferAddressCountry(makeJob({ location: "Indianapolis, IN", mapLocation: undefined })), "US");
+});
+
+test("La Cañada, California is not read as Canada", () => {
+  for (const location of [
+    "La Canada, Los Angeles County",
+    "La Cañada, CA",
+    "La Cañada Flintridge, California, United States",
+    "La Canada Flintridge"
+  ]) {
+    const mapLocation = resolveJobMapLocation(location);
+    assert.notEqual(mapLocation?.label, "Canada", location);
+    assert.equal(inferAddressCountry(makeJob({ location, mapLocation })), "US", location);
+    assert.equal(inferLocationCurrency(location), undefined, location);
+  }
+  for (const location of ["Canada", "Toronto, Canada", "Calgary, Alberta, Canada"]) {
+    assert.equal(inferAddressCountry(makeJob({ location, mapLocation: resolveJobMapLocation(location) })), "CA", location);
+    assert.equal(inferLocationCurrency(location), "CAD", location);
+  }
 });

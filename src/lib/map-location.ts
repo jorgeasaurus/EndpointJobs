@@ -5,6 +5,7 @@ import {
   isUsStateOnlyQualifier,
   isAmbiguousPanamaCity,
   isJamaicaUsNeighborhood,
+  isLaCanadaUsCity,
   isNewMexicoUsLocation,
   stripUsLocationTail
 } from "@/lib/location-context";
@@ -726,6 +727,10 @@ function isInternationalCityWithExplicitUsState(
   }
 
   if ((label === "Jamaica" || label.endsWith(", Jamaica")) && isJamaicaUsNeighborhood(normalizedLocation)) {
+    return true;
+  }
+
+  if (label === "Canada" && isLaCanadaUsCity(normalizedLocation)) {
     return true;
   }
 
