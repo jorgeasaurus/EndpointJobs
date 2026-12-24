@@ -1,3 +1,5 @@
+import { repairSummaryText } from "@/lib/job-description";
+
 const boilerplatePreview = /\b(?:listing|posting)\s+preview\b/i;
 const boilerplateDescription = /\b(?:full|complete)\s+description\b/i;
 const boilerplateDestination = /\b(?:source posting|original posting|employer(?:'s)? (?:site|listing|posting))\b/i;
@@ -12,20 +14,9 @@ export function isBoilerplateListingText(value: string | null | undefined) {
   return boilerplateAvailable.test(text) && boilerplateDestination.test(text);
 }
 
-export function dedupeJobLead(summary: string, bodyText: string) {
-  const collapsed = collapseRepeatedExcerpt(summary);
-  if (!collapsed) return "";
-
-  const body = bodyText.replace(/\s+/g, " ").trim().toLowerCase();
-  if (!body) return collapsed;
-
-  const kept = splitSentences(collapsed).filter((sentence) => {
-    const probe = sentence.replace(/(?:\.{3}|…)\s*$/u, "").trim().toLowerCase();
-    if (probe.length < 24) return true;
-    return !body.includes(probe.slice(0, Math.min(probe.length, 96)));
-  });
-
-  return kept.join(" ").trim();
+/** The card preview: provider spacing repaired, repeated openings collapsed. */
+export function presentSummary(summary: string) {
+  return collapseRepeatedExcerpt(repairSummaryText(summary));
 }
 
 export function cardSourceLabels(source: string, attribution: string | undefined) {

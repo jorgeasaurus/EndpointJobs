@@ -215,6 +215,18 @@
     min-height: 0;
   }
 
+  /* Search and location stay in view. The Filters button opens the rest. */
+  .command-panel:not(.is-filters-open) :is(
+    .search-mode-buttons,
+    .high-signal-filters,
+    .location-request-link,
+    .workplace-filter-panel,
+    .quick-filters,
+    .advanced-filters
+  ) {
+    display: none;
+  }
+
   .command-primary,
   .command-status {
     padding: 12px;
@@ -437,8 +449,7 @@
     padding-left: 12px;
   }
 
-  .results-heading,
-  .job-main {
+  .results-heading {
     align-items: stretch;
     flex-direction: column;
   }
@@ -535,10 +546,6 @@
     max-width: 100%;
   }
 
-  .job-main {
-    gap: 8px;
-  }
-
   .job-main h2 {
     font-size: var(--text-lg);
     line-height: 1.22;
@@ -546,16 +553,7 @@
   }
 
   .company-line {
-    margin-top: 4px;
     font-size: var(--text-base);
-  }
-
-  .workplace {
-    width: fit-content;
-  }
-
-  .salary-row {
-    margin-top: 6px;
   }
 
   .salary-pill {
@@ -572,36 +570,7 @@
     line-clamp: 2;
   }
 
-  .description-details {
-    margin-top: 6px;
-    border-radius: 8px;
-  }
-
-  .description-details summary,
-  .description-details .match-recommendation-more summary {
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0 2px;
-    font-size: var(--text-xs);
-  }
-
-  .description-details[open] summary {
-    padding: 0 12px;
-  }
-
-  .description-body {
-    max-height: 220px;
-    gap: 8px;
-    padding: 12px;
-  }
-
-  .description-body p {
-    font-size: var(--text-base);
-    line-height: 1.55;
-  }
-
-  .metadata-row,
-  .tag-row {
+  .metadata-row {
     margin-top: 8px;
   }
 

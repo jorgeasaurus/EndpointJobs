@@ -67,11 +67,3 @@ test("footer links to site pages do not prefetch", () => {
   assert.ok(links.length > 0);
   for (const tag of links) assert.match(tag, /prefetch=\{false\}/);
 });
-
-test("job cards expand from hasDescription instead of the fetch flag", () => {
-  const card = readFileSync(new URL("../../src/components/job-board/job-card.tsx", import.meta.url), "utf8");
-
-  assert.match(card, /boardListingHasMore\(job, descriptionBlocks\.length\)/);
-  assert.match(card, /if \(!job\.hasDescription/);
-  assert.doesNotMatch(card, /hasFetchedDescription/);
-});

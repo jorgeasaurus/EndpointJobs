@@ -51,6 +51,7 @@ test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, inf
   test.skip(info.project.name !== "mobile", "390px measurement");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/board?e2e-auth=in");
+  await page.locator(".filters-toggle").click();
   await page.locator("summary.advanced-filters-summary").click();
   await expect(page.locator(".hide-viewed-button")).toBeVisible();
   await expect(page.locator(".saved-only-button")).toBeVisible();
@@ -65,7 +66,7 @@ test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, inf
       ".pagination-button",
       "article.job-card .compare-button",
       "article.job-card .save-button",
-      "article.job-card .description-details summary",
+      ".filters-toggle",
       "article.job-card a.apply-link",
       ".hide-viewed-button",
       ".saved-only-button",
@@ -101,6 +102,15 @@ test("[JOB-05] card actions share one row", async ({ page }) => {
   )).length);
   expect(stacked).toBe(0);
   await expect(page.locator("article.job-card").getByText(/^Description on /)).toHaveCount(0);
+});
+
+test("[JOB-03] Apply stays in view while the job page scrolls", async ({ page }) => {
+  await page.goto("/jobs/e2e-platform-chip-fixture?e2e-auth=in");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // The fixture description is short, so make the page long enough to scroll.
+  await page.locator(".job-detail-description").evaluate((node) => { (node as HTMLElement).style.minHeight = "4000px"; });
+  await page.evaluate(() => window.scrollTo(0, 2000));
+  await expect(page.locator(".job-detail-apply").locator("visible=true").filter({ hasText: /Apply/ }).last()).toBeInViewport({ ratio: 1 });
 });
 
 test("[RESP-01] comparison remove clears the title", async ({ page }, info) => {

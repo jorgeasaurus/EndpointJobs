@@ -145,18 +145,6 @@ await run("QA-019", "Workplace chips preview counts and preserve pressed state",
   await page.close();
 });
 
-await run("QA-020", "Match evidence discloses every detected signal", async () => {
-  const page = await newPage(browser, desktopViewport);
-  const disclosure = page.locator(".match-recommendation-more").first();
-  await expect(disclosure).toBeVisible();
-  const summary = disclosure.locator("summary");
-  await summary.focus();
-  await summary.press("Enter");
-  await expect(disclosure).toHaveAttribute("open", "");
-  await expect(disclosure.locator(".match-recommendation-drawer span").first()).toBeVisible();
-  await page.close();
-});
-
 await run("FEAT-014", "Advanced filters stay collapsed until requested on desktop", async () => {
   const page = await newPage(browser, { width: 1280, height: 900 });
   const advanced = page.locator(".advanced-filters");
@@ -171,6 +159,7 @@ await run("FEAT-014", "Advanced filters stay collapsed until requested on deskto
 
 await run("FEAT-015", "Mobile advanced filters expand from Advanced filters", async () => {
   const page = await newPage(browser, { width: 390, height: 844 });
+  await page.locator(".filters-toggle").click();
   const advanced = page.locator(".advanced-filters");
   await expect(advanced).toBeVisible();
   await expect(advanced).not.toHaveAttribute("open");
@@ -275,19 +264,15 @@ await run("QA-009", "Pagination boundaries keep top and bottom controls in sync"
   await page.close();
 });
 
-await run("FEAT-027", "Expandable descriptions open", async () => {
+await run("FEAT-027", "Card titles open the full description", async () => {
   const page = await newPage(browser, { width: 1280, height: 900 });
   await page.goto(
     baseUrl + "/board?q=" + encodeURIComponent(descriptionScenario.query),
     { waitUntil: "networkidle" }
   );
-  await expect(
-    page.getByRole("heading", { name: descriptionScenario.title }).first()
-  ).toBeVisible();
-  const details = page.locator("details.description-details").first();
-  await expect(details).toBeVisible();
-  await details.locator("summary").click();
-  await expect(page.locator("details.description-details[open]").first()).toBeVisible();
+  await page.getByRole("link", { name: descriptionScenario.title }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: descriptionScenario.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job description" })).toBeVisible();
   await page.close();
 });
 

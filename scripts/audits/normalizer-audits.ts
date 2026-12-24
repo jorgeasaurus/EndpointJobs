@@ -353,21 +353,16 @@ export async function auditNormalizers({ run, sources }: AuditContext) {
     );
     assertTruthy(paragraphs.length > 0, "expanded paragraphs missing");
 
-    // Case-sensitive regression: the summary-prefix trim must match original
-    // casing, so a description starting with an uppercase summary still strips.
-    const uppercaseSummary = "Endpoint Summary With Capitals.";
-    const tail = "Additional detail about endpoint management work. ".repeat(8);
-    const prefixedParagraphs = getExpandedDescriptionParagraphs(
+    // The page no longer repeats the summary above the description, so the
+    // description keeps its opening.
+    const opening = "Endpoint Summary With Capitals.";
+    const openingParagraphs = getExpandedDescriptionParagraphs(
       makeJob({
-        summary: uppercaseSummary,
-        description: `${uppercaseSummary} ${tail}`
+        summary: opening,
+        description: `${opening} Additional detail about endpoint management work.`
       })
     );
-    assertTruthy(prefixedParagraphs.length > 0, "case-sensitive prefix trim failed");
-    assertTruthy(
-      !prefixedParagraphs[0]?.startsWith(uppercaseSummary),
-      "summary prefix was not trimmed"
-    );
+    assertTruthy(openingParagraphs[0]?.startsWith(opening), "description opening was dropped");
   });
 
   await run("FEAT-049", "Dedupe and stable IDs use source URLs and React job IDs", () => {

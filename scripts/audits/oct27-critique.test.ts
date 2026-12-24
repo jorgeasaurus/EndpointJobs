@@ -10,7 +10,7 @@ import { queryBoardPage } from "../../src/lib/board-page";
 import { selectLanding } from "../../src/lib/landing";
 import { isDescriptionHeading, repairJobDescription, toDescriptionBlocks } from "../../src/lib/job-description";
 import { getCardPostedLabel } from "../../src/lib/jobs";
-import { cardSourceLabels, dedupeJobLead, isBoilerplateListingText } from "../../src/lib/listing-copy";
+import { cardSourceLabels, isBoilerplateListingText, presentSummary } from "../../src/lib/listing-copy";
 import { hasListedSalary, hasShownSalary } from "../../src/lib/shown-salary";
 import { bundleHarness } from "./harness-bundle";
 import { makeJob } from "./shared";
@@ -121,17 +121,55 @@ test("source headings render as text headings and list items stay marked", () =>
   assert.match(hostileHtml, /Deploy Intune/);
 });
 
-test("a repeated lead is collapsed and dropped when the description body already contains it", () => {
+test("a repeated summary opening is collapsed", () => {
   const summary = "Company Overview At Enlyte, we combine innovative technology, clinical expertise, and human compassion to help people recover after workplace injuries or auto accidents. Company Overview At Enlyte, we combine innovative technology, clinical expertise, and...";
-  const kept = dedupeJobLead(summary, "Be part of a team that makes a real difference.");
+  const kept = presentSummary(summary);
   assert.equal(kept.match(/Company Overview At Enlyte/g)?.length, 1);
   assert.equal(kept.includes("..."), false);
+});
 
-  const dropped = dedupeJobLead(
-    summary,
-    "Company Overview At Enlyte, we combine innovative technology, clinical expertise, and human compassion to help people recover after workplace injuries or auto accidents."
+test("summaries get back the spaces missing around labels", () => {
+  assert.equal(
+    presentSummary("End User Computing (EUC) EngineerJob Title: End User Computing Engineer"),
+    "End User Computing (EUC) Engineer Job Title: End User Computing Engineer"
   );
-  assert.equal(dropped, "");
+  assert.equal(presentSummary("OverviewInternova Travel Group is hiring."), "Overview Internova Travel Group is hiring.");
+  assert.equal(presentSummary("Location Details:India, Remote"), "Location Details: India, Remote");
+  assert.equal(
+    presentSummary("GoDaddy uses PowerShell, SentinelOne and ServiceNow."),
+    "GoDaddy uses PowerShell, SentinelOne and ServiceNow."
+  );
+});
+
+test("names that start with capitals stay whole, including ones stored with a break", () => {
+  const names = "NBCUniversal TEKsystems VMWare FSLogix XCTest RESTful VBScript JPMorgan NEFilterDataProvider";
+  assert.equal(repairJobDescription(names), names);
+  assert.equal(
+    repairJobDescription("a leader within NBC\nUniversal ’s team, using FS\nLogix and VM\nWare"),
+    "a leader within NBCUniversal’s team, using FSLogix and VMWare"
+  );
+  assert.equal(repairJobDescription("REQUIREMENTSThe role needs MDMHands on work in Austin, TXJoin us"),
+    "REQUIREMENTS\nThe role needs MDM\nHands on work in Austin, TX\nJoin us");
+});
+
+test("wrapped lines, lone markers, and a repeated opening do not become list items", () => {
+  const opening = "The engineer leads the workplace platform for the whole company.";
+  assert.deepEqual(toDescriptionBlocks([
+    opening,
+    "",
+    `${opening} The role spans endpoints and identity.`,
+    "",
+    "- Define the roadmap for digital",
+    "workplace platforms across the company.",
+    "-",
+    "Own Intune and Autopilot."
+  ].join("\n")), [
+    { type: "paragraph", text: `${opening} The role spans endpoints and identity.` },
+    { type: "list", items: [
+      "Define the roadmap for digital workplace platforms across the company.",
+      "Own Intune and Autopilot."
+    ] }
+  ]);
 });
 
 test("card dates use one relative label and unknown ingest dates stay unknown", () => {

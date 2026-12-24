@@ -189,17 +189,6 @@ export function toBoardListing(job: Job): BoardListing {
   return listing;
 }
 
-export function boardListingHasMore(
-  job: Pick<BoardListing, "hasDescription" | "matchReasons" | "platforms" | "tools">,
-  descriptionBlockCount: number
-) {
-  return job.hasDescription
-    || descriptionBlockCount > 0
-    || job.matchReasons.length > 0
-    || job.platforms.length > 0
-    || job.tools.length > 0;
-}
-
 function restrictToJobIds<T extends { id: string }>(
   jobs: readonly T[],
   onlyJobIds?: ReadonlySet<string> | null

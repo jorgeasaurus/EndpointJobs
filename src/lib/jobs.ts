@@ -1,7 +1,6 @@
 import type { Job } from "@/types/job";
 
 import { repairJobDescription, toDescriptionBlocks, type DescriptionBlock } from "@/lib/job-description";
-import { normalizeText } from "@/lib/text";
 import {
   endpointToolOptions,
   platformOptions,
@@ -204,118 +203,12 @@ export function getSalarySortValue(job: Job) {
   return job.salary?.max ?? job.salary?.min ?? 0;
 }
 
-export function getExpandedDescriptionParagraphs(job: Pick<Job, "summary" | "description">) {
+export function getExpandedDescriptionParagraphs(job: Pick<Job, "description">) {
   return getJobDescriptionBlocks(job).flatMap((block) =>
     block.type === "list" ? block.items : [block.text]
   );
 }
 
-export function getJobDescriptionBlocks(job: Pick<Job, "summary" | "description">): DescriptionBlock[] {
-  const additionalDescription = getAdditionalDescription(job);
-  if (!additionalDescription) return [];
-  return toDescriptionBlocks(additionalDescription);
-}
-
-function getAdditionalDescription(job: Pick<Job, "summary" | "description">) {
-  const description = repairJobDescription(job.description?.trim() ?? "");
-
-  if (!description) {
-    return undefined;
-  }
-
-  const compactDescription = normalizeText(description);
-  const summaryPrefix = getCompleteSummaryPrefix(job.summary, compactDescription);
-
-  if (summaryPrefix && compactDescription.startsWith(summaryPrefix)) {
-    const remainder = trimFormattedPrefix(description, summaryPrefix);
-
-    return remainder && normalizeText(remainder).length >= 160
-      ? remainder
-      : undefined;
-  }
-
-  return compactDescription.length >= job.summary.length + 160
-    ? description
-    : undefined;
-}
-
-function getCompleteSummaryPrefix(summary: string, compactDescription: string) {
-  const prefix = summary.trim().replace(/\.\.\.$/, "").trimEnd();
-
-  if (!prefix || !compactDescription.startsWith(prefix)) {
-    return prefix;
-  }
-
-  const lastPrefixChar = prefix.at(-1) ?? "";
-  const nextDescriptionChar = compactDescription[prefix.length] ?? "";
-
-  if (!isWordCharacter(lastPrefixChar) || !isWordCharacter(nextDescriptionChar)) {
-    return prefix;
-  }
-
-  const lastSpace = prefix.lastIndexOf(" ");
-  return lastSpace > 0 ? prefix.slice(0, lastSpace).trimEnd() : prefix;
-}
-
-function isWordCharacter(value: string) {
-  return /[A-Za-z0-9]/.test(value);
-}
-
-function trimFormattedPrefix(value: string, prefix: string) {
-  let valueIndex = 0;
-  let prefixIndex = 0;
-
-  while (valueIndex < value.length && prefixIndex < prefix.length) {
-    const valueChar = value[valueIndex];
-    const prefixChar = prefix[prefixIndex];
-
-    if (valueChar && /\s/.test(valueChar)) {
-      while (valueIndex < value.length && /\s/.test(value[valueIndex] ?? "")) {
-        valueIndex += 1;
-      }
-
-      while (prefixIndex < prefix.length && /\s/.test(prefix[prefixIndex] ?? "")) {
-        prefixIndex += 1;
-      }
-
-      continue;
-    }
-
-    if (prefixChar && /\s/.test(prefixChar)) {
-      while (prefixIndex < prefix.length && /\s/.test(prefix[prefixIndex] ?? "")) {
-        prefixIndex += 1;
-      }
-
-      continue;
-    }
-
-    if (valueChar !== prefixChar) {
-      return undefined;
-    }
-
-    valueIndex += 1;
-    prefixIndex += 1;
-  }
-
-  while (prefixIndex < prefix.length && /\s/.test(prefix[prefixIndex] ?? "")) {
-    prefixIndex += 1;
-  }
-
-  if (prefixIndex < prefix.length) {
-    return undefined;
-  }
-
-  let startIndex = valueIndex;
-  const previousBreak = value.lastIndexOf("\n", Math.max(0, startIndex - 1));
-  const lineBeforeTrim = value.slice(previousBreak + 1, startIndex).trim();
-
-  if (lineBeforeTrim) {
-    const nextBreak = value.indexOf("\n", startIndex);
-    startIndex = nextBreak === -1 ? startIndex : nextBreak + 1;
-  }
-
-  return value
-    .slice(startIndex)
-    .replace(/^[\s.,;:\u2013\u2014-]+/, "")
-    .trim();
+export function getJobDescriptionBlocks(job: Pick<Job, "description">): DescriptionBlock[] {
+  return toDescriptionBlocks(repairJobDescription(job.description?.trim() ?? ""));
 }

@@ -8,8 +8,7 @@ type ChipBox = {
   top: number;
 };
 
-async function platformChipBoxes(scope: Locator) {
-  const chips = scope.locator(".tool-chip--platform");
+async function chipBoxes(chips: Locator) {
   await expect(chips.first()).toBeVisible();
   return chips.evaluateAll((nodes) =>
     nodes.map((node) => {
@@ -55,48 +54,25 @@ async function openFixtureCard(page: Page) {
     card,
     "Fixture job missing: start the dev server with E2E_FIXTURES=1 or let Playwright start it"
   ).toBeVisible();
-  await card.locator("summary").click();
-  const chips = card.locator("ul.tool-chips");
-  await chips.scrollIntoViewIfNeeded();
-  return { card, chips };
+  return card;
 }
 
-test("expanded description OS chips in one row share height and top offset", async ({ page }) => {
-  const { card, chips } = await openFixtureCard(page);
-  const boxes = await platformChipBoxes(chips);
-  const rows = rowsOf(boxes);
-  expect(rows.length).toBeGreaterThan(0);
-  for (const row of rows) expectUniformRow(row);
-
-  const windows = boxes.find((box) => box.label === "Windows");
-  const macos = boxes.find((box) => box.label === "macOS");
-  expect(windows).toBeDefined();
-  expect(macos).toBeDefined();
-  if (!windows || !macos) return;
-  expect(Math.abs(windows.top - macos.top)).toBeLessThanOrEqual(1);
-  expect(Math.abs(windows.height - macos.height)).toBeLessThanOrEqual(1);
-
-  const chipPadding = await chips.evaluate((list) => getComputedStyle(list).paddingLeft);
-  const proseList = card.locator(".description-body ul:not(.tool-chips)").first();
-  await expect(proseList).toBeVisible();
-  const prosePadding = await proseList.evaluate((list) => getComputedStyle(list).paddingLeft);
-  expect(chipPadding).toBe(prosePadding);
-  expect(Number.parseFloat(chipPadding)).toBeGreaterThan(16);
-
-  const margins = await chips.locator(".tool-chip--platform").evaluateAll((nodes) =>
-    nodes.map((node) => getComputedStyle(node).marginTop)
-  );
-  expect(margins.every((margin) => margin === "0px")).toBe(true);
+test("card tools share the metadata row height", async ({ page }) => {
+  const card = await openFixtureCard(page);
+  await expect(card.locator(".tool-chip--platform")).toHaveCount(0);
+  const boxes = await chipBoxes(card.locator(".metadata-row > span, .metadata-row .tool-chip"));
+  expect(boxes.some((box) => box.label === "Intune")).toBe(true);
+  for (const row of rowsOf(boxes)) expectUniformRow(row);
 });
 
 test("job detail platform chips in one row share height and top offset", async ({ page }) => {
-  const { card } = await openFixtureCard(page);
+  const card = await openFixtureCard(page);
   const href = await card.locator("a.job-title-link").getAttribute("href");
   expect(href).toBe("/jobs/e2e-platform-chip-fixture");
   await page.goto(href!);
   const chips = page.locator(".job-context-card--stack .tool-chips").first();
   await chips.scrollIntoViewIfNeeded();
-  const rows = rowsOf(await platformChipBoxes(chips));
+  const rows = rowsOf(await chipBoxes(chips.locator(".tool-chip--platform")));
   expect(rows.length).toBeGreaterThan(0);
   for (const row of rows) expectUniformRow(row);
 });

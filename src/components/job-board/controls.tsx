@@ -73,13 +73,21 @@ export function CommandPanel({
   visibleJobsCount: number;
   workplaceCounts: Record<WorkplaceFilter, number>;
 }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   return (
-    <div className="command-panel" data-tracked-jobs={activeJobsCount}>
+    <div
+      className={`command-panel${filtersOpen ? " is-filters-open" : ""}`}
+      data-tracked-jobs={activeJobsCount}
+    >
       <div className="command-layout">
         <div className="command-primary">
           <SearchStrip
+            activeFilterCount={activeFilterCount}
             dispatch={dispatch}
+            filtersOpen={filtersOpen}
             leadershipOnly={filters.leadershipOnly}
+            onToggleFilters={() => setFiltersOpen((open) => !open)}
             query={filters.query}
             salaryOnly={filters.salaryOnly}
             searchInputRef={searchInputRef}
@@ -148,15 +156,21 @@ export function StickyActiveFilters({
 }
 
 function SearchStrip({
+  activeFilterCount,
   dispatch,
+  filtersOpen,
   leadershipOnly,
+  onToggleFilters,
   query,
   salaryOnly,
   searchInputRef,
   visibleJobsCount
 }: {
+  activeFilterCount: number;
   dispatch: FilterDispatch;
+  filtersOpen: boolean;
   leadershipOnly: boolean;
+  onToggleFilters: () => void;
   query: string;
   salaryOnly: boolean;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -170,6 +184,18 @@ function SearchStrip({
         query={query}
         resultCount={visibleJobsCount}
       />
+
+      <button
+        aria-expanded={filtersOpen}
+        aria-label={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : "Filters"}
+        className="filters-toggle"
+        type="button"
+        onClick={onToggleFilters}
+      >
+        <SlidersHorizontal size={17} aria-hidden="true" />
+        Filters
+        {activeFilterCount > 0 ? <strong>{activeFilterCount}</strong> : null}
+      </button>
 
       <div className="search-mode-buttons">
         <ToggleButton
