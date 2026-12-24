@@ -55,8 +55,9 @@
 }
 
 .brand {
+  flex: none;
   gap: 10px;
-  min-width: 0;
+  white-space: nowrap;
   color: var(--white);
   font-weight: 700;
 }

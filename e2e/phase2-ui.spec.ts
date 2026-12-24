@@ -181,3 +181,41 @@ function collectTypes(value: unknown, types: string[]) {
   }
   collectTypes(record["@graph"], types);
 }
+
+test("[RESP-01] the logo and header actions do not overlap at tablet widths", async ({ page }) => {
+  for (const query of ["?e2e-auth=in", ""]) {
+    for (const path of ["/board", "/jobs/e2e-platform-chip-fixture"]) {
+      await page.goto(`${path}${query}`);
+      await expect(page.locator(".topbar .roadmap-link")).toBeAttached();
+      if (query) {
+        await expect(page.locator(".auth-entry")).toBeVisible();
+      } else {
+        // Sign-in is not configured for these tests, so add the button that signed-out visitors get.
+        await page.waitForLoadState("networkidle");
+        await page.locator(".topbar-actions").evaluate((node) => node.insertAdjacentHTML(
+          "afterbegin",
+          '<button class="feedback-link auth-entry" type="button"><svg width="15" height="15"></svg><span class="auth-entry-label">Sign in</span></button>'
+        ));
+      }
+      for (const width of [761, 768, 821, 900, 1024, 1041]) {
+        await page.setViewportSize({ width, height: 900 });
+        const layout = await page.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const items = [...document.querySelectorAll(".topbar .brand > span, .topbar .auth-entry, .topbar .refresh-pill, .topbar .feedback-link:not(.auth-entry)")]
+            .map((node) => node.getBoundingClientRect())
+            .filter((item) => item.width > 0)
+            .sort((left, right) => left.left - right.left);
+          return {
+            gaps: items.slice(1).map((item, index) => item.left - items[index]!.right),
+            pageOverflow: document.documentElement.scrollWidth - innerWidth,
+            rightInset: box(".topbar").right - items.at(-1)!.right
+          };
+        });
+        const at = `${path}${query} at ${width}px`;
+        expect(Math.min(...layout.gaps), at).toBeGreaterThanOrEqual(4);
+        expect(layout.rightInset, at).toBeGreaterThanOrEqual(0);
+        expect(layout.pageOverflow, at).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
