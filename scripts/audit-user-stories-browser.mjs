@@ -287,19 +287,8 @@ await run("FEAT-030", "Apply links open externally with safe rel", async () => {
 
 await run("FEAT-031", "Topbar and footer project links are visible", async () => {
   const page = await newPage(browser, { width: 1280, height: 900 });
-  await expect(page.locator("header").getByRole("link", { name: "Learning roadmap" })).toBeVisible();
   await expect(page.locator("header").getByRole("link", { name: "MCP guide", exact: true })).toBeVisible();
   await expect(page.locator("header").getByRole("link", { name: "Open feedback form on GitHub" })).toHaveCount(0);
-  const powerShellDocs = page.getByRole("link", {
-    name: "Open PowerShell module documentation on GitHub"
-  });
-  await expect(powerShellDocs).toBeVisible();
-  await expect(powerShellDocs).toHaveAttribute(
-    "href",
-    "https://github.com/jorgeasaurus/EndpointJobs/blob/main/powershell/EndpointJobs/README.md"
-  );
-  await expect(powerShellDocs).toHaveAttribute("target", "_blank");
-  await expect(powerShellDocs).toHaveAttribute("rel", /noopener noreferrer/);
   const supportLink = page.locator("footer").getByRole("link", { name: "Support the board on Buy Me a Coffee" });
   await expect(supportLink).toBeVisible();
   await expect(supportLink).toHaveAttribute("href", "https://buymeacoffee.com/jorgeasaurus");

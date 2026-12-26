@@ -1,13 +1,12 @@
 import {
   MonitorSmartphone,
-  Route,
   SquareTerminal
 } from "lucide-react";
 import Link from "next/link";
 
 import { AuthMenu } from "@/components/auth/auth-menu";
 import { formatUpdatedAt } from "@/lib/jobs";
-import { getMcpDocsPath, getRoadmapPath } from "@/app/site-metadata";
+import { getMcpDocsPath } from "@/app/site-metadata";
 
 import { TopbarOverflow } from "./topbar-overflow";
 
@@ -30,16 +29,6 @@ export function Topbar({ updatedAt }: { updatedAt?: string }) {
           </span>
         ) : null}
         <TopbarOverflow>
-          <Link
-            aria-label="Learning roadmap"
-            className="feedback-link roadmap-link"
-            href={getRoadmapPath()}
-            prefetch={false}
-            title="Endpoint engineering learning roadmap"
-          >
-            <Route size={15} aria-hidden="true" />
-            <span>Learning roadmap</span>
-          </Link>
           <Link
             aria-label="MCP guide"
             className="feedback-link mcp-docs-link"

@@ -8,8 +8,7 @@ import {
   appVersion,
   getApiDocsPath,
   getBoardPath,
-  getJobsDirectoryPath,
-  getRoadmapPath
+  getJobsDirectoryPath
 } from "@/app/site-metadata";
 
 type FooterLink =
@@ -23,7 +22,6 @@ const footerGroups: { id: string; label: string; links: FooterLink[] }[] = [
     links: [
       { text: "Job board", href: getBoardPath() },
       { text: "Job directory", href: getJobsDirectoryPath() },
-      { text: "Roadmap", href: getRoadmapPath() },
       { text: "API docs", href: getApiDocsPath(), label: "Open API documentation" },
       { text: "Privacy", href: "/privacy" }
     ]
@@ -32,13 +30,6 @@ const footerGroups: { id: string; label: string; links: FooterLink[] }[] = [
     id: "project",
     label: "Project",
     links: [
-      {
-        text: "PowerShell",
-        href: "https://github.com/jorgeasaurus/EndpointJobs/blob/main/powershell/EndpointJobs/README.md",
-        label: "Open PowerShell module documentation on GitHub",
-        title: "Open PowerShell module documentation on GitHub",
-        external: true
-      },
       {
         text: "Report / request",
         href: "https://github.com/jorgeasaurus/EndpointJobs/issues/new?template=report-or-request.yml",
