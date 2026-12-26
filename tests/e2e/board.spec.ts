@@ -557,7 +557,6 @@ test("[RESP-01] narrow hit areas", async ({ page }, info) => {
       ".advanced-filters-summary",
       ".workplace-filter-button",
       "#job-search-input",
-      ".topbar .roadmap-link",
       ".topbar .mcp-docs-link",
       ".site-footer .footer-link"
     ];
@@ -612,7 +611,6 @@ test("[FEED-01] feedback links", async ({ page }, info) => {
     await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "true");
   }
-  await expect(page.locator("header").getByRole("link", { name: "Learning roadmap" })).toBeVisible();
   await expect(page.locator("header").getByRole("link", { name: "MCP guide" })).toBeVisible();
 });
 
@@ -624,9 +622,6 @@ test("[FEED-02] support and project links", async ({ page }) => {
   await expect(support).toHaveAttribute("rel", /noopener/);
   await expect(page.locator(".footer-meta")).toContainText("Made by Jorgeasaurus");
   await expect(page.locator(".footer-meta")).toContainText(/UTC|Pending refresh/);
-  const powershell = page.getByRole("link", { name: "Open PowerShell module documentation on GitHub" });
-  await expect(powershell).toHaveAttribute("href", /powershell\/EndpointJobs\/README\.md/);
-  await expect(powershell).toHaveAttribute("target", "_blank");
 });
 
 test("[A11Y-01] pressed toggles and focus", async ({ page }) => {

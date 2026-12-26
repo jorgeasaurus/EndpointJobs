@@ -74,7 +74,6 @@ test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, inf
       ".advanced-filters-summary",
       ".workplace-filter-button",
       "#job-search-input",
-      ".topbar .roadmap-link",
       ".topbar .mcp-docs-link",
       ".site-footer .footer-link"
     ];
@@ -186,7 +185,7 @@ test("[RESP-01] the logo and header actions do not overlap at tablet widths", as
   for (const query of ["?e2e-auth=in", ""]) {
     for (const path of ["/board", "/jobs/e2e-platform-chip-fixture"]) {
       await page.goto(`${path}${query}`);
-      await expect(page.locator(".topbar .roadmap-link")).toBeAttached();
+      await expect(page.locator(".topbar .mcp-docs-link")).toBeAttached();
       if (query) {
         await expect(page.locator(".auth-entry")).toBeVisible();
       } else {

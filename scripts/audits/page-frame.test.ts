@@ -30,12 +30,11 @@ test("the home page alone fills a tall viewport as a column", () => {
   assert.match(css, /\.landing-frame \.landing-hero\s*\{[^}]*flex:\s*1\s*0\s*auto/);
 });
 
-test("home, board, directory, and roadmap share the full-width frame", () => {
+test("home, board, and directory share the full-width frame", () => {
   const sources = [
     new URL("../../src/app/page.tsx", import.meta.url),
     new URL("../../src/components/job-board.tsx", import.meta.url),
-    new URL("../../src/app/jobs/page.tsx", import.meta.url),
-    new URL("../../src/app/roadmap/page.tsx", import.meta.url)
+    new URL("../../src/app/jobs/page.tsx", import.meta.url)
   ].map((url) => readFileSync(url, "utf8"));
 
   assert.match(sources[0], /className="site-frame landing-frame"/);
@@ -57,7 +56,4 @@ test("long-form pages keep a reading width and directory prose stays capped", ()
   const privacy = readFileSync(new URL("../../src/app/privacy/page.tsx", import.meta.url), "utf8");
   assert.match(job, /job-detail-frame/);
   assert.match(privacy, /job-detail-frame/);
-
-  const roadmap = readFileSync(new URL("../../src/app/roadmap/roadmap.css", import.meta.url), "utf8");
-  assert.match(roadmap, /\.roadmap-lead,\s*\.roadmap-track p,\s*\.roadmap-level p,\s*\.roadmap-skills p\s*\{[^}]*max-width:\s*68ch/);
 });
