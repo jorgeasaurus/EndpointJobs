@@ -13,6 +13,7 @@ export function ResultsPanel({
   clearFilters,
   currentPage,
   emptyMessage,
+  headingLabel,
   hideViewed,
   onPageChange,
   onSortChange,
@@ -34,6 +35,7 @@ export function ResultsPanel({
 }: PaginationState & {
   clearFilters: () => void;
   emptyMessage: string;
+  headingLabel: string;
   hideViewed?: boolean;
   onPageChange: (page: number) => void;
   onSortChange: (sort: SortKey) => void;
@@ -67,7 +69,7 @@ export function ResultsPanel({
               className="slot-number slot-number--heading"
               value={totalJobs}
             />{" "}
-            endpoint opportunities
+            {headingLabel}
           </h1>
         </div>
         <div className="results-heading-controls">

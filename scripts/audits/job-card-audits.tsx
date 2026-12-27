@@ -58,7 +58,7 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
   });
 
   await run("FEAT-022", "Results panel exposes count and daily refresh note", () => {
-    assertIncludes(sources.resultsPanel, "endpoint opportunities");
+    assertIncludes(sources.resultsPanel, "{headingLabel}");
     assertIncludes(sources.resultsPanel, "id=\"results-sort\"");
     assertNotIncludes(sources.resultsPanel, "Daily refresh");
     assertIncludes(sources.resultsPanel, "totalJobs");

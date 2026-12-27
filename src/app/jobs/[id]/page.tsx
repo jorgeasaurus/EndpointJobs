@@ -19,6 +19,7 @@ import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 import type { Job, JobsFeed } from "@/types/job";
 
 import { JobAccountActions } from "@/components/account/job-account-actions";
+import { ApplyLink } from "@/components/apply-link";
 import { DescriptionContent } from "@/components/job-board/description-content";
 import { ParallaxBackground } from "@/components/job-board/parallax-background";
 import { JobContextCards } from "@/components/job-board/job-context-cards";
@@ -157,14 +158,9 @@ export default async function JobPage({ params }: JobPageProps) {
             </ul>
 
             <div className="job-detail-actions">
-              <a
-                className="job-detail-apply"
-                href={applicationUrl}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
+              <ApplyLink className="job-detail-apply" href={applicationUrl} placement="job-header">
                 Apply for this role
-              </a>
+              </ApplyLink>
               <JobAccountActions jobId={job.id} />
             </div>
           </header>
@@ -182,15 +178,14 @@ export default async function JobPage({ params }: JobPageProps) {
             <aside aria-label="Job details" className="job-detail-sidebar">
               <div className="job-detail-sidebar-body">
                 <h2>Role details</h2>
-                <a
+                <ApplyLink
                   className="job-detail-apply job-detail-apply--sidebar"
                   href={applicationUrl}
-                  rel="noopener noreferrer"
-                  target="_blank"
+                  placement="job-sidebar"
                 >
                   Apply
                   <span className="sr-only"> for {job.title}</span>
-                </a>
+                </ApplyLink>
                 <dl>
                   <div>
                     <dt>Location</dt>

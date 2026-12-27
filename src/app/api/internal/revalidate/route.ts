@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const expectedUpdatedAt = await readExpectedUpdatedAt(request);
   const result = await revalidatePublishedFeed(expectedUpdatedAt, () => {
     revalidateTag(jobsFeedCacheTag, { expire: 0 });
-    for (const path of ["/", "/board", "/jobs", "/sitemap.xml", "/api/jobs", "/api/board", "/api/board/map"]) {
+    for (const path of ["/", "/board", "/jobs", "/api/jobs", "/api/board", "/api/board/map"]) {
       revalidatePath(path);
     }
     revalidatePath("/jobs/[id]", "page");

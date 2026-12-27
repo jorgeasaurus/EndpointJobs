@@ -1,5 +1,7 @@
 import { ExternalLink } from "lucide-react";
 
+import { ApplyLink } from "@/components/apply-link";
+
 import type { ActivePopup } from "./job-map-features";
 
 export function JobMapPopupContent({ popup }: { popup: ActivePopup }) {
@@ -18,10 +20,10 @@ export function JobMapPopupContent({ popup }: { popup: ActivePopup }) {
             <div className="job-map-tooltip-actions">
               <span>{job.salary}</span>
               {job.applyUrl ? (
-                <a href={job.applyUrl} rel="noopener noreferrer" target="_blank">
+                <ApplyLink href={job.applyUrl} placement="map">
                   Apply
                   <ExternalLink size={13} aria-hidden="true" />
-                </a>
+                </ApplyLink>
               ) : null}
             </div>
           </article>

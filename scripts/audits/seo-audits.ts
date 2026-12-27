@@ -638,8 +638,8 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
       "whitespace-normalized slug lookup"
     );
     assertEqual(getEndpointToolLabel("Kandji"), "Kandji/Iru");
-    assertEqual(getEndpointToolSeo("Intune").title, "Intune Jobs");
-    assertEqual(getEndpointToolSeo("Kandji").title, "Kandji/Iru Jobs");
+    assertEqual(getEndpointToolSeo("Intune").title, "Intune Jobs: Engineer & Admin Roles");
+    assertEqual(getEndpointToolSeo("Kandji").title, "Kandji/Iru Jobs: Engineer & Admin Roles");
     assertIncludes(getEndpointToolSeo("Intune").description, "Intune jobs");
 
     const reservedSegments = ["jobs", "api", "api-docs"];

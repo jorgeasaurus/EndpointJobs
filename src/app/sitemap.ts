@@ -17,8 +17,9 @@ import {
   siteUrl
 } from "./site-metadata";
 
-// Daily backstop. The refresh workflow revalidates this route after publishing the feed.
-export const revalidate = 86400;
+// Built per request. The prerendered copy kept serving an older feed after the refresh
+// workflow revalidated it, which listed removed jobs and left out new ones.
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const feed = await getPublishedJobsFeed();

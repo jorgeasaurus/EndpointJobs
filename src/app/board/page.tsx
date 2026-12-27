@@ -12,7 +12,7 @@ import { getHomeJsonLd, serializeJsonLd } from "../structured-data";
 export const revalidate = 86400;
 
 export const metadata: Metadata = {
-  title: "Job board",
+  title: "Endpoint Engineering Job Board",
   alternates: { canonical: new URL(getBoardPath(), siteUrl).toString() },
   robots: {
     index: true,

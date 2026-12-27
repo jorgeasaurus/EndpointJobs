@@ -92,8 +92,8 @@ export default function PrivacyPage() {
             <h2>Signed-out visitors</h2>
             <p>
               If you do not sign in, no account data is stored. Filters keep working in the page
-              address, the same as they do today. Vercel Analytics still measures traffic for
-              signed-out and signed-in visits. That measurement is not attached to an account here.
+              address, the same as they do today. Vercel Analytics still measures traffic and
+              counts Apply clicks for signed-out and signed-in visits. That measurement is not attached to an account here.
             </p>
           </section>
 
