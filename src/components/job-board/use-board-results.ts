@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import type { AccountSource } from "@/lib/auth/session";
 import type { BoardMapJob, BoardPage } from "@/lib/board-page";
 import { isKnownCrawler } from "@/lib/known-crawler";
-import type { EndpointTool } from "@/types/job";
 import type { FilterState } from "./filter-model";
 import { filterStateToBoardSearchParams } from "./filter-url";
 
@@ -87,8 +86,8 @@ export function useBoardPage(
     page: BoardPage;
     scope: BoardScope;
     status: BoardStatus;
-    /** Tools behind `page`. Unset while it is still the initial page. */
-    tools?: readonly EndpointTool[];
+    /** Filters behind `page`. Unset while it is still the initial page. */
+    filters?: FilterState;
   }>({ key: "", page: initialPage, scope: "public", status: "ready" });
   const isInitial = filterKey === initialFilterKey && page === 1 && attempt === 0 && saved.kind === "off";
   const showInitialPage = boardUsesInitialPage(isInitial, readClientUserAgent());
@@ -123,7 +122,7 @@ export function useBoardPage(
             page: body,
             scope: desiredScope,
             status: "ready",
-            tools: filters.selectedTools
+            filters
           });
         })
         .catch((error: unknown) => {
@@ -139,7 +138,7 @@ export function useBoardPage(
   }, [desiredScope, filters, page, requestKey, saved, showInitialPage]);
 
   return {
-    loadedTools: showInitialPage ? undefined : state.tools,
+    loadedFilters: showInitialPage ? undefined : state.filters,
     page: showInitialPage ? initialPage : state.page,
     pendingScope,
     scope: state.scope,

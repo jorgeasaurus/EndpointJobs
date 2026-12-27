@@ -69,7 +69,7 @@ export async function auditFeedIntegrity({ feed, run, sources }: AuditContext) {
     assertIncludes(sources.jobExclusions, "maxPostedAgeDays: 30", "Adzuna posted-age cap");
     assertIncludes(sources.jobBoardPage, "getActiveBoardFeed(await getPublishedJobsFeed())", "board page active feed filter");
     assertIncludes(sources.boardPage, "prepareBoardFeed(feed, now)", "board feed drops inactive jobs");
-    for (const route of ["page", "jobBoardPage", "toolPage", "jobPage"] as const) {
+    for (const route of ["page", "jobBoardPage", "remotePage", "toolPage", "jobPage"] as const) {
       assertIncludes(sources[route], "export const revalidate = 86400", `${route} daily feed revalidate backstop`);
     }
     assertIncludes(sources.sitemap, "export const dynamic = \"force-dynamic\"", "sitemap reads the current feed on every request");

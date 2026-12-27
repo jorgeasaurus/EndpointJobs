@@ -8,7 +8,8 @@ import {
   appVersion,
   getApiDocsPath,
   getBoardPath,
-  getJobsDirectoryPath
+  getJobsDirectoryPath,
+  getRemoteJobsPath
 } from "@/app/site-metadata";
 
 type FooterLink =
@@ -21,6 +22,7 @@ const footerGroups: { id: string; label: string; links: FooterLink[] }[] = [
     label: "Browse",
     links: [
       { text: "Job board", href: getBoardPath() },
+      { text: "Remote jobs", href: getRemoteJobsPath() },
       { text: "Job directory", href: getJobsDirectoryPath() },
       { text: "API docs", href: getApiDocsPath(), label: "Open API documentation" },
       { text: "Privacy", href: "/privacy" }

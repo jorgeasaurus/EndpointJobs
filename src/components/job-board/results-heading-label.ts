@@ -1,8 +1,14 @@
-import { getEndpointToolLabel, type EndpointTool } from "@/lib/job-taxonomy";
+import { getEndpointToolLabel } from "@/lib/job-taxonomy";
 
-/** Names the tool when exactly one is selected, so each `/[tool]` page has its own h1. */
-export function getResultsHeadingLabel(tools: Iterable<EndpointTool>, total: number) {
-  const [tool, ...others] = tools;
-  if (!tool || others.length > 0) return "endpoint opportunities";
-  return `${getEndpointToolLabel(tool)} ${total === 1 ? "job" : "jobs"}`;
+import type { FilterState } from "./filter-model";
+
+/** Names a single tool and Remote, so `/remote` and each `/[tool]` page have their own h1. */
+export function getResultsHeadingLabel(
+  { selectedTools, workplace }: Pick<FilterState, "selectedTools" | "workplace">,
+  total: number
+) {
+  const tool = selectedTools.length === 1 ? getEndpointToolLabel(selectedTools[0]) : "";
+  const remote = workplace === "Remote";
+  if (!tool && !remote) return "endpoint opportunities";
+  return `${remote ? "remote " : ""}${tool || "endpoint"} ${total === 1 ? "job" : "jobs"}`;
 }

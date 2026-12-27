@@ -33,6 +33,29 @@ export function getBoardPathnameForFilters(filters: FilterState) {
   return "/board";
 }
 
+const remotePathname = "/remote";
+
+/**
+ * Path and query for the next filters. `/remote` keeps its own URL while its preset
+ * holds; turning Remote on from another board page stays there as `workplace=Remote`,
+ * so the board does not remount.
+ */
+export function boardLocationForFilters(
+  currentPathname: string,
+  currentSearchParams: URLSearchParams,
+  filters: FilterState
+) {
+  const searchParams = mergeFilterStateIntoSearchParams(currentSearchParams, filters);
+  const pathname = getBoardPathnameForFilters(filters);
+
+  if (currentPathname === remotePathname && pathname === "/board" && filters.workplace === "Remote") {
+    searchParams.delete(filterParams.workplace);
+    return { pathname: remotePathname, searchParams };
+  }
+
+  return { pathname, searchParams };
+}
+
 export function filterStateFromLocation(
   pathname: string,
   searchParams: URLSearchParams
@@ -42,6 +65,10 @@ export function filterStateFromLocation(
 
   if (!segment || segment.includes("/")) {
     return filters;
+  }
+
+  if (`/${segment}` === remotePathname) {
+    return searchParams.has(filterParams.workplace) ? filters : { ...filters, workplace: "Remote" };
   }
 
   const pathTool = getEndpointToolBySlug(segment);

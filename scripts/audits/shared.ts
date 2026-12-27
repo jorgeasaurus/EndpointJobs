@@ -91,6 +91,7 @@ const sourcePaths = {
   sheet: "docs/feature-user-stories.csv",
   siteMetadata: "src/app/site-metadata.ts",
   sitemap: "src/app/sitemap.ts",
+  remotePage: "src/app/remote/page.tsx",
   toolPage: "src/app/[tool]/page.tsx",
   urlSyncedFilters: "src/components/job-board/use-url-synced-filters.ts",
   structuredData: "src/app/structured-data.ts",

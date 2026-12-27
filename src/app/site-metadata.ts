@@ -55,6 +55,11 @@ export function getBoardPath(): Route {
   return "/board" as Route;
 }
 
+/** Board preset to remote roles. */
+export function getRemoteJobsPath(): Route {
+  return "/remote" as Route;
+}
+
 export function getApiDocsPath(): Route {
   return "/api-docs" as Route;
 }

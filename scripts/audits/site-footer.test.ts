@@ -4,7 +4,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { getApiDocsPath, getJobsDirectoryPath } from "../../src/app/site-metadata";
+import { getApiDocsPath, getJobsDirectoryPath, getRemoteJobsPath } from "../../src/app/site-metadata";
 import { SiteFooter } from "../../src/components/job-board/site-footer";
 
 const footer = renderToStaticMarkup(createElement(SiteFooter, { updatedAt: "2026-10-27T00:00:00.000Z" }));
@@ -24,7 +24,8 @@ test("the footer groups its links under labelled Browse and Project lists", () =
   assert.doesNotMatch(footer, /Popular endpoint job searches/);
 });
 
-test("the footer links the directory and API docs", () => {
+test("the footer links remote jobs, the directory, and API docs", () => {
+  assert.match(linkTag("Remote jobs"), new RegExp(`href="${getRemoteJobsPath()}"`));
   assert.match(linkTag("Job directory"), new RegExp(`href="${getJobsDirectoryPath()}"`));
   assert.match(linkTag("API docs"), new RegExp(`href="${getApiDocsPath()}"`));
 });

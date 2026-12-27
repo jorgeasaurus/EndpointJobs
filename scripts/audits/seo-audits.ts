@@ -446,6 +446,7 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertNotIncludes(sources.sitemap, "job.fetchedAt", "fetch time as false last-modified");
 
     const sitemapUrls = (await sitemap()).map((entry) => entry.url);
+    assertTruthy(sitemapUrls.includes("https://endpointjobs.dev/remote"), "sitemap missing remote page");
     for (const tool of endpointToolOptions) {
       assertTruthy(
         sitemapUrls.includes(getEndpointToolUrl(tool)),
@@ -642,7 +643,7 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertEqual(getEndpointToolSeo("Kandji").title, "Kandji/Iru Jobs: Engineer & Admin Roles");
     assertIncludes(getEndpointToolSeo("Intune").description, "Intune jobs");
 
-    const reservedSegments = ["jobs", "api", "api-docs"];
+    const reservedSegments = ["remote", "jobs", "api", "api-docs"];
     for (const segment of reservedSegments) {
       assertEqual(
         getEndpointToolBySlug(segment),

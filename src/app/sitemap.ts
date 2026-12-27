@@ -12,6 +12,7 @@ import {
   getEndpointToolUrl,
   getJobUrl,
   getJobsDirectoryPath,
+  getRemoteJobsPath,
   jobsDirectoryPageSize,
   ogImage,
   siteUrl
@@ -52,6 +53,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     {
       url: new URL(getBoardPath(), siteUrl).toString(),
+      lastModified: new Date(feed.updatedAt),
+      changeFrequency: "daily",
+      priority: 0.9
+    },
+    {
+      url: new URL(getRemoteJobsPath(), siteUrl).toString(),
       lastModified: new Date(feed.updatedAt),
       changeFrequency: "daily",
       priority: 0.9
