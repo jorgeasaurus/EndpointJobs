@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { ExternalLink, ListTree, Scale, X } from "lucide-react";
 
+import { ApplyLink } from "@/components/apply-link";
 import { ScrollRegion } from "@/components/scroll-region";
 import { formatPostedDate, getFreshnessLabel } from "@/lib/jobs";
 import type { BoardListing } from "@/lib/board-page";
@@ -106,10 +107,10 @@ export function JobComparison({
               {jobs.map((job) => (
                 <td className="comparison-value" key={`${job.id}-apply`}>
                   {job.applyUrl ? (
-                    <a href={job.applyUrl} rel="noopener noreferrer" target="_blank">
+                    <ApplyLink href={job.applyUrl} placement="comparison">
                       Open role
                       <ExternalLink size={14} aria-hidden="true" />
-                    </a>
+                    </ApplyLink>
                   ) : (
                     "Unavailable"
                   )}

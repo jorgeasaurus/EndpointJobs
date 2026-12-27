@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { presentBoardResults } from "@/lib/account/records";
 import type { BoardListing, BoardPage } from "@/lib/board-page";
 import type { EndpointTool } from "@/types/job";
-import { withInitialTools, type FilterAction } from "./job-board/filter-model";
+import { withInitialTools, type FilterAction, type WorkplaceFilter } from "./job-board/filter-model";
 
 import { getActiveFilterItems } from "./job-board/active-filters";
 import { updateComparisonSelection } from "./job-board/comparison-selection";
@@ -25,16 +25,19 @@ import { useUrlSyncedFilters } from "./job-board/use-url-synced-filters";
 
 export function JobBoard({
   initialPage,
-  initialSelectedTools
+  initialSelectedTools,
+  initialWorkplace = "Any"
 }: {
   initialPage: BoardPage;
   initialSelectedTools?: readonly EndpointTool[];
+  initialWorkplace?: WorkplaceFilter;
 }) {
-  const [filters, dispatchFilters] = useUrlSyncedFilters(initialSelectedTools);
-  const initialFilterKey = useMemo(
-    () => JSON.stringify(withInitialTools(initialSelectedTools ?? [])),
-    [initialSelectedTools]
+  const initialFilters = useMemo(
+    () => ({ ...withInitialTools(initialSelectedTools), workplace: initialWorkplace }),
+    [initialSelectedTools, initialWorkplace]
   );
+  const [filters, dispatchFilters] = useUrlSyncedFilters(initialFilters);
+  const initialFilterKey = useMemo(() => JSON.stringify(initialFilters), [initialFilters]);
   const [pagination, setPagination] = useState({
     filterKey: initialFilterKey,
     page: 1
@@ -221,6 +224,7 @@ export function JobBoard({
             clearFilters={clearFilters}
             currentPage={currentPage}
             filters={filters}
+            headingFilters={board.loadedFilters ?? initialFilters}
             hideViewed={account.hideViewed}
             listedJobs={listedJobs}
             loading={board.status === "loading"}

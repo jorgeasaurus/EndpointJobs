@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 
 import { getJobPath } from "@/app/site-metadata";
+import { ApplyLink } from "@/components/apply-link";
 import {
   BriefcaseBusiness,
   Clock3,
@@ -159,15 +160,10 @@ function JobCardActions({
         </button>
       ) : null}
       {job.applyUrl ? (
-        <a
-          className="apply-link"
-          href={job.applyUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
+        <ApplyLink className="apply-link" href={job.applyUrl} placement="board">
           Apply
           <ExternalLink size={16} aria-hidden="true" />
-        </a>
+        </ApplyLink>
       ) : (
         <span className="apply-link is-disabled">
           Seed listing

@@ -7,7 +7,7 @@ export function getEndpointToolSeo(tool: EndpointTool) {
   const label = getEndpointToolLabel(tool);
 
   return {
-    title: `${label} Jobs`,
+    title: `${label} Jobs: Engineer & Admin Roles`,
     description: `Find daily refreshed ${label} jobs across endpoint engineering, MDM, UEM, and client platform roles.`
   };
 }

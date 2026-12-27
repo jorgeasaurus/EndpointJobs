@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { BoardListing } from "@/lib/board-page";
 import { getEmptyResultsMessage } from "./empty-results-message";
 import type { FilterState, SortKey } from "./filter-model";
+import { getResultsHeadingLabel } from "./results-heading-label";
 import { ResultsPanel } from "./results-panel";
 
 function BoardQueryNotice({
@@ -67,6 +68,7 @@ export function OpenRolesSection({
   clearFilters,
   currentPage,
   filters,
+  headingFilters,
   hideViewed,
   listedJobs,
   loading,
@@ -94,6 +96,8 @@ export function OpenRolesSection({
   clearFilters: () => void;
   currentPage: number;
   filters: FilterState;
+  /** Filters behind the listed jobs, which trail `filters` while a query loads or fails. */
+  headingFilters: FilterState;
   hideViewed: boolean;
   listedJobs: readonly BoardListing[];
   loading: boolean;
@@ -133,6 +137,7 @@ export function OpenRolesSection({
           clearFilters={clearFilters}
           currentPage={currentPage}
           emptyMessage={emptyMessageForView(filters, viewingSaved, savedIds.size)}
+          headingLabel={getResultsHeadingLabel(headingFilters, totalJobs)}
           onPageChange={onPageChange}
           onSortChange={onSortChange}
           pageEnd={pageEnd}

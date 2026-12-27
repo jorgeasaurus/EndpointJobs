@@ -12,6 +12,7 @@ import {
   getPublishedJobsFeed,
   jobsFeedVersionCacheProfile,
   parsePublishedJobsFeed,
+  requirePublishedJobsFeed,
   selectSharedSnapshotVersion,
   resetPublishedJobsFeedForTests,
   revalidatePublishedFeed
@@ -134,6 +135,30 @@ test("failed and missing remote reads back off before trying the blob again", as
   } finally {
     resetPublishedJobsFeedForTests();
   }
+});
+
+test("a required feed rejects instead of using the bundled snapshot, and keeps the last good one", async () => {
+  const env = { JOBS_FEED_URL: "https://feeds.example/jobs.json" };
+  const updatedAt = atOffset(hour);
+  let now = Date.parse(updatedAt);
+  let status = 500;
+  resetPublishedJobsFeedForTests(
+    async () => ({ status, body: status === 200 ? feedBody(updatedAt) : "", etag: null }),
+    { now: () => now }
+  );
+  await assert.rejects(requirePublishedJobsFeed(env), /not readable/);
+
+  now += jobsFeedRetryBackoffMs + 1;
+  status = 200;
+  assert.equal((await requirePublishedJobsFeed(env)).updatedAt, updatedAt);
+
+  now += hour;
+  status = 500;
+  assert.equal((await requirePublishedJobsFeed(env)).updatedAt, updatedAt);
+
+  resetPublishedJobsFeedForTests();
+  assert.equal((await requirePublishedJobsFeed({})).updatedAt, bundled.updatedAt);
+  resetPublishedJobsFeedForTests();
 });
 
 test("a newer bundled snapshot wins until the remote snapshot catches up", async () => {

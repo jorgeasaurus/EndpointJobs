@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { platformOptions, roleFamilyOptions, seniorityOptions, toolOptions } from "@/lib/jobs";
 import { initialFilterState, metroAreaOptions, type FilterState } from "./filter-model";
-import { filterStateFromLocation, filterStateFromSearchParams, getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
+import { boardLocationForFilters, filterStateFromLocation, filterStateFromSearchParams, getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
 
 test("all filters roundtrip and preserve unrelated URL parameters", () => {
   const filters: FilterState = {
@@ -54,4 +54,20 @@ test("URL lists reject unknown values and deduplicate selections", () => {
   assert.deepEqual(filters.selectedTools, [toolOptions[0]]);
   assert.deepEqual(filters.selectedPlatforms, [platformOptions[0]]);
   assert.deepEqual(filters.selectedMetroAreas, [metroAreaOptions[0]]);
+});
+
+test("/remote presets Remote, keeps its URL while filtering, and leaves when the preset goes", () => {
+  const remote = filterStateFromLocation("/remote", new URLSearchParams());
+  assert.deepEqual(remote, { ...initialFilterState, workplace: "Remote" });
+
+  const move = (from: string, filters: FilterState) => {
+    const { pathname, searchParams } = boardLocationForFilters(from, new URLSearchParams(), filters);
+    assert.deepEqual(filterStateFromLocation(pathname, searchParams), filters);
+    return `${pathname}?${searchParams}`;
+  };
+  assert.equal(move("/remote", { ...remote, salaryOnly: true }), "/remote?salary=1");
+  assert.equal(move("/remote", { ...remote, selectedTools: ["Intune"] }), "/intune?workplace=Remote");
+  assert.equal(move("/remote", { ...remote, workplace: "Hybrid" }), "/board?workplace=Hybrid");
+  assert.equal(move("/remote", initialFilterState), "/board?");
+  assert.equal(move("/board", remote), "/board?workplace=Remote");
 });

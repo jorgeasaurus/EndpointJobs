@@ -26,7 +26,7 @@ type ToolPageProps = {
 // Daily backstop. The refresh workflow revalidates this route after publishing the feed.
 export const revalidate = 86400;
 
-// Static app segments (`/board`, `/jobs`, `/privacy`, `/api`, `/api-docs`) are
+// Static app segments (`/board`, `/remote`, `/jobs`, `/privacy`, `/api`, `/api-docs`) are
 // more specific than this `[tool]` param, so those routes keep winning. Only
 // taxonomy slugs are generated; anything else 404s.
 export const dynamicParams = false;

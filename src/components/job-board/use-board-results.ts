@@ -86,6 +86,8 @@ export function useBoardPage(
     page: BoardPage;
     scope: BoardScope;
     status: BoardStatus;
+    /** Filters behind `page`. Unset while it is still the initial page. */
+    filters?: FilterState;
   }>({ key: "", page: initialPage, scope: "public", status: "ready" });
   const isInitial = filterKey === initialFilterKey && page === 1 && attempt === 0 && saved.kind === "off";
   const showInitialPage = boardUsesInitialPage(isInitial, readClientUserAgent());
@@ -115,7 +117,13 @@ export function useBoardPage(
         .then((body) => {
           if (controller.signal.aborted) return;
           if (!isBoardPage(body)) throw new Error("Board query returned an unexpected payload");
-          setState({ key: requestKey, page: body, scope: desiredScope, status: "ready" });
+          setState({
+            key: requestKey,
+            page: body,
+            scope: desiredScope,
+            status: "ready",
+            filters
+          });
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted || isAbortError(error)) return;
@@ -130,6 +138,7 @@ export function useBoardPage(
   }, [desiredScope, filters, page, requestKey, saved, showInitialPage]);
 
   return {
+    loadedFilters: showInitialPage ? undefined : state.filters,
     page: showInitialPage ? initialPage : state.page,
     pendingScope,
     scope: state.scope,
