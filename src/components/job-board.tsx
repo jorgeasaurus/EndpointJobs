@@ -221,6 +221,7 @@ export function JobBoard({
             clearFilters={clearFilters}
             currentPage={currentPage}
             filters={filters}
+            headingTools={board.loadedTools ?? initialSelectedTools ?? []}
             hideViewed={account.hideViewed}
             listedJobs={listedJobs}
             loading={board.status === "loading"}

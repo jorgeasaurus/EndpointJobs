@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 import { getCanonicalSeoJobs } from "@/lib/job-seo";
 import { endpointToolOptions } from "@/lib/job-taxonomy";
 import { isActiveJob } from "@/lib/jobs";
-import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
+import { requirePublishedJobsFeed } from "@/lib/published-jobs-feed";
 
 import {
   getApiDocsPath,
@@ -19,10 +19,11 @@ import {
 
 // Built per request. The prerendered copy kept serving an older feed after the refresh
 // workflow revalidated it, which listed removed jobs and left out new ones.
+// An unreadable feed fails the request, so crawlers keep the sitemap they already have.
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const feed = await getPublishedJobsFeed();
+  const feed = await requirePublishedJobsFeed();
 
   const activeJobs = feed.jobs.filter((job) => isActiveJob(job));
   const jobPages = getCanonicalSeoJobs(activeJobs).map((job) => ({

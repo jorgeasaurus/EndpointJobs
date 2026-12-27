@@ -50,6 +50,7 @@ function Harness() {
       clearFilters={() => undefined}
       currentPage={results.currentPage}
       filters={initialFilterState}
+      headingTools={[]}
       hideViewed={false}
       listedJobs={results.listedJobs}
       loading={board.status === "loading"}

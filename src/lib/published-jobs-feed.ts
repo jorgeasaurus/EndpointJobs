@@ -82,6 +82,16 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
   }
 }
 
+/**
+ * The published feed, or an error when a feed is configured but this instance never read it.
+ * For crawler output, where a failed request is safer than the old bundled snapshot.
+ */
+export async function requirePublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Promise<JobsFeed> {
+  const feed = await getPublishedJobsFeed(env);
+  if (jobsFeedReadUrl(env) && !memory) throw new Error("Published jobs feed is not readable");
+  return feed;
+}
+
 async function refreshPublishedFeed(
   url: string,
   env: FeedEnv,
