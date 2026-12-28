@@ -1214,6 +1214,10 @@ test("Workday optional details keep the job ID and drop postings the detail page
   assert.deepEqual(await run(), [], "404 is closed");
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, canApply: false } });
   assert.deepEqual(await run(), []);
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, startDate: "2026-09-20" } });
+  assert.deepEqual((await run()).map((job) => [job.id, job.postedAt]), [[searchOnly.id, fetchedAt.toISOString()]], "A future start date is not closed");
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Pastry Chef", jobDescription: "Bake bread." } });
+  assert.equal((await run()).length, 1, "A listed job stays even if its details would not pass the filters");
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Endpoint Engineer (Hybrid)" } });
   assert.equal((await run())[0].id, searchOnly.id, "Published URLs survive");
 });
@@ -1244,4 +1248,7 @@ test("Workday keeps published details, then the search result, when optional det
   assert.equal(kept.fetchedAt, listed.fetchedAt);
   assert.equal(kept.expiresAt, listed.expiresAt);
   assert.deepEqual(unchanged, other);
+
+  const shortDetails = { ...listed, description: undefined, location: "Chicago, IL; Austin, TX" };
+  assert.equal((await run([shortDetails]))[0].location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
 });

@@ -239,8 +239,14 @@ async function addWorkdayDetails(
     if (!throttled) {
       try {
         const detailed = await fetchWorkdayDetail(site.url, raw);
+        const closed =
+          !detailed || isWorkdayPostingClosed(detailed.detail, fetchedAt);
+        // Only a closed posting is dropped. If its details no longer pass the
+        // filters, the job stays as the search listed it.
         jobs.push(
-          detailed && normalizeWorkdayJob(detailed, site, query, fetchedAt),
+          closed
+            ? null
+            : (normalizeWorkdayJob(detailed, site, query, fetchedAt) ?? job),
         );
         continue;
       } catch (error) {
@@ -270,7 +276,7 @@ function withPreviousWorkdayDetails(
     (candidate) =>
       candidate.id === job.id && candidate.sourceUrl === job.sourceUrl,
   );
-  if (!previous?.description) return job;
+  if (!previous) return job;
   // The search just listed this job, so only its freshness comes from today.
   return {
     ...previous,
@@ -678,6 +684,23 @@ async function fetchWorkdayDetail(
   };
 }
 
+function getWorkdayExpiry(detail: WorkdayJob["detail"]) {
+  const closingDate = detail?.endDate?.trim();
+  const endDate = parseStrictIsoDate(closingDate);
+  return endDate && /^\d{4}-\d{2}-\d{2}$/.test(closingDate ?? "")
+    ? new Date(new Date(endDate).getTime() + 86_400_000 - 1).toISOString()
+    : endDate;
+}
+
+function isWorkdayPostingClosed(detail: WorkdayJob["detail"], fetchedAt: Date) {
+  const expiresAt = getWorkdayExpiry(detail);
+  return (
+    detail?.canApply === false ||
+    detail?.posted === false ||
+    (expiresAt !== undefined && new Date(expiresAt) <= fetchedAt)
+  );
+}
+
 function normalizeWorkdayJob(
   raw: WorkdayJob,
   site: WorkdaySite,
@@ -685,18 +708,8 @@ function normalizeWorkdayJob(
   fetchedAt: Date,
 ): Job | null {
   const detail = raw.detail;
-  const closingDate = detail?.endDate?.trim();
-  const endDate = parseStrictIsoDate(closingDate);
-  const expiresAt =
-    endDate && /^\d{4}-\d{2}-\d{2}$/.test(closingDate ?? "")
-      ? new Date(new Date(endDate).getTime() + 86_400_000 - 1).toISOString()
-      : endDate;
-  if (
-    detail?.canApply === false ||
-    detail?.posted === false ||
-    (expiresAt && new Date(expiresAt) <= fetchedAt)
-  )
-    return null;
+  if (isWorkdayPostingClosed(detail, fetchedAt)) return null;
+  const expiresAt = getWorkdayExpiry(detail);
   const detailTitle = cleanText(detail?.title ?? "");
   const title = detailTitle || cleanText(raw.title);
   const company = site.name;
@@ -731,11 +744,14 @@ function normalizeWorkdayJob(
       detail?.remoteType,
     ].join(" "),
   );
+  const startDate = parseStrictIsoDate(detail?.startDate);
+  const isFutureStart =
+    startDate !== undefined && new Date(startDate) > fetchedAt;
+  if (site.fetchDetails && isFutureStart) return null;
   const postedAt =
-    parseStrictIsoDate(detail?.startDate) ??
+    (isFutureStart ? undefined : startDate) ??
     parseWorkdayPostedOn(raw.postedOn, fetchedAt) ??
     fetchedAt.toISOString();
-  if (detail && new Date(postedAt) > fetchedAt) return null;
   // Best-effort details must not retire a job its site still lists.
   const freshnessEnd = addDays(
     site.fetchDetails ? new Date(postedAt) : fetchedAt,
