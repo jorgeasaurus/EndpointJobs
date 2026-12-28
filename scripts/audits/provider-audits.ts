@@ -246,10 +246,10 @@ export async function auditProviders({ run, sources }: AuditContext) {
   await run("FEAT-058", "Expanded direct ATS sources are configured", () => {
     const greenhouseDefaults = sources.atsBoards.match(/const defaultGreenhouseBoards = \[([\s\S]*?)\]/)?.[1] ?? "";
     const ashbyDefaults = sources.atsBoards.match(/const defaultAshbyBoards = \[([\s\S]*?)\]/)?.[1] ?? "";
-    for (const board of ["archer56", "drweng", "obsidiansecurity", "later", "snorkelai"]) {
+    for (const board of ["archer56", "drweng", "obsidiansecurity", "later", "snorkelai", "rocketlab", "astranis", "riotgames", "thetradedesk", "smartsheet", "gusto", "carta", "pagerduty", "point72", "hellofresh", "sumup"]) {
       assertIncludes(greenhouseDefaults, `"${board}"`, `discovered Greenhouse board ${board}`);
     }
-    for (const board of ["applied", "radiant-industries"]) {
+    for (const board of ["applied", "radiant-industries", "langchain", "lambda", "cognition", "cylake-inc", "ent-security", "protege", "temporal"]) {
       assertIncludes(ashbyDefaults, `"${board}"`, `discovered Ashby board ${board}`);
     }
     for (const [company, hostname, tenant, site, queries] of [
@@ -278,8 +278,8 @@ export async function auditProviders({ run, sources }: AuditContext) {
         assertIncludes(sources.workdaySites, company, `default Workday site ${company}`);
       }
     );
-    ["Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO"].forEach(
-      (company) => assertIncludes(sources.workdaySites, company, `verified Workday site ${company}`)
+    ["Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO", "Morningstar", "DXC Technology", "Thomson Reuters", "Group 1001", "Capital Group", "International Rescue Committee", "Chemours", "Venture Global", "Regeneron"].forEach(
+      (company) => assertIncludes(sources.workdaySites, company, `direct Workday site ${company}`)
     );
     assertIncludes(sources.readme, "SpaceX", "README source documentation");
     assertIncludes(sources.readme, "GitLab", "README expanded source documentation");

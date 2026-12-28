@@ -222,5 +222,50 @@ export const defaultWorkdaySites = [
     fetchDetails: true,
     url: "https://tempus.wd5.myworkdayjobs.com/wday/cxs/tempus/Tempus_Careers/jobs",
     queries: ["Endpoint"]
+  },
+  {
+    name: "Morningstar",
+    url: "https://morningstar.wd5.myworkdayjobs.com/wday/cxs/morningstar/morningstar/jobs",
+    queries: ["Technology Operations Engineer", "Endpoint", "Intune"]
+  },
+  {
+    name: "DXC Technology",
+    url: "https://dxctechnology.wd1.myworkdayjobs.com/wday/cxs/dxctechnology/dxcjobs/jobs",
+    queries: ["Intune", "SCCM", "Endpoint"]
+  },
+  {
+    name: "Thomson Reuters",
+    url: "https://thomsonreuters.wd5.myworkdayjobs.com/wday/cxs/thomsonreuters/external_career_site/jobs",
+    queries: ["Workplace Engineer", "Intune", "Endpoint"]
+  },
+  {
+    name: "Group 1001",
+    url: "https://group1001wd.wd5.myworkdayjobs.com/wday/cxs/group1001wd/Careers/jobs",
+    queries: ["Digital Workplace", "Endpoint", "Intune"]
+  },
+  {
+    name: "Capital Group",
+    url: "https://capgroup.wd1.myworkdayjobs.com/wday/cxs/capgroup/capitalgroupcareers/jobs",
+    queries: ["Digital Workplace Engineer", "Endpoint", "Intune"]
+  },
+  {
+    name: "International Rescue Committee",
+    url: "https://theirc.wd1.myworkdayjobs.com/wday/cxs/theirc/External_Careers/jobs",
+    queries: ["Digital Workplace", "Endpoint", "Intune"]
+  },
+  {
+    name: "Chemours",
+    url: "https://chemours.wd103.myworkdayjobs.com/wday/cxs/chemours/Chemours/jobs",
+    queries: ["End User Computing", "Endpoint", "Intune"]
+  },
+  {
+    name: "Venture Global",
+    url: "https://venturegloballng.wd108.myworkdayjobs.com/wday/cxs/venturegloballng/External_Careers/jobs",
+    queries: ["Desktop Engineer", "Endpoint", "Intune"]
+  },
+  {
+    name: "Regeneron",
+    url: "https://regeneron.wd1.myworkdayjobs.com/wday/cxs/regeneron/Careers/jobs",
+    queries: ["Digital Workplace", "Endpoint", "Intune"]
   }
 ] as const satisfies readonly WorkdaySite[];
