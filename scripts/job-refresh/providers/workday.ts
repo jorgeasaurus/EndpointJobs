@@ -1,3 +1,4 @@
+import { isPostedDateKnown } from "../../../src/lib/jobs";
 import type { Job } from "../../../src/types/job";
 import type { ProviderAdapter } from "../provider";
 import { defaultWorkdaySites, type WorkdaySite } from "./workday-sites";
@@ -277,9 +278,15 @@ function withPreviousWorkdayDetails(
       candidate.id === job.id && candidate.sourceUrl === job.sourceUrl,
   );
   if (!previous) return job;
-  // The search just listed this job, so only its freshness comes from today.
+  // The search just listed this job, so its freshness comes from today. So does
+  // a posting date that was only the previous fetch time.
+  const { postedAt, postedAtEvidence } = isPostedDateKnown(previous)
+    ? previous
+    : job;
   return {
     ...previous,
+    postedAt,
+    postedAtEvidence,
     fetchedAt: job.fetchedAt,
     staleAfter: job.staleAfter,
     expiresAt: job.expiresAt,

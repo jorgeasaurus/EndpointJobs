@@ -1251,4 +1251,8 @@ test("Workday keeps published details, then the search result, when optional det
 
   const shortDetails = { ...listed, description: undefined, location: "Chicago, IL; Austin, TX" };
   assert.equal((await run([shortDetails]))[0].location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
+
+  const undated = { ...published, postedAt: published.fetchedAt, postedAtEvidence: undefined };
+  assert.equal(isPostedDateKnown(undated), false);
+  assert.equal((await run([undated]))[0].postedAt, listed.postedAt, "An old fetch time does not become a posting date");
 });
