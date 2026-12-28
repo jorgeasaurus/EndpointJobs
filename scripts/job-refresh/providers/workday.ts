@@ -41,6 +41,9 @@ type WorkdayJob = {
 
 const staleDays = getJobStaleDays();
 const workdayDetailConcurrency = 5;
+// How long an ordinary site's jobs survive without being seen while the site
+// is throttled. Of 40 sites, 39 answered again within 11 daily refreshes.
+const maxCarryForwardMs = 14 * 86_400_000;
 
 export const workdayProvider = {
   id: "workday",
@@ -87,6 +90,7 @@ async function fetchWorkdayJobs(
     const siteStart = jobs.length;
     const siteCompletedQueries = completedQueries;
     const listed: ListedWorkdayJob[] = [];
+    let throttled = false;
     try {
       const deadline = site.fetchDetails ? Date.now() + 120_000 : undefined;
       const seenPaths = new Set<string>();
@@ -115,6 +119,7 @@ async function fetchWorkdayJobs(
             `Skipping Workday/${site.name} query ${query}: ${error instanceof Error ? error.message : String(error)}`,
           );
           if (isWorkdayThrottleError(error)) {
+            throttled = true;
             // The tenant is still throttled after the full retry schedule;
             // its remaining queries would each wait through it too.
             console.warn(
@@ -197,6 +202,21 @@ async function fetchWorkdayJobs(
       jobs.push(
         ...(await addWorkdayDetails(site, listed, fetchedAt, previousJobs)),
       );
+      if (throttled) {
+        const unseen = getUnseenWorkdayJobs(
+          site,
+          seenPaths,
+          fetchedAt,
+          previousJobs,
+        );
+        if (unseen.length > 0) {
+          jobs.push(...unseen);
+          carriedForwardSites += 1;
+          console.warn(
+            `Carrying forward ${unseen.length} Workday/${site.name} jobs from the previous feed while the site is throttled`,
+          );
+        }
+      }
     } catch (error) {
       const carried = getCarriedForwardSiteJobs(site, error, previousJobs);
       if (!carried) throw error;
@@ -258,7 +278,7 @@ async function addWorkdayDetails(
       }
     }
     failures += 1;
-    jobs.push(withPreviousWorkdayDetails(job, previousJobs));
+    jobs.push(withPreviousWorkdayDetails(site, job, previousJobs));
   }
 
   if (failures > 0) {
@@ -270,6 +290,7 @@ async function addWorkdayDetails(
 }
 
 function withPreviousWorkdayDetails(
+  site: WorkdaySite,
   job: Job,
   previousJobs: readonly Job[] | undefined,
 ): Job {
@@ -277,7 +298,20 @@ function withPreviousWorkdayDetails(
     (candidate) =>
       candidate.id === job.id && candidate.sourceUrl === job.sourceUrl,
   );
-  if (!previous) return job;
+  if (!previous) {
+    // A renamed posting has a new ID and URL. Only its text still applies.
+    const posting = getWorkdayPostingId(job.sourceUrl);
+    const renamed =
+      posting &&
+      getPreviousSiteJobs(site, previousJobs ?? [])?.find(
+        (candidate) =>
+          candidate.description &&
+          getWorkdayPostingId(candidate.sourceUrl) === posting,
+      );
+    return renamed
+      ? { ...job, summary: renamed.summary, description: renamed.description }
+      : job;
+  }
   // The search just listed this job, so its freshness comes from today. So does
   // a posting date that was only the previous fetch time.
   const { postedAt, postedAtEvidence } = isPostedDateKnown(previous)
@@ -306,6 +340,53 @@ function getCarriedForwardSiteJobs(
   if (!(error instanceof WorkdayIncompleteSnapshotError)) return undefined;
   if (!isWorkdayThrottleError(error.cause)) return undefined;
 
+  return getPreviousSiteJobs(site, previousJobs);
+}
+
+// A throttled ordinary site lists only part of its jobs, or none. The rest keep
+// their published copy, with its original fetchedAt: that is when the site last
+// listed them, so it limits how long they are kept. A posting this run did see
+// is left out, because its own result, closed included, is newer. Its URL changes
+// with its title and location, so its posting ID is matched too.
+function getUnseenWorkdayJobs(
+  site: WorkdaySite,
+  seenPaths: ReadonlySet<string>,
+  fetchedAt: Date,
+  previousJobs: readonly Job[] | undefined,
+) {
+  const seenUrls = new Set<string>();
+  const seenPostings = new Set<string>();
+  for (const path of seenPaths) {
+    const sourceUrl = buildWorkdayJobUrl(site.url, path);
+    if (!sourceUrl) continue;
+    seenUrls.add(sourceUrl);
+    const posting = getWorkdayPostingId(sourceUrl);
+    if (posting) seenPostings.add(posting);
+  }
+  const wasSeen = (job: Job) => {
+    const posting = getWorkdayPostingId(job.sourceUrl);
+    return (
+      seenUrls.has(job.sourceUrl) ||
+      (posting !== undefined && seenPostings.has(posting))
+    );
+  };
+  const oldest = fetchedAt.getTime() - maxCarryForwardMs;
+  return (getPreviousSiteJobs(site, previousJobs ?? []) ?? []).filter(
+    (job) =>
+      !wasSeen(job) &&
+      new Date(job.fetchedAt).getTime() >= oldest &&
+      new Date(job.staleAfter) > fetchedAt,
+  );
+}
+
+// The ID that ends a posting URL, such as R123 or R123-1. Unlike a requisition
+// key it keeps the suffix, because each suffix is a separate posting. It is only
+// unique within one site.
+function getWorkdayPostingId(sourceUrl: string) {
+  return sourceUrl.match(/_([^/_?#]*\d[^/_?#]*)$/)?.[1].toLowerCase();
+}
+
+function getPreviousSiteJobs(site: WorkdaySite, previousJobs: readonly Job[]) {
   const prefix = getWorkdaySiteJobUrlPrefix(site.url);
   if (!prefix) return undefined;
   return previousJobs.filter(
