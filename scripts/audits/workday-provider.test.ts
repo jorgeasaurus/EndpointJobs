@@ -1164,3 +1164,95 @@ for (const scenario of ["no previous feed", "non-throttle failure"] as const) {
     }
   });
 }
+
+function useWorkdaySites(t: { after: (restore: () => void) => void }, sites: string) {
+  const originalEnv = { ...process.env };
+  process.env.JOB_WORKDAY_SITES = sites;
+  process.env.JOB_WORKDAY_THROTTLE_DELAYS_MS = "0,0,0";
+  process.env.JOB_WORKDAY_RETRY_DELAY_MS = "0";
+  t.after(() => {
+    process.env = originalEnv;
+  });
+}
+
+const optionalSite = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint;Intune";
+const fetchedAt = new Date("2026-09-12T12:00:00Z");
+
+test("Workday adds descriptions to relevant jobs on sites without a detail setting", async (t) => {
+  useWorkdaySites(t, optionalSite);
+  const details: string[] = [];
+  const jobDescription = `Manage Microsoft Intune devices. ${"Package and patch Windows endpoints. ".repeat(20)}`.trim();
+  t.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return workdaySearchResponse([
+        { ...detailPosting, bulletFields: ["R123"] },
+        { title: "Pastry Chef", externalPath: "/job/Chicago/Pastry-Chef_R9", bulletFields: ["R9"] }
+      ]);
+    }
+    details.push(new URL(String(input)).pathname);
+    return Response.json({ jobPostingInfo: { ...validDetail, jobDescription, startDate: "2026-06-01", location: "Chicago, IL" } });
+  });
+  const jobs = (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt })).filter((job) => job !== null);
+
+  assert.deepEqual(details, ["/wday/cxs/example/Careers/job/Chicago/Endpoint-Engineer_R123"], "One request, for the relevant job only");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].description, jobDescription);
+  assert.match(jobs[0].summary, /^Manage Microsoft Intune devices\./);
+  assert.equal(jobs[0].postedAt, "2026-06-01T00:00:00.000Z");
+  assert.ok(jobs[0].staleAfter > fetchedAt.toISOString(), "An old posting that is still listed stays");
+});
+
+test("Workday optional details keep the job ID and drop postings the detail page says are closed", async (t) => {
+  useWorkdaySites(t, `${optionalSite}|false`);
+  let detail: () => Response = () => new Response(null, { status: 404 });
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) =>
+    init?.method === "POST" ? workdaySearchResponse([detailPosting]) : detail());
+  const run = async () => (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt })).filter((job) => job !== null);
+  const [searchOnly] = await run();
+
+  process.env.JOB_WORKDAY_SITES = optionalSite;
+  assert.deepEqual(await run(), [], "404 is closed");
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, canApply: false } });
+  assert.deepEqual(await run(), []);
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, startDate: "2026-09-20" } });
+  assert.deepEqual((await run()).map((job) => [job.id, job.postedAt]), [[searchOnly.id, fetchedAt.toISOString()]], "A future start date is not closed");
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Pastry Chef", jobDescription: "Bake bread." } });
+  assert.equal((await run()).length, 1, "A listed job stays even if its details would not pass the filters");
+  detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Endpoint Engineer (Hybrid)" } });
+  assert.equal((await run())[0].id, searchOnly.id, "Published URLs survive");
+});
+
+test("Workday keeps published details, then the search result, when optional details are throttled", async (t) => {
+  useWorkdaySites(t, optionalSite);
+  let detailRequests = 0;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return workdaySearchResponse([
+        detailPosting,
+        { ...detailPosting, title: "Intune Engineer", externalPath: "/job/Chicago/Intune-Engineer_R124", bulletFields: ["R124"] }
+      ]);
+    }
+    detailRequests += 1;
+    return new Response(null, { status: 429 });
+  });
+  const run = async (previousJobs?: Job[]) =>
+    (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
+
+  const [listed, other] = await run();
+  assert.equal(detailRequests, 4, "One job waits through the schedule; the rest of the site is not requested");
+  assert.equal(other.title, "Intune Engineer");
+
+  const published = { ...listed, description: "Published description", fetchedAt: "2026-09-11T12:00:00.000Z", staleAfter: "2026-09-20T12:00:00.000Z", expiresAt: "2026-09-20T12:00:00.000Z" };
+  const [kept, unchanged] = await run([published]);
+  assert.equal(kept.description, "Published description");
+  assert.equal(kept.fetchedAt, listed.fetchedAt);
+  assert.equal(kept.expiresAt, listed.expiresAt);
+  assert.deepEqual(unchanged, other);
+
+  const shortDetails = { ...listed, description: undefined, location: "Chicago, IL; Austin, TX" };
+  assert.equal((await run([shortDetails]))[0].location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
+
+  const undated = { ...published, postedAt: published.fetchedAt, postedAtEvidence: undefined };
+  assert.equal(isPostedDateKnown(undated), false);
+  assert.equal((await run([undated]))[0].postedAt, listed.postedAt, "An old fetch time does not become a posting date");
+});

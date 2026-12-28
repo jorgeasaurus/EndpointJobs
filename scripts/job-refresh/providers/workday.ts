@@ -1,3 +1,4 @@
+import { isPostedDateKnown } from "../../../src/lib/jobs";
 import type { Job } from "../../../src/types/job";
 import type { ProviderAdapter } from "../provider";
 import { defaultWorkdaySites, type WorkdaySite } from "./workday-sites";
@@ -85,6 +86,7 @@ async function fetchWorkdayJobs(
   for (const site of sites) {
     const siteStart = jobs.length;
     const siteCompletedQueries = completedQueries;
+    const listed: ListedWorkdayJob[] = [];
     try {
       const deadline = site.fetchDetails ? Date.now() + 120_000 : undefined;
       const seenPaths = new Set<string>();
@@ -168,7 +170,14 @@ async function fetchWorkdayJobs(
               }
             }),
           );
-          jobs.push(...enrichedJobs);
+          if (site.fetchDetails === undefined) {
+            enrichedJobs.forEach((job, index) => {
+              if (job) listed.push({ job, raw: batch[index], query });
+              else jobs.push(null);
+            });
+          } else {
+            jobs.push(...enrichedJobs);
+          }
           if (deadline !== undefined) {
             try {
               assertWorkdayDeadline(deadline);
@@ -185,6 +194,9 @@ async function fetchWorkdayJobs(
           `Fetched ${payload.length} raw jobs from Workday/${site.name} query ${query}`,
         );
       }
+      jobs.push(
+        ...(await addWorkdayDetails(site, listed, fetchedAt, previousJobs)),
+      );
     } catch (error) {
       const carried = getCarriedForwardSiteJobs(site, error, previousJobs);
       if (!carried) throw error;
@@ -205,6 +217,80 @@ async function fetchWorkdayJobs(
   }
 
   return jobs;
+}
+
+type ListedWorkdayJob = { job: Job; raw: WorkdayJob; query: string };
+
+// Search results carry no description, only a requisition ID. A site without a
+// fetchDetails setting therefore reads the detail page of each relevant job, one
+// at a time and after its searches, so a throttled tenant still lists its jobs.
+// A failed detail falls back to the last published copy, then to the search
+// result. Once the tenant throttles, its remaining details are not requested.
+async function addWorkdayDetails(
+  site: WorkdaySite,
+  listed: readonly ListedWorkdayJob[],
+  fetchedAt: Date,
+  previousJobs: readonly Job[] | undefined,
+) {
+  const jobs: Array<Job | null> = [];
+  let throttled = false;
+  let failures = 0;
+
+  for (const { job, raw, query } of listed) {
+    if (!throttled) {
+      try {
+        const detailed = await fetchWorkdayDetail(site.url, raw);
+        const closed =
+          !detailed || isWorkdayPostingClosed(detailed.detail, fetchedAt);
+        // Only a closed posting is dropped. If its details no longer pass the
+        // filters, the job stays as the search listed it.
+        jobs.push(
+          closed
+            ? null
+            : (normalizeWorkdayJob(detailed, site, query, fetchedAt) ?? job),
+        );
+        continue;
+      } catch (error) {
+        throttled = isWorkdayThrottleError(error);
+        console.warn(
+          `No details for Workday/${site.name} ${raw.externalPath}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    failures += 1;
+    jobs.push(withPreviousWorkdayDetails(job, previousJobs));
+  }
+
+  if (failures > 0) {
+    console.warn(
+      `Listed ${failures} of ${listed.length} Workday/${site.name} jobs without fresh details`,
+    );
+  }
+  return jobs;
+}
+
+function withPreviousWorkdayDetails(
+  job: Job,
+  previousJobs: readonly Job[] | undefined,
+): Job {
+  const previous = previousJobs?.find(
+    (candidate) =>
+      candidate.id === job.id && candidate.sourceUrl === job.sourceUrl,
+  );
+  if (!previous) return job;
+  // The search just listed this job, so its freshness comes from today. So does
+  // a posting date that was only the previous fetch time.
+  const { postedAt, postedAtEvidence } = isPostedDateKnown(previous)
+    ? previous
+    : job;
+  return {
+    ...previous,
+    postedAt,
+    postedAtEvidence,
+    fetchedAt: job.fetchedAt,
+    staleAfter: job.staleAfter,
+    expiresAt: job.expiresAt,
+  };
 }
 
 // A detail-fetching site rejects the snapshot on any failure, so a tenant
@@ -605,6 +691,23 @@ async function fetchWorkdayDetail(
   };
 }
 
+function getWorkdayExpiry(detail: WorkdayJob["detail"]) {
+  const closingDate = detail?.endDate?.trim();
+  const endDate = parseStrictIsoDate(closingDate);
+  return endDate && /^\d{4}-\d{2}-\d{2}$/.test(closingDate ?? "")
+    ? new Date(new Date(endDate).getTime() + 86_400_000 - 1).toISOString()
+    : endDate;
+}
+
+function isWorkdayPostingClosed(detail: WorkdayJob["detail"], fetchedAt: Date) {
+  const expiresAt = getWorkdayExpiry(detail);
+  return (
+    detail?.canApply === false ||
+    detail?.posted === false ||
+    (expiresAt !== undefined && new Date(expiresAt) <= fetchedAt)
+  );
+}
+
 function normalizeWorkdayJob(
   raw: WorkdayJob,
   site: WorkdaySite,
@@ -612,18 +715,8 @@ function normalizeWorkdayJob(
   fetchedAt: Date,
 ): Job | null {
   const detail = raw.detail;
-  const closingDate = detail?.endDate?.trim();
-  const endDate = parseStrictIsoDate(closingDate);
-  const expiresAt =
-    endDate && /^\d{4}-\d{2}-\d{2}$/.test(closingDate ?? "")
-      ? new Date(new Date(endDate).getTime() + 86_400_000 - 1).toISOString()
-      : endDate;
-  if (
-    detail?.canApply === false ||
-    detail?.posted === false ||
-    (expiresAt && new Date(expiresAt) <= fetchedAt)
-  )
-    return null;
+  if (isWorkdayPostingClosed(detail, fetchedAt)) return null;
+  const expiresAt = getWorkdayExpiry(detail);
   const detailTitle = cleanText(detail?.title ?? "");
   const title = detailTitle || cleanText(raw.title);
   const company = site.name;
@@ -658,13 +751,17 @@ function normalizeWorkdayJob(
       detail?.remoteType,
     ].join(" "),
   );
+  const startDate = parseStrictIsoDate(detail?.startDate);
+  const isFutureStart =
+    startDate !== undefined && new Date(startDate) > fetchedAt;
+  if (site.fetchDetails && isFutureStart) return null;
   const postedAt =
-    parseStrictIsoDate(detail?.startDate) ??
+    (isFutureStart ? undefined : startDate) ??
     parseWorkdayPostedOn(raw.postedOn, fetchedAt) ??
     fetchedAt.toISOString();
-  if (detail && new Date(postedAt) > fetchedAt) return null;
+  // Best-effort details must not retire a job its site still lists.
   const freshnessEnd = addDays(
-    detail ? new Date(postedAt) : fetchedAt,
+    site.fetchDetails ? new Date(postedAt) : fetchedAt,
     staleDays,
   ).toISOString();
   const staleAfter =
@@ -674,7 +771,12 @@ function normalizeWorkdayJob(
   const job = toEndpointJob({
     id: site.fetchDetails
       ? buildProviderJobId("workday", site.name, raw.externalPath, sourceJobUrl)
-      : buildStableJobId("workday", site.name, title, sourceJobUrl),
+      : buildStableJobId(
+          "workday",
+          site.name,
+          cleanText(raw.title) || title,
+          sourceJobUrl,
+        ),
     title,
     company,
     location,
@@ -692,7 +794,7 @@ function normalizeWorkdayJob(
     descriptionFormat: "text",
     sourceTags: bulletFields,
     haystackParts: [detail?.remoteType],
-    relevanceOnlyParts: detail ? [] : [query],
+    relevanceOnlyParts: site.fetchDetails ? [] : [query],
     employmentType: normalizeEmploymentTypeLabel(detail?.timeType),
   });
   return job && expiresAt ? { ...job, expiresAt } : job;
@@ -789,7 +891,7 @@ function getWorkdaySites(defaultUrl: string): WorkdaySite[] {
                     normalizedUrl.replace(/\/+$/, "") &&
                   "fetchDetails" in site &&
                   site.fetchDetails,
-              )
+              ) || undefined
             : parseWorkdayFetchDetails(fetchDetails, entry),
         queries: normalizedQueries,
       };

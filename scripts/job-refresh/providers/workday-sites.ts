@@ -2,6 +2,10 @@ export type WorkdaySite = {
   name: string;
   url: string;
   queries: readonly string[];
+  /**
+   * `true` requires every job's details and rejects the snapshot without them.
+   * `false` never requests them. Unset requests them but tolerates failures.
+   */
   fetchDetails?: boolean;
 };
 
