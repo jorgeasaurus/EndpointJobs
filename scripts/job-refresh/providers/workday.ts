@@ -41,6 +41,9 @@ type WorkdayJob = {
 
 const staleDays = getJobStaleDays();
 const workdayDetailConcurrency = 5;
+// How long an ordinary site's jobs survive without being seen while the site
+// is throttled. Of 40 sites, 39 answered again within 11 daily refreshes.
+const maxCarryForwardMs = 14 * 86_400_000;
 
 export const workdayProvider = {
   id: "workday",
@@ -87,6 +90,7 @@ async function fetchWorkdayJobs(
     const siteStart = jobs.length;
     const siteCompletedQueries = completedQueries;
     const listed: ListedWorkdayJob[] = [];
+    let throttled = false;
     try {
       const deadline = site.fetchDetails ? Date.now() + 120_000 : undefined;
       const seenPaths = new Set<string>();
@@ -115,6 +119,7 @@ async function fetchWorkdayJobs(
             `Skipping Workday/${site.name} query ${query}: ${error instanceof Error ? error.message : String(error)}`,
           );
           if (isWorkdayThrottleError(error)) {
+            throttled = true;
             // The tenant is still throttled after the full retry schedule;
             // its remaining queries would each wait through it too.
             console.warn(
@@ -197,6 +202,21 @@ async function fetchWorkdayJobs(
       jobs.push(
         ...(await addWorkdayDetails(site, listed, fetchedAt, previousJobs)),
       );
+      if (throttled) {
+        const unseen = getUnseenWorkdayJobs(
+          site,
+          seenPaths,
+          fetchedAt,
+          previousJobs,
+        );
+        if (unseen.length > 0) {
+          jobs.push(...unseen);
+          carriedForwardSites += 1;
+          console.warn(
+            `Carrying forward ${unseen.length} Workday/${site.name} jobs from the previous feed while the site is throttled`,
+          );
+        }
+      }
     } catch (error) {
       const carried = getCarriedForwardSiteJobs(site, error, previousJobs);
       if (!carried) throw error;
@@ -306,6 +326,32 @@ function getCarriedForwardSiteJobs(
   if (!(error instanceof WorkdayIncompleteSnapshotError)) return undefined;
   if (!isWorkdayThrottleError(error.cause)) return undefined;
 
+  return getPreviousSiteJobs(site, previousJobs);
+}
+
+// A throttled ordinary site lists only part of its jobs, or none. The rest keep
+// their published copy, with its original fetchedAt: that is when the site last
+// listed them, so it limits how long they are kept. A posting this run did see
+// is left out, because its own result, closed included, is newer.
+function getUnseenWorkdayJobs(
+  site: WorkdaySite,
+  seenPaths: ReadonlySet<string>,
+  fetchedAt: Date,
+  previousJobs: readonly Job[] | undefined,
+) {
+  const seenUrls = new Set(
+    [...seenPaths].map((path) => buildWorkdayJobUrl(site.url, path)),
+  );
+  const oldest = fetchedAt.getTime() - maxCarryForwardMs;
+  return (getPreviousSiteJobs(site, previousJobs ?? []) ?? []).filter(
+    (job) =>
+      !seenUrls.has(job.sourceUrl) &&
+      new Date(job.fetchedAt).getTime() >= oldest &&
+      new Date(job.staleAfter) > fetchedAt,
+  );
+}
+
+function getPreviousSiteJobs(site: WorkdaySite, previousJobs: readonly Job[]) {
   const prefix = getWorkdaySiteJobUrlPrefix(site.url);
   if (!prefix) return undefined;
   return previousJobs.filter(
