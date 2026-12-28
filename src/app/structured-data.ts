@@ -5,7 +5,8 @@ import {
   inferAddressCountry,
   isRichResultEligible,
   jobPostingAddress,
-  normalizeEmploymentType
+  normalizeEmploymentType,
+  remoteApplicantCountries
 } from "@/lib/rich-result-schema";
 import { jobPostingBaseSalary } from "@/lib/shown-salary";
 import {
@@ -142,7 +143,7 @@ function breadcrumbNode() {
 
 export function getJobJsonLd(job: Job) {
   const jobUrl = getJobUrl(job.id);
-  const addressCountry = inferAddressCountry(job);
+  const addressCountry = remoteApplicantCountries(job)[0] ?? inferAddressCountry(job);
   const jobPosting = addressCountry && isRichResultEligible(job)
     ? getJobPostingJsonLd(job, jobUrl, addressCountry)
     : undefined;
@@ -173,8 +174,12 @@ export function getJobJsonLd(job: Job) {
   };
 }
 
+const countryDisplayNames = new Intl.DisplayNames(["en"], { type: "region" });
+
 function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
-  const baseSalary = jobPostingBaseSalary(job, addressCountry);
+  const applicantCountries = remoteApplicantCountries(job);
+  // With two countries, "$" could be either one's dollar.
+  const baseSalary = applicantCountries.length > 1 ? undefined : jobPostingBaseSalary(job, addressCountry);
 
   return {
     "@type": "JobPosting",
@@ -195,10 +200,20 @@ function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
       "@type": "Organization",
       name: job.company
     },
-    jobLocation: {
-      "@type": "Place",
-      address: jobPostingAddress(job.location, addressCountry, job.mapLocation?.label)
-    },
+    ...(applicantCountries.length > 0
+      ? {
+          jobLocationType: "TELECOMMUTE",
+          applicantLocationRequirements: applicantCountries.map((code) => ({
+            "@type": "Country",
+            name: countryDisplayNames.of(code) ?? code
+          }))
+        }
+      : {
+          jobLocation: {
+            "@type": "Place",
+            address: jobPostingAddress(job.location, addressCountry, job.mapLocation?.label)
+          }
+        }),
     ...(baseSalary ? { baseSalary } : {})
   };
 }

@@ -17,7 +17,8 @@ const richResultDescriptionFloor = 1000;
 
 /**
  * A job qualifies for `JobPosting` rich results only when its description is
- * complete, unattributed to a partner, and tied to a single physical location.
+ * complete and unattributed to a partner, and it is either tied to a single
+ * physical location or remote within named countries.
  */
 export function isRichResultEligible(job: Job) {
   const description = normalizeText(job.description ?? "");
@@ -27,10 +28,29 @@ export function isRichResultEligible(job: Job) {
       !/(?:\.\.\.|…)$/.test(description) &&
       job.termsProfile === "public-api"
   );
-  const hasSinglePhysicalLocation =
-    getJobWorkplace(job) !== "Remote" && !/[;|]|^\s*remote\b/i.test(job.location);
+  if (!hasCompleteDescription) return false;
+  if (getJobWorkplace(job) === "Remote") return remoteApplicantCountries(job).length > 0;
+  return !/[;|]|^\s*remote\b/i.test(job.location);
+}
 
-  return hasCompleteDescription && hasSinglePhysicalLocation;
+/**
+ * Country codes a remote job hires in. Google needs at least one, and it must
+ * not overstate who can apply, so any other place in the listing text (a city,
+ * "West Coast", a bare "Remote") yields none.
+ */
+export function remoteApplicantCountries(job: Job): string[] {
+  if (getJobWorkplace(job) !== "Remote") return [];
+
+  const places = job.location
+    .replace(/\bU\.S\.(?:A\.)?/gi, "US")
+    .split(/[;|(),/]|\s-\s/)
+    .map((part) => foldTokens(part.replace(/\bremote\b/gi, " ")))
+    .filter(Boolean);
+  const codes = places.map((place) =>
+    Object.keys(countryNamesByCode).find((code) => countryNamesByCode[code].has(place))
+  );
+
+  return codes.every((code) => code !== undefined) ? [...new Set(codes)] : [];
 }
 
 const usStatePattern =

@@ -383,7 +383,7 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     const remoteJob = serializeJsonLd(
       getJobJsonLd(makeJob({
         description: "Complete role details. ".repeat(60),
-        location: "United States",
+        location: "Remote",
         workplace: "Remote"
       }))
     );

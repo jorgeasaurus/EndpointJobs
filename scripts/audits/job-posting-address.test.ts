@@ -395,24 +395,44 @@ test("baseSalary needs a known currency and pay period", () => {
   }), undefined);
 });
 
-test("remote and multi-location jobs still omit JobPosting", () => {
+test("remote jobs name the countries they hire in and carry no address", () => {
   const description = "Complete role details. ".repeat(60);
-  const remote = makeJob({
-    description,
-    location: "United States",
-    workplace: "Remote"
-  });
+  const remotePosting = (location: string, workplace: Job["workplace"] = "Remote") =>
+    posting(makeJob({ description, location, workplace })) as Record<string, unknown> | undefined;
+
+  for (const [location, countries] of [
+    ["United States", ["United States"]],
+    ["Remote, United States", ["United States"]],
+    ["U.S. Remote", ["United States"]],
+    ["US Remote", ["United States"]],
+    ["Remote - USA", ["United States"]],
+    ["Australia - Remote", ["Australia"]],
+    ["Remote (United States | Canada)", ["United States", "Canada"]]
+  ] as const) {
+    const job = remotePosting(location);
+    assert.equal(job?.jobLocationType, "TELECOMMUTE", location);
+    assert.deepEqual(job?.applicantLocationRequirements, countries.map((name) => ({ "@type": "Country", name })), location);
+    assert.equal(job && "jobLocation" in job, false, location);
+  }
+
+  for (const location of ["Remote", "Bangalore, India", "Austin, TX", "Remote - EMEA", "San Francisco, CA, United States; US Remote West Coast"]) {
+    assert.equal(remotePosting(location), undefined, location);
+  }
+  const onSite = remotePosting("Austin, TX", "On-site");
+  assert.ok(onSite && "jobLocation" in onSite);
+  assert.equal("jobLocationType" in onSite, false);
+});
+
+test("hybrid remote labels and multi-location jobs still omit JobPosting", () => {
+  const description = "Complete role details. ".repeat(60);
   const multi = makeJob({
     description,
     location: "Austin, TX; Seattle, WA",
     workplace: "Hybrid"
   });
-  assert.equal(isRichResultEligible(remote), false);
   assert.equal(isRichResultEligible(multi), false);
   for (const location of ["San Francisco, CA | New York City, NY", "Remote (US)"]) {
     assert.equal(isRichResultEligible(makeJob({ description, location, workplace: "Hybrid" })), false, location);
   }
-  assert.equal(posting(remote), undefined);
   assert.equal(posting(multi), undefined);
-  assert.doesNotMatch(serializeJsonLd(getJobJsonLd(remote)), /TELECOMMUTE|applicantLocationRequirements/);
 });
