@@ -152,10 +152,31 @@ const defaultGreenhouseBoards = [
   "snorkelai",
   "a16z",
   "mrbeastyoutube",
-  "life360"
+  "life360",
+  "rocketlab",
+  "astranis",
+  "riotgames",
+  "thetradedesk",
+  "smartsheet",
+  "gusto",
+  "carta",
+  "pagerduty",
+  "point72",
+  "hellofresh",
+  "sumup"
 ];
 
-const defaultLeverCompanies = ["jumpcloud", "brightonjones", "hermeus", "omnidian", "whoop"];
+const defaultLeverCompanies = [
+  "jumpcloud",
+  "brightonjones",
+  "hermeus",
+  "omnidian",
+  "whoop",
+  "feldinc",
+  "palantir",
+  "matchgroup",
+  "ro"
+];
 
 const defaultAshbyBoards = [
   "1password",
@@ -174,7 +195,14 @@ const defaultAshbyBoards = [
   "assured",
   "harvey",
   "fluidstack",
-  "Crusoe"
+  "Crusoe",
+  "langchain",
+  "lambda",
+  "cognition",
+  "cylake-inc",
+  "ent-security",
+  "protege",
+  "temporal"
 ];
 
 const defaultWorkableAccounts: WorkableAccount[] = [
@@ -846,7 +874,18 @@ function formatSourceAccountName(slug: string) {
     verkada: "Verkada",
     watershed: "Watershed",
     wizinc: "Wiz",
-    zscaler: "Zscaler"
+    zscaler: "Zscaler",
+    "cylake-inc": "Cylake",
+    "ent-security": "Ent",
+    feldinc: "Feld Entertainment",
+    hellofresh: "HelloFresh",
+    langchain: "LangChain",
+    matchgroup: "Match Group",
+    pagerduty: "PagerDuty",
+    riotgames: "Riot Games",
+    rocketlab: "Rocket Lab",
+    sumup: "SumUp",
+    thetradedesk: "The Trade Desk"
   };
   const normalized = slug.trim().toLowerCase();
 
