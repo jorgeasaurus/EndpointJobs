@@ -1307,7 +1307,9 @@ test("Workday does not carry the old URL of a renamed posting this run saw", asy
   useWorkdaySites(t, "Example|https://example.wd1.myworkdayjobs.com/wday/cxs/example/Careers/jobs|Endpoint;Intune");
   let searches = 0;
   let closed = false;
+  let detailsThrottled = false;
   t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method !== "POST" && detailsThrottled) return new Response(null, { status: 429 });
     if (init?.method !== "POST") return closed ? new Response(null, { status: 404 }) : Response.json({ jobPostingInfo: validDetail });
     searches += 1;
     return searches > 1 ? new Response(null, { status: 429 }) : workdaySearchResponse([detailPosting]);
@@ -1318,14 +1320,24 @@ test("Workday does not carry the old URL of a renamed posting this run saw", asy
   };
   const run = async () => {
     searches = 0;
-    const previousJobs = [previous("renamed", "Austin/Senior-Endpoint-Engineer_R123"), previous("other", "Austin/Endpoint-Engineer_R124")];
+    const previousJobs = [
+      { ...previous("renamed", "Austin/Senior-Endpoint-Engineer_R123"), summary: "Published summary", description: "Published description" },
+      previous("second-posting", "Austin/Endpoint-Engineer_R123-1"),
+      previous("other", "Austin/Endpoint-Engineer_R124")
+    ];
     return (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
   };
 
   const listed = await run();
-  assert.equal(listed.length, 2);
+  assert.equal(listed.length, 3);
   assert.match(listed[0].sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
-  assert.equal(listed[1].id, "other");
+  assert.deepEqual(listed.slice(1).map((job) => job.id), ["second-posting", "other"], "Another posting of the same requisition is kept");
+  detailsThrottled = true;
+  const [renamed] = await run();
+  assert.equal(renamed.id, listed[0].id);
+  assert.equal(renamed.title, "Endpoint Engineer");
+  assert.equal(renamed.description, "Published description", "Its text survives the rename when details fail");
+  detailsThrottled = false;
   closed = true;
-  assert.deepEqual((await run()).map((job) => job.id), ["other"], "Its closed result counts for the old URL too");
+  assert.deepEqual((await run()).map((job) => job.id), ["second-posting", "other"], "Its closed result counts for the old URL too");
 });

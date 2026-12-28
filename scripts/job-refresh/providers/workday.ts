@@ -1,5 +1,4 @@
 import { isPostedDateKnown } from "../../../src/lib/jobs";
-import { workdayRequisitionKey } from "../../../src/lib/workday-requisition";
 import type { Job } from "../../../src/types/job";
 import type { ProviderAdapter } from "../provider";
 import { defaultWorkdaySites, type WorkdaySite } from "./workday-sites";
@@ -279,7 +278,7 @@ async function addWorkdayDetails(
       }
     }
     failures += 1;
-    jobs.push(withPreviousWorkdayDetails(job, previousJobs));
+    jobs.push(withPreviousWorkdayDetails(site, job, previousJobs));
   }
 
   if (failures > 0) {
@@ -291,6 +290,7 @@ async function addWorkdayDetails(
 }
 
 function withPreviousWorkdayDetails(
+  site: WorkdaySite,
   job: Job,
   previousJobs: readonly Job[] | undefined,
 ): Job {
@@ -298,7 +298,20 @@ function withPreviousWorkdayDetails(
     (candidate) =>
       candidate.id === job.id && candidate.sourceUrl === job.sourceUrl,
   );
-  if (!previous) return job;
+  if (!previous) {
+    // A renamed posting has a new ID and URL. Only its text still applies.
+    const posting = getWorkdayPostingId(job.sourceUrl);
+    const renamed =
+      posting &&
+      getPreviousSiteJobs(site, previousJobs ?? [])?.find(
+        (candidate) =>
+          candidate.description &&
+          getWorkdayPostingId(candidate.sourceUrl) === posting,
+      );
+    return renamed
+      ? { ...job, summary: renamed.summary, description: renamed.description }
+      : job;
+  }
   // The search just listed this job, so its freshness comes from today. So does
   // a posting date that was only the previous fetch time.
   const { postedAt, postedAtEvidence } = isPostedDateKnown(previous)
@@ -334,7 +347,7 @@ function getCarriedForwardSiteJobs(
 // their published copy, with its original fetchedAt: that is when the site last
 // listed them, so it limits how long they are kept. A posting this run did see
 // is left out, because its own result, closed included, is newer. Its URL changes
-// with its title and location, so its requisition ID is matched too.
+// with its title and location, so its posting ID is matched too.
 function getUnseenWorkdayJobs(
   site: WorkdaySite,
   seenPaths: ReadonlySet<string>,
@@ -342,19 +355,19 @@ function getUnseenWorkdayJobs(
   previousJobs: readonly Job[] | undefined,
 ) {
   const seenUrls = new Set<string>();
-  const seenRequisitions = new Set<string>();
+  const seenPostings = new Set<string>();
   for (const path of seenPaths) {
     const sourceUrl = buildWorkdayJobUrl(site.url, path);
     if (!sourceUrl) continue;
     seenUrls.add(sourceUrl);
-    const requisition = workdayRequisitionKey({ sourceUrl });
-    if (requisition) seenRequisitions.add(requisition);
+    const posting = getWorkdayPostingId(sourceUrl);
+    if (posting) seenPostings.add(posting);
   }
   const wasSeen = (job: Job) => {
-    const requisition = workdayRequisitionKey(job);
+    const posting = getWorkdayPostingId(job.sourceUrl);
     return (
       seenUrls.has(job.sourceUrl) ||
-      (requisition !== undefined && seenRequisitions.has(requisition))
+      (posting !== undefined && seenPostings.has(posting))
     );
   };
   const oldest = fetchedAt.getTime() - maxCarryForwardMs;
@@ -364,6 +377,13 @@ function getUnseenWorkdayJobs(
       new Date(job.fetchedAt).getTime() >= oldest &&
       new Date(job.staleAfter) > fetchedAt,
   );
+}
+
+// The ID that ends a posting URL, such as R123 or R123-1. Unlike a requisition
+// key it keeps the suffix, because each suffix is a separate posting. It is only
+// unique within one site.
+function getWorkdayPostingId(sourceUrl: string) {
+  return sourceUrl.match(/_([^/_?#]*\d[^/_?#]*)$/)?.[1].toLowerCase();
 }
 
 function getPreviousSiteJobs(site: WorkdaySite, previousJobs: readonly Job[]) {
