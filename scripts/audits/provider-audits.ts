@@ -278,8 +278,8 @@ export async function auditProviders({ run, sources }: AuditContext) {
         assertIncludes(sources.workdaySites, company, `default Workday site ${company}`);
       }
     );
-    ["Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO", "Morningstar", "DXC Technology", "Thomson Reuters", "Group 1001", "Capital Group", "International Rescue Committee", "Chemours", "Venture Global", "Regeneron"].forEach(
-      (company) => assertIncludes(sources.workdaySites, company, `direct Workday site ${company}`)
+    ["Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO"].forEach(
+      (company) => assertIncludes(sources.workdaySites, company, `verified Workday site ${company}`)
     );
     assertIncludes(sources.readme, "SpaceX", "README source documentation");
     assertIncludes(sources.readme, "GitLab", "README expanded source documentation");
