@@ -1302,3 +1302,30 @@ test("Workday publishes carried jobs when every site is throttled", async (t) =>
   await assert.rejects(run([]), /No Workday queries completed successfully/);
   await assert.rejects(run(), /No Workday queries completed successfully/);
 });
+
+test("Workday does not carry the old URL of a renamed posting this run saw", async (t) => {
+  useWorkdaySites(t, "Example|https://example.wd1.myworkdayjobs.com/wday/cxs/example/Careers/jobs|Endpoint;Intune");
+  let searches = 0;
+  let closed = false;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method !== "POST") return closed ? new Response(null, { status: 404 }) : Response.json({ jobPostingInfo: validDetail });
+    searches += 1;
+    return searches > 1 ? new Response(null, { status: 429 }) : workdaySearchResponse([detailPosting]);
+  });
+  const previous = (id: string, path: string) => {
+    const url = `https://example.wd1.myworkdayjobs.com/Careers/job/${path}`;
+    return { ...previousWorkdayJob(id, url), applyUrl: url, fetchedAt: "2026-09-11T12:00:00.000Z", staleAfter: "2026-10-01T12:00:00.000Z" };
+  };
+  const run = async () => {
+    searches = 0;
+    const previousJobs = [previous("renamed", "Austin/Senior-Endpoint-Engineer_R123"), previous("other", "Austin/Endpoint-Engineer_R124")];
+    return (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
+  };
+
+  const listed = await run();
+  assert.equal(listed.length, 2);
+  assert.match(listed[0].sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
+  assert.equal(listed[1].id, "other");
+  closed = true;
+  assert.deepEqual((await run()).map((job) => job.id), ["other"], "Its closed result counts for the old URL too");
+});

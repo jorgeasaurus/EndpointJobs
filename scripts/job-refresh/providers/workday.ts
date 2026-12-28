@@ -1,4 +1,5 @@
 import { isPostedDateKnown } from "../../../src/lib/jobs";
+import { workdayRequisitionKey } from "../../../src/lib/workday-requisition";
 import type { Job } from "../../../src/types/job";
 import type { ProviderAdapter } from "../provider";
 import { defaultWorkdaySites, type WorkdaySite } from "./workday-sites";
@@ -332,20 +333,34 @@ function getCarriedForwardSiteJobs(
 // A throttled ordinary site lists only part of its jobs, or none. The rest keep
 // their published copy, with its original fetchedAt: that is when the site last
 // listed them, so it limits how long they are kept. A posting this run did see
-// is left out, because its own result, closed included, is newer.
+// is left out, because its own result, closed included, is newer. Its URL changes
+// with its title and location, so its requisition ID is matched too.
 function getUnseenWorkdayJobs(
   site: WorkdaySite,
   seenPaths: ReadonlySet<string>,
   fetchedAt: Date,
   previousJobs: readonly Job[] | undefined,
 ) {
-  const seenUrls = new Set(
-    [...seenPaths].map((path) => buildWorkdayJobUrl(site.url, path)),
-  );
+  const seenUrls = new Set<string>();
+  const seenRequisitions = new Set<string>();
+  for (const path of seenPaths) {
+    const sourceUrl = buildWorkdayJobUrl(site.url, path);
+    if (!sourceUrl) continue;
+    seenUrls.add(sourceUrl);
+    const requisition = workdayRequisitionKey({ sourceUrl });
+    if (requisition) seenRequisitions.add(requisition);
+  }
+  const wasSeen = (job: Job) => {
+    const requisition = workdayRequisitionKey(job);
+    return (
+      seenUrls.has(job.sourceUrl) ||
+      (requisition !== undefined && seenRequisitions.has(requisition))
+    );
+  };
   const oldest = fetchedAt.getTime() - maxCarryForwardMs;
   return (getPreviousSiteJobs(site, previousJobs ?? []) ?? []).filter(
     (job) =>
-      !seenUrls.has(job.sourceUrl) &&
+      !wasSeen(job) &&
       new Date(job.fetchedAt).getTime() >= oldest &&
       new Date(job.staleAfter) > fetchedAt,
   );
