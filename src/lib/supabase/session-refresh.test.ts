@@ -7,6 +7,8 @@ import {
   AUTH_TOKEN_TIMEOUT_MS,
   authFetchSignal,
   authFetchTimeoutMs,
+  fetchWithAuthOnlyDeadline,
+  isSupabaseAuthRequest,
   skipsSessionRefresh
 } from "./session-refresh";
 
@@ -71,7 +73,30 @@ test("proxy matcher excludes public APIs and static files while keeping /api/boa
   }
 
   const requireUserSource = readFileSync(new URL("../account/require-user.ts", import.meta.url), "utf8");
-  assert.match(requireUserSource, /fetchWithAuthDeadline/);
+  assert.match(requireUserSource, /fetchWithAuthOnlyDeadline/);
+});
+
+test("fetchWithAuthOnlyDeadline applies the auth deadline only to /auth/v1/* requests", async () => {
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/auth/v1/user"), true);
+  assert.equal(isSupabaseAuthRequest("http://127.0.0.1:54321/auth/v1/token?grant_type=refresh_token"), true);
+  assert.equal(isSupabaseAuthRequest(new URL("https://project.supabase.co/auth/v1/logout?scope=local")), true);
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/saved_jobs?select=job_id"), false);
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/rpc/record_job_view"), false);
+  assert.equal(isSupabaseAuthRequest("not a url"), false);
+
+  const seen: { url: string; hasSignal: boolean }[] = [];
+  const stubFetch: typeof fetch = async (input, init) => {
+    const url = input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
+    seen.push({ url, hasSignal: Boolean(init?.signal) });
+    return new Response(null, { status: 200 });
+  };
+
+  await fetchWithAuthOnlyDeadline("https://project.supabase.co/auth/v1/user", {}, stubFetch);
+  await fetchWithAuthOnlyDeadline("https://project.supabase.co/rest/v1/saved_jobs", {}, stubFetch);
+  assert.deepEqual(seen, [
+    { url: "https://project.supabase.co/auth/v1/user", hasSignal: true },
+    { url: "https://project.supabase.co/rest/v1/saved_jobs", hasSignal: false }
+  ]);
 });
 
 test("a non-token request with a session cookie still gets an abort signal", () => {

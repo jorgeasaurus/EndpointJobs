@@ -23,8 +23,30 @@ export function authFetchSignal(
   return init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
 }
 
+const SUPABASE_AUTH_PATH = /(?:^|\/)auth\/v1\//;
+
 export function fetchWithAuthDeadline(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   return fetch(input, { ...init, signal: authFetchSignal(input, init) });
+}
+
+/** True when a Supabase client request targets /auth/v1/* rather than /rest/v1/* database or RPC calls. */
+export function isSupabaseAuthRequest(input: RequestInfo | URL): boolean {
+  const href = input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
+  try {
+    return SUPABASE_AUTH_PATH.test(new URL(href).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Applies the auth deadline only to /auth/v1/* requests so subsequent database and RPC calls are not cut off at 2s. */
+export function fetchWithAuthOnlyDeadline(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
+  if (!isSupabaseAuthRequest(input)) return fetchImpl(input, init);
+  return fetchImpl(input, { ...init, signal: authFetchSignal(input, init) });
 }
 
 /** Paths that must keep working without a session refresh. */
