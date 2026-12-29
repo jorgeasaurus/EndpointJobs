@@ -7,6 +7,8 @@ import {
   AUTH_TOKEN_TIMEOUT_MS,
   authFetchSignal,
   authFetchTimeoutMs,
+  fetchWithAuthOnlyDeadline,
+  isSupabaseAuthRequest,
   skipsSessionRefresh
 } from "./session-refresh";
 
@@ -33,13 +35,24 @@ test("session refresh skips the jobs API, MCP, and static assets", () => {
   }
 });
 
-test("session refresh still runs for the board and auth callback", () => {
-  for (const pathname of ["/", "/board", "/jobs", "/jobs/example", "/privacy", "/auth/callback", "/api-docs"]) {
+test("session refresh still runs for the board, auth callback, and saved board API", () => {
+  for (const pathname of [
+    "/",
+    "/board",
+    "/jobs",
+    "/jobs/example",
+    "/privacy",
+    "/auth/callback",
+    "/api-docs",
+    "/api/board/saved",
+    "/api/board/saved/map",
+    "/api/account/export"
+  ]) {
     assert.equal(skipsSessionRefresh(pathname), false, pathname);
   }
 });
 
-test("proxy matcher excludes the jobs API, MCP, and static files", () => {
+test("proxy matcher excludes public APIs and static files while keeping /api/board/saved*", () => {
   const source = readFileSync(new URL("../../proxy.ts", import.meta.url), "utf8");
   assert.match(source, /api\/jobs/);
   assert.match(source, /api\/board/);
@@ -48,6 +61,42 @@ test("proxy matcher excludes the jobs API, MCP, and static files", () => {
   assert.match(source, /mcp/);
   assert.match(source, /_next\/static/);
   assert.match(source, /export async function proxy/);
+
+  const matcherMatch = source.match(/matcher:\s*\[\s*(?:\/\*[\s\S]*?\*\/\s*)?"([^"]+)"/);
+  assert.ok(matcherMatch?.[1], "proxy matcher string not found");
+  const pattern = new RegExp(`^${matcherMatch[1].replace(/\\\\/g, "\\")}$`);
+  for (const included of ["/board", "/api/board/saved", "/api/board/saved/map", "/api/account/delete"]) {
+    assert.equal(pattern.test(included), true, `expected proxy matcher to include ${included}`);
+  }
+  for (const excluded of ["/api/jobs", "/api/board", "/api/board/map", "/api/board/listings/example", "/api/mcp", "/api/visits"]) {
+    assert.equal(pattern.test(excluded), false, `expected proxy matcher to exclude ${excluded}`);
+  }
+
+  const requireUserSource = readFileSync(new URL("../account/require-user.ts", import.meta.url), "utf8");
+  assert.match(requireUserSource, /fetchWithAuthOnlyDeadline/);
+});
+
+test("fetchWithAuthOnlyDeadline applies the auth deadline only to /auth/v1/* requests", async () => {
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/auth/v1/user"), true);
+  assert.equal(isSupabaseAuthRequest("http://127.0.0.1:54321/auth/v1/token?grant_type=refresh_token"), true);
+  assert.equal(isSupabaseAuthRequest(new URL("https://project.supabase.co/auth/v1/logout?scope=local")), true);
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/saved_jobs?select=job_id"), false);
+  assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/rpc/record_job_view"), false);
+  assert.equal(isSupabaseAuthRequest("not a url"), false);
+
+  const seen: { url: string; hasSignal: boolean }[] = [];
+  const stubFetch: typeof fetch = async (input, init) => {
+    const url = input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
+    seen.push({ url, hasSignal: Boolean(init?.signal) });
+    return new Response(null, { status: 200 });
+  };
+
+  await fetchWithAuthOnlyDeadline("https://project.supabase.co/auth/v1/user", {}, stubFetch);
+  await fetchWithAuthOnlyDeadline("https://project.supabase.co/rest/v1/saved_jobs", {}, stubFetch);
+  assert.deepEqual(seen, [
+    { url: "https://project.supabase.co/auth/v1/user", hasSignal: true },
+    { url: "https://project.supabase.co/rest/v1/saved_jobs", hasSignal: false }
+  ]);
 });
 
 test("a non-token request with a session cookie still gets an abort signal", () => {

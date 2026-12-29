@@ -1,7 +1,11 @@
 import { readJobId } from "@/lib/account/read-job-id";
 import { requireAccountUser } from "@/lib/account/require-user";
+import { rejectCrossOriginMutation } from "@/lib/auth/same-origin";
 
 export async function POST(request: Request) {
+  const rejected = rejectCrossOriginMutation(request, { requireJson: true });
+  if (rejected) return rejected;
+
   const session = await requireAccountUser();
   if (!session) return Response.json({ error: "Sign in required" }, { status: 401 });
 
@@ -14,7 +18,10 @@ export async function POST(request: Request) {
   return Response.json({ recorded: true });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const rejected = rejectCrossOriginMutation(request);
+  if (rejected) return rejected;
+
   const session = await requireAccountUser();
   if (!session) {
     return Response.json({ error: "Sign in required" }, { status: 401 });

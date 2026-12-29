@@ -1,21 +1,40 @@
+import { normalizeHost, originMatchesHost } from "./same-origin";
+
 export const SIGN_OUT_PATH = "/auth/sign-out";
 
 export function signOutRedirectUrl(requestUrl: string): URL {
   return new URL("/", new URL(requestUrl).origin);
 }
 
-/** Cross-site posts must not clear a session. A missing Origin is allowed for non-browser clients. */
+/**
+ * Cross-site and sibling-subdomain posts must not clear a session.
+ * A missing Origin is rejected when cookies or a mismatched Referer are present,
+ * while cookie-less non-browser clients without Origin/Sec-Fetch-Site/Referer remain allowed.
+ */
 export function signOutRequestAllowed(
   host: string | null,
-  headers: { origin: string | null; site: string | null }
-): boolean {
-  if (headers.site === "cross-site") return false;
-  if (!headers.origin) return true;
-  try {
-    return host !== null && new URL(headers.origin).host === host;
-  } catch {
-    return false;
+  headers: {
+    origin: string | null;
+    site: string | null;
+    referer?: string | null;
+    hasCookie?: boolean;
+    proto?: string | null;
   }
+): boolean {
+  const site = headers.site?.trim().toLowerCase() || null;
+  if (site !== null && site !== "same-origin") return false;
+
+  const normalizedHost = normalizeHost(host);
+  if (headers.origin) {
+    return originMatchesHost(headers.origin, normalizedHost, headers.proto);
+  }
+
+  if (headers.referer) {
+    return originMatchesHost(headers.referer, normalizedHost, headers.proto);
+  }
+
+  if (headers.hasCookie) return false;
+  return true;
 }
 
 const AUTH_COOKIE_NAME = /^sb-[A-Za-z0-9._-]*-auth-token[A-Za-z0-9._-]*$/;

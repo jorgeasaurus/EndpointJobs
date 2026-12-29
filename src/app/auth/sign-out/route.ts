@@ -7,9 +7,12 @@ import { fetchWithAuthDeadline } from "@/lib/supabase/session-refresh";
 
 export async function POST(request: Request) {
   if (
-    !signOutRequestAllowed(request.headers.get("host"), {
+    !signOutRequestAllowed(request.headers.get("x-forwarded-host") ?? request.headers.get("host"), {
       origin: request.headers.get("origin"),
-      site: request.headers.get("sec-fetch-site")
+      site: request.headers.get("sec-fetch-site"),
+      referer: request.headers.get("referer"),
+      hasCookie: Boolean(request.headers.get("cookie")?.trim()),
+      proto: request.headers.get("x-forwarded-proto")
     })
   ) {
     return new NextResponse("Sign out must come from this site", { status: 403 });

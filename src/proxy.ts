@@ -12,9 +12,10 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Skip session refresh for static assets, the public jobs API, and MCP.
+     * Skip session refresh for static assets, the public jobs API, public board
+     * routes (keeping authenticated /api/board/saved* included), and MCP.
      * Keep this list aligned with skipsSessionRefresh().
      */
-    "/((?!_next/static|_next/image|favicon.ico|api/jobs(?:/|$)|api/board(?:/|$)|api/mcp(?:/|$)|api/internal(?:/|$)|api/visits(?:/|$)|mcp(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|mjs|json|webmanifest|woff2?)$).*)"
+    "/((?!_next/static|_next/image|favicon.ico|api/jobs(?:/|$)|api/board(?:/(?!saved(?:/|$))|$)|api/mcp(?:/|$)|api/internal(?:/|$)|api/visits(?:/|$)|mcp(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|mjs|json|webmanifest|woff2?)$).*)"
   ]
 };

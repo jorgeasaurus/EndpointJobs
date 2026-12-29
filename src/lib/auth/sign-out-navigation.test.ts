@@ -38,12 +38,21 @@ test("sign-out is limited to this browser and this site", () => {
 
   const host = "endpointjobs.dev";
   assert.equal(signOutRequestAllowed(host, { origin: "https://endpointjobs.dev", site: "same-origin" }), true);
+  assert.equal(signOutRequestAllowed("endpointjobs.dev, internal", { origin: "https://endpointjobs.dev", site: "same-origin" }), true);
   assert.equal(signOutRequestAllowed(host, { origin: null, site: null }), true);
+  assert.equal(signOutRequestAllowed(host, { origin: null, site: null, hasCookie: true }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: null, site: "same-origin", hasCookie: true }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: null, site: "same-site" }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: null, site: "none" }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: null, site: null, referer: "https://evil.example/page" }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: "http://endpointjobs.dev", site: "same-origin", proto: "https" }), false);
+  assert.equal(signOutRequestAllowed(host, { origin: "https://sub.endpointjobs.dev", site: "same-site" }), false);
   assert.equal(signOutRequestAllowed(host, { origin: "https://evil.example", site: "cross-site" }), false);
   assert.equal(signOutRequestAllowed(host, { origin: "https://evil.example", site: null }), false);
   assert.equal(signOutRequestAllowed("localhost:3000", { origin: "https://endpointjobs.dev", site: "same-origin" }), false);
 
   const source = readFileSync(new URL("../../app/auth/sign-out/route.ts", import.meta.url), "utf8");
+  assert.match(source, /x-forwarded-host/);
   assert.match(source, /signOut\(\{\s*scope:\s*"local"\s*\}\)/);
   assert.doesNotMatch(source, /signOut\(\s*\)/);
   assert.doesNotMatch(source, /getClaims/);

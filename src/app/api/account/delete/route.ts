@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 
 import { deletionConfirmed } from "@/lib/account/records";
 import { requireAccountUser } from "@/lib/account/require-user";
+import { rejectCrossOriginMutation } from "@/lib/auth/same-origin";
 import { authCookiesToClear } from "@/lib/auth/sign-out-navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(request: Request) {
+  const rejected = rejectCrossOriginMutation(request, { requireJson: true });
+  if (rejected) return rejected;
+
   const session = await requireAccountUser();
   if (!session) {
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });

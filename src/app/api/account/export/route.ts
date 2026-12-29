@@ -15,6 +15,13 @@ export async function GET() {
     supabase.from("job_views").select("job_id, first_viewed_at, last_viewed_at, view_count").eq("user_id", user.id)
   ]);
 
+  if (profile.error || preferences.error || savedJobs.error || jobViews.error) {
+    return Response.json(
+      { error: "Account export could not be generated" },
+      { status: 500, headers: { "cache-control": "no-store" } }
+    );
+  }
+
   const document = buildAccountExport({
     exportedAt: new Date().toISOString(),
     profile: profile.data,
