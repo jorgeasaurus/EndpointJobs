@@ -14,8 +14,12 @@ import {
 import { getJobWorkplace } from "@/lib/workplace";
 import { presentSummary } from "@/lib/listing-copy";
 import { listingLanguage, presentSalary } from "@/lib/job-trust";
-import { seedPlatformChipFixture } from "@/lib/platform-chip-fixture";
+import {
+  platformChipFixtureId,
+  seedPlatformChipFixture
+} from "@/lib/platform-chip-fixture";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
+import { getCanonicalOpenRoles, getSimilarJobs } from "@/lib/similar-jobs";
 import type { Job, JobsFeed } from "@/types/job";
 
 import { JobAccountActions } from "@/components/account/job-account-actions";
@@ -26,6 +30,7 @@ import { JobContextCards } from "@/components/job-board/job-context-cards";
 import { VisaSponsorship } from "@/components/job-board/visa-sponsorship";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
+import { SimilarJobs } from "@/components/similar-jobs";
 import {
   getJobPath,
   getJobUrl,
@@ -52,16 +57,16 @@ export async function generateStaticParams() {
 }
 
 type ResolvedJobPage =
-  | { kind: "found"; job: Job; canonicalJobId: string }
+  | { kind: "found"; job: Job; canonicalJobId: string; activeJobs: Job[] }
   | { kind: "not-found" };
 
-function resolveJobPageState(feed: JobsFeed, id: string): ResolvedJobPage {
-  const activeJobs = getActiveJobs(feed);
+function resolveJobPageState(feed: JobsFeed, id: string, now = new Date()): ResolvedJobPage {
+  const activeJobs = getActiveJobs(feed, now);
   const job = activeJobs.find((candidate) => candidate.id === id);
   if (!job) return { kind: "not-found" };
 
   const canonicalJobId = getCanonicalSeoIndex(activeJobs).get(job.id) ?? job.id;
-  return { kind: "found", job, canonicalJobId };
+  return { kind: "found", job, canonicalJobId, activeJobs };
 }
 
 export async function generateMetadata({ params }: JobPageProps): Promise<Metadata> {
@@ -104,13 +109,14 @@ export async function generateMetadata({ params }: JobPageProps): Promise<Metada
 
 export default async function JobPage({ params }: JobPageProps) {
   const [{ id }, feed] = await Promise.all([params, getPublishedJobsFeed()]);
-  const resolved = resolveJobPageState(feed, id);
+  const now = new Date();
+  const resolved = resolveJobPageState(feed, id, now);
 
   if (resolved.kind === "not-found") {
     notFound();
   }
 
-  const { job, canonicalJobId } = resolved;
+  const { job, canonicalJobId, activeJobs } = resolved;
 
   if (canonicalJobId !== job.id) {
     permanentRedirect(getJobPath(canonicalJobId));
@@ -122,6 +128,13 @@ export default async function JobPage({ params }: JobPageProps) {
   const salary = presentSalary(job);
   const language = listingLanguage(job);
   const postedDateKnown = isPostedDateKnown(job);
+  const similarJobs = getSimilarJobs(
+    job,
+    getCanonicalOpenRoles(activeJobs, now, job).filter(
+      (candidate) => candidate.id !== platformChipFixtureId
+    ),
+    { limit: 4, now }
+  );
 
   return (
     <main className="site-frame job-detail-frame">
@@ -227,6 +240,15 @@ export default async function JobPage({ params }: JobPageProps) {
             </aside>
           </div>
         </article>
+
+        <SimilarJobs
+          description={`Active endpoint roles with overlapping stack, platform, and ${job.roleFamily.toLowerCase()} signals.`}
+          heading="Similar open roles"
+          headingId="similar-open-roles-heading"
+          jobs={similarJobs}
+          kicker="Related roles"
+          now={now}
+        />
 
         <SiteFooter updatedAt={feed.updatedAt} />
       </div>

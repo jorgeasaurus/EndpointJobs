@@ -78,8 +78,18 @@
 
 .api-endpoints {
   display: grid;
-  grid-template-columns: minmax(190px, 0.8fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(180px, 0.75fr) repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+@media (max-width: 980px) {
+  .api-endpoints {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .api-endpoints .api-section-heading {
+    grid-column: 1 / -1;
+  }
 }
 
 .api-section-heading h2,

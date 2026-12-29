@@ -176,6 +176,21 @@ export function filterStateToBoardSearchParams(filters: FilterState, page = 1) {
   return params;
 }
 
+const maxRssTextParamLength = 200;
+
+export function filterStateToRssSearchParams(filters: FilterState) {
+  return filterStateToBoardSearchParams({
+    ...filters,
+    query: filters.query.trim().slice(0, maxRssTextParamLength),
+    locationQuery: filters.locationQuery.trim().slice(0, maxRssTextParamLength)
+  });
+}
+
+export function getRssFeedPathForFilters(filters: FilterState) {
+  const query = filterStateToRssSearchParams(filters).toString();
+  return query ? `/feed.xml?${query}` : "/feed.xml";
+}
+
 function filterStateToSearchParams(filters: FilterState) {
   const values = {
     query: filters.query.trim() ? filters.query : "",

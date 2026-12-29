@@ -79,3 +79,20 @@ export function getMcpDocsPath(): Route {
 export function getOpenApiPath(): Route {
   return "/openapi.json" as Route;
 }
+
+export function getRssFeedPath(): Route {
+  return "/feed.xml" as Route;
+}
+
+export function getRssFeedUrl() {
+  return new URL(getRssFeedPath(), siteUrl).toString();
+}
+
+export const rssFeedAlternates = {
+  "application/rss+xml": [
+    {
+      url: getRssFeedUrl(),
+      title: `${siteName} RSS Feed`
+    }
+  ]
+};

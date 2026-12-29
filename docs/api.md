@@ -209,6 +209,16 @@ GET /api/jobs/{id}
 
 Returns `{ "data": Job, "meta": { "updatedAt": "..." } }`. Inactive, expired, excluded, and unknown IDs return `404`.
 
+## RSS feed
+
+```http
+GET /feed.xml?tools=Jamf&platforms=macOS&workplace=Remote&minSalary=150000
+```
+
+Returns an RSS 2.0 XML feed (`Content-Type: application/rss+xml; charset=utf-8`) backed by the same active jobs snapshot and query contract as `GET /api/jobs`. Every query parameter listed above works on `/feed.xml`, including `q`, `platforms`, `tools`, `metroAreas`, `location`, `workplace`, `sponsorship`, `salary`, `leadership`, `minSalary`, `seniority`, `family`, `freshness`, `sort`, `page`, and `limit`.
+
+Each `<item>` links to the canonical `/jobs/{id}` listing page (`<link>` and `<guid isPermaLink="true">`), includes an RFC 2822 `<pubDate>`, `<category>` tags for tools, platforms, workplace, seniority, and role family, and a plain-text XML-escaped `<description>` with location, disclosed salary, stack, and summary. The channel `<title>`, `<description>`, and `<atom:link rel="self">` reflect the active filters. Invalid query parameters return `400` (`INVALID_QUERY`) with `Cache-Control: no-store`.
+
 ## Errors
 
 ```json
