@@ -446,6 +446,18 @@
   transform: translateY(-1px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .similar-job-card {
+    transition:
+      border-color var(--transition),
+      background var(--transition);
+  }
+
+  .similar-job-card:hover {
+    transform: none;
+  }
+}
+
 .similar-job-card:has(.similar-job-title-link:focus-visible) {
   border-color: var(--lime);
   outline: 2px solid var(--lime);
@@ -458,6 +470,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.similar-job-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.similar-job-role-family {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 8px;
+  color: var(--white-60);
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .similar-job-posted {

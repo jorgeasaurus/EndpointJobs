@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   title: "Endpoint Engineering Job Board",
   alternates: {
     canonical: new URL(getBoardPath(), siteUrl).toString(),
-    types: rssFeedAlternates
+    types: rssFeedAlternates()
   },
   robots: {
     index: true,

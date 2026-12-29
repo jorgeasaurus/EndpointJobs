@@ -6,7 +6,7 @@ import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
 import { SimilarJobs } from "@/components/similar-jobs";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
-import { getCanonicalOpenRoles, getFallbackOpenRoles } from "@/lib/similar-jobs";
+import { getMemoizedFallbackOpenRoles } from "@/lib/similar-jobs";
 
 import { getBoardPath } from "../../site-metadata";
 
@@ -19,10 +19,7 @@ export const metadata: Metadata = {
 export default async function JobNotFound() {
   const feed = await getPublishedJobsFeed();
   const now = new Date();
-  const openRoles = getFallbackOpenRoles(
-    getCanonicalOpenRoles(feed.jobs, now),
-    { limit: 4, now }
-  );
+  const openRoles = getMemoizedFallbackOpenRoles(feed, { limit: 4, now });
 
   return (
     <main className="site-frame job-detail-frame">

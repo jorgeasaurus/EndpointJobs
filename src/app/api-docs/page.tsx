@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { ScrollRegion } from "@/components/scroll-region";
 import { ApiCodeBlock } from "@/components/api-code-block";
-import { getOpenApiPath, getMcpDocsPath, getRssFeedPath, siteUrl } from "@/app/site-metadata";
+import { getOpenApiPath, getMcpDocsPath, getRssFeedPath, rssFeedAlternates, siteUrl } from "@/app/site-metadata";
 import { ParallaxBackground } from "@/components/job-board/parallax-background";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
@@ -22,7 +22,7 @@ const feed = feedData as JobsFeed;
 export const metadata: Metadata = {
   title: "Jobs API Documentation",
   description: "Query active endpoint engineering jobs with a public, read-only JSON API and filtered RSS feed.",
-  alternates: { canonical: "/api-docs" }
+  alternates: { canonical: "/api-docs", types: rssFeedAlternates() }
 };
 
 const curlExample = `curl '${siteUrl}/api/jobs?tools=Jamf&platforms=macOS&limit=5'`;
@@ -112,7 +112,12 @@ export default function ApiDocsPage() {
             </article>
             <article>
               <code><strong>GET</strong> /feed.xml</code>
-              <p>Subscribe to an RSS 2.0 feed using any <code>/api/jobs</code> filter.</p>
+              <p>
+                Subscribe to an RSS 2.0 feed of deduplicated direct employer and curated listings
+                (<code>public-api</code> and <code>seed</code>; excludes third-party aggregator
+                feeds) using any <code>/api/jobs</code> filter. Defaults to 100 newest roles and
+                ignores unknown tracking parameters.
+              </p>
             </article>
           </section>
 

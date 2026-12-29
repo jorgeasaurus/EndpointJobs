@@ -1,18 +1,39 @@
-import { getJobUrl, getRssFeedPath, siteDescription, siteName, siteUrl } from "@/app/site-metadata";
+import {
+  getEndpointToolPath,
+  getJobUrl,
+  getRemoteJobsPath,
+  getRssFeedPath,
+  siteName,
+  siteUrl
+} from "@/app/site-metadata";
+import { getCanonicalSeoJobs } from "@/lib/canonical-jobs";
+import { filterJobs } from "@/lib/job-filters";
 import { getEndpointToolLabel } from "@/lib/job-taxonomy";
-import { getJobsApiHeaders, queryJobs, type JobsApiCollection } from "@/lib/jobs-api";
-import type { JobsApiAppliedFilters } from "@/lib/jobs-api-contract";
+import { dedupeWorkplaceJobs, prepareBoardFeed } from "@/lib/job-trust";
+import { isPostedDateKnown } from "@/lib/jobs";
+import {
+  createJobsApiError,
+  getJobsApiHeaders,
+  parseJobsQuery,
+  type JobsApiCollection,
+  type JobsApiQueryResult
+} from "@/lib/jobs-api";
+import {
+  jobsApiQueryContract,
+  type JobsApiAppliedFilters
+} from "@/lib/jobs-api-contract";
 import { formatShownSalary } from "@/lib/shown-salary";
 import { sponsorshipLabels } from "@/lib/visa-sponsorship";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job, JobsFeed } from "@/types/job";
 
 export const rssContentType = "application/rss+xml; charset=utf-8";
+export const rssDefaultLimit = jobsApiQueryContract.limit.maximum;
 
+const rssAllowedMethods = "GET, HEAD, OPTIONS";
 const invalidXmlControlChars = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g;
 const maximumFeedTitleLength = 180;
 const maximumItemSummaryLength = 500;
-const boardExcludedQueryKeys = new Set(["page", "limit"]);
 
 const xmlEntities: Record<string, string> = {
   "&": "&amp;",
@@ -21,6 +42,22 @@ const xmlEntities: Record<string, string> = {
   '"': "&quot;",
   "'": "&apos;"
 };
+
+const htmlEntities: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;"
+};
+
+/**
+ * Restricts RSS syndication to direct employer and curated listings,
+ * excluding third-party aggregator (`attribution-required` and `partner-terms`) feeds.
+ */
+export function isRssEligibleJob(job: Pick<Job, "termsProfile">): boolean {
+  return job.termsProfile === "public-api" || job.termsProfile === "seed";
+}
 
 /** Strips XML 1.0 disallowed control characters and lone UTF-16 surrogates. */
 export function sanitizeXmlText(value: string): string {
@@ -46,6 +83,10 @@ export function sanitizeXmlText(value: string): string {
 
 export function escapeXml(value: string): string {
   return sanitizeXmlText(value).replace(/[&<>"']/g, (char) => xmlEntities[char]);
+}
+
+export function escapeHtml(value: string): string {
+  return sanitizeXmlText(value).replace(/[&<>"']/g, (char) => htmlEntities[char]);
 }
 
 export function formatRfc2822Date(value: string | undefined): string | undefined {
@@ -82,6 +123,7 @@ export function getJobsRssHeaders(cacheable = true): Record<string, string> {
   if (cacheable) {
     return {
       ...getJobsApiHeaders(true),
+      "Access-Control-Allow-Methods": rssAllowedMethods,
       "Content-Type": rssContentType,
       "X-Content-Type-Options": "nosniff"
     };
@@ -89,7 +131,58 @@ export function getJobsRssHeaders(cacheable = true): Record<string, string> {
 
   return {
     ...getJobsApiHeaders(false),
+    "Access-Control-Allow-Methods": rssAllowedMethods,
     "X-Content-Type-Options": "nosniff"
+  };
+}
+
+export function getJobsRssOptionsHeaders(): Record<string, string> {
+  return {
+    ...getJobsApiHeaders(true),
+    "Access-Control-Allow-Methods": rssAllowedMethods,
+    Allow: rssAllowedMethods
+  };
+}
+
+export function queryRssJobs(
+  feed: JobsFeed,
+  searchParams: URLSearchParams,
+  now = new Date()
+): JobsApiQueryResult {
+  const parsed = parseJobsQuery(searchParams, {
+    defaultLimit: rssDefaultLimit,
+    ignoreUnknownParams: true
+  });
+
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      status: 400,
+      body: createJobsApiError("INVALID_QUERY", "One or more query parameters are invalid.", parsed.errors)
+    };
+  }
+
+  const { page, limit, filters, appliedFilters } = parsed;
+  const preparedFeed = prepareBoardFeed(feed, now);
+  const eligibleJobs = preparedFeed.jobs.filter(isRssEligibleJob);
+  const canonicalJobs = getCanonicalSeoJobs(eligibleJobs);
+  const matchedJobs = filterJobs(canonicalJobs, { ...filters, workplace: "Any" }, now);
+  const visibleJobs = dedupeWorkplaceJobs(matchedJobs, filters.workplace);
+  const startIndex = (page - 1) * limit;
+
+  return {
+    ok: true,
+    body: {
+      data: visibleJobs.slice(startIndex, startIndex + limit),
+      filters: appliedFilters,
+      meta: {
+        page,
+        limit,
+        total: visibleJobs.length,
+        totalPages: Math.max(1, Math.ceil(visibleJobs.length / limit)),
+        updatedAt: preparedFeed.updatedAt
+      }
+    }
   };
 }
 
@@ -105,8 +198,10 @@ export function buildJobsRssXml(
   const filterLabels = describeAppliedFilters(collection.filters);
   const title = buildChannelTitle(filterLabels);
   const description = buildChannelDescription(filterLabels);
-  const selfUrl = options.selfUrl ?? new URL(getRssFeedPath(), siteUrl).toString();
-  const boardUrl = options.boardUrl ?? new URL("/board", siteUrl).toString();
+  const selfUrl =
+    options.selfUrl ??
+    buildCanonicalFeedUrl(collection.filters, collection.meta.page, collection.meta.limit);
+  const boardUrl = options.boardUrl ?? buildCanonicalBoardUrl(collection.filters);
   const lastBuildDate = formatRfc2822Date(collection.meta.updatedAt) ?? now.toUTCString();
 
   const itemsXml = collection.data.map((job) => renderJobItem(job)).join("\n");
@@ -114,7 +209,6 @@ export function buildJobsRssXml(
     `    <title>${escapeXml(title)}</title>`,
     `    <link>${escapeXml(boardUrl)}</link>`,
     `    <description>${escapeXml(description)}</description>`,
-    `    <language>en-us</language>`,
     `    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`,
     `    <ttl>60</ttl>`,
     `    <generator>${escapeXml(siteName)}</generator>`,
@@ -140,7 +234,7 @@ export function createJobsRssResponse(
   now = new Date()
 ): Response {
   const url = requestUrl instanceof URL ? requestUrl : new URL(requestUrl);
-  const result = queryJobs(feed, url.searchParams, now);
+  const result = queryRssJobs(feed, url.searchParams, now);
 
   if (!result.ok) {
     return Response.json(result.body, {
@@ -149,8 +243,12 @@ export function createJobsRssResponse(
     });
   }
 
-  const selfUrl = buildCanonicalFeedUrl(url.searchParams);
-  const boardUrl = buildCanonicalBoardUrl(url.searchParams);
+  const selfUrl = buildCanonicalFeedUrl(
+    result.body.filters,
+    result.body.meta.page,
+    result.body.meta.limit
+  );
+  const boardUrl = buildCanonicalBoardUrl(result.body.filters);
   const xml = buildJobsRssXml(result.body, { boardUrl, now, selfUrl });
 
   return new Response(xml, {
@@ -159,22 +257,59 @@ export function createJobsRssResponse(
   });
 }
 
-function buildCanonicalFeedUrl(searchParams: URLSearchParams): string {
+function buildCanonicalFilterParams(filters: JobsApiAppliedFilters): URLSearchParams {
+  const params = new URLSearchParams();
+
+  if (filters.q) params.set("q", filters.q);
+  if (filters.platforms.length > 0) params.set("platforms", filters.platforms.join(","));
+  if (filters.tools.length > 0) params.set("tools", filters.tools.join(","));
+  if (filters.metroAreas.length > 0) params.set("metroAreas", filters.metroAreas.join("|"));
+  if (filters.location) params.set("location", filters.location);
+  if (filters.workplace) params.set("workplace", filters.workplace);
+  if (filters.sponsorship) params.set("sponsorship", filters.sponsorship);
+  if (filters.salaryShown) params.set("salary", "1");
+  if (filters.leadership) params.set("leadership", "1");
+  if (filters.minSalary) params.set("minSalary", filters.minSalary);
+  if (filters.seniority) params.set("seniority", filters.seniority);
+  if (filters.family) params.set("family", filters.family);
+  if (filters.freshness) params.set("freshness", filters.freshness);
+  if (filters.sort !== "newest") params.set("sort", filters.sort);
+
+  params.sort();
+  return params;
+}
+
+function buildCanonicalFeedUrl(
+  filters: JobsApiAppliedFilters,
+  page: number,
+  limit: number
+): string {
   const url = new URL(getRssFeedPath(), siteUrl);
-  for (const [key, value] of searchParams.entries()) {
-    const trimmed = value.trim();
-    if (trimmed) url.searchParams.set(key, trimmed);
-  }
+  const params = buildCanonicalFilterParams(filters);
+
+  if (page > 1) params.set("page", String(page));
+  if (limit !== rssDefaultLimit) params.set("limit", String(limit));
+
+  params.sort();
+  url.search = params.toString();
   return url.toString();
 }
 
-function buildCanonicalBoardUrl(searchParams: URLSearchParams): string {
-  const url = new URL("/board", siteUrl);
-  for (const [key, value] of searchParams.entries()) {
-    if (boardExcludedQueryKeys.has(key)) continue;
-    const trimmed = value.trim();
-    if (trimmed) url.searchParams.set(key, trimmed);
+function buildCanonicalBoardUrl(filters: JobsApiAppliedFilters): string {
+  const params = buildCanonicalFilterParams(filters);
+  let pathname = "/board";
+
+  if (filters.tools.length === 1) {
+    pathname = getEndpointToolPath(filters.tools[0]);
+    params.delete("tools");
+  } else if (filters.tools.length === 0 && filters.workplace === "Remote") {
+    pathname = getRemoteJobsPath();
+    params.delete("workplace");
   }
+
+  params.sort();
+  const url = new URL(pathname, siteUrl);
+  url.search = params.toString();
   return url.toString();
 }
 
@@ -184,15 +319,17 @@ function buildChannelTitle(filterLabels: string[]): string {
 }
 
 function buildChannelDescription(filterLabels: string[]): string {
-  if (filterLabels.length === 0) return siteDescription;
-  return `Endpoint engineering jobs filtered by ${filterLabels.join(" · ")}. Refreshed daily on ${siteName}.`;
+  if (filterLabels.length === 0) {
+    return `Direct employer and curated endpoint engineering jobs across macOS, Windows, MDM, UEM, Jamf, Intune, SCCM, and endpoint security roles. Refreshed daily on ${siteName} (excludes third-party aggregator feeds).`;
+  }
+  return `Direct employer and curated endpoint engineering jobs filtered by ${filterLabels.join(" · ")}. Refreshed daily on ${siteName} (excludes third-party aggregator feeds).`;
 }
 
 function renderJobItem(job: Job): string {
   const jobUrl = getJobUrl(job.id);
   const title = buildItemTitle(job);
-  const pubDate = formatRfc2822Date(job.postedAt) ?? formatRfc2822Date(job.fetchedAt);
-  const description = buildItemDescription(job);
+  const pubDate = isPostedDateKnown(job) ? formatRfc2822Date(job.postedAt) : undefined;
+  const descriptionHtml = buildItemDescriptionHtml(job);
   const categories = getJobCategories(job);
 
   const lines = [
@@ -206,7 +343,7 @@ function renderJobItem(job: Job): string {
     lines.push(`      <pubDate>${escapeXml(pubDate)}</pubDate>`);
   }
 
-  lines.push(`      <description>${escapeXml(description)}</description>`);
+  lines.push(`      <description>${escapeXml(descriptionHtml)}</description>`);
 
   for (const category of categories) {
     lines.push(`      <category>${escapeXml(category)}</category>`);
@@ -223,11 +360,12 @@ function buildItemTitle(job: Job): string {
   return `${title} — ${company}`;
 }
 
-function buildItemDescription(job: Job): string {
+function buildItemDescriptionHtml(job: Job): string {
   const workplace = getJobWorkplace(job);
   const salary = formatShownSalary(job);
   const company = normalizeInlineText(job.company);
   const location = normalizeInlineText(job.location);
+  const sourceAttribution = normalizeInlineText(job.attributionLabel || job.source);
   const facts: string[] = [];
 
   if (company) facts.push(`Company: ${company}`);
@@ -240,6 +378,7 @@ function buildItemDescription(job: Job): string {
   if (job.visaSponsorship && job.visaSponsorship.status !== "not-stated") {
     facts.push(`Visa sponsorship: ${sponsorshipLabels[job.visaSponsorship.status]}`);
   }
+  if (sourceAttribution) facts.push(`Source: ${sourceAttribution}`);
 
   const stackParts: string[] = [];
   if (job.tools.length > 0) {
@@ -250,13 +389,19 @@ function buildItemDescription(job: Job): string {
   }
 
   const summary = truncateText(normalizeInlineText(job.summary), maximumItemSummaryLength);
-  const sections: string[] = [];
+  const paragraphs: string[] = [];
 
-  if (facts.length > 0) sections.push(facts.join(" · "));
-  if (stackParts.length > 0) sections.push(stackParts.join(" | "));
-  if (summary) sections.push(summary);
+  if (facts.length > 0) {
+    paragraphs.push(`<p>${facts.map(escapeHtml).join(" · ")}</p>`);
+  }
+  if (stackParts.length > 0) {
+    paragraphs.push(`<p>${stackParts.map(escapeHtml).join("<br />")}</p>`);
+  }
+  if (summary) {
+    paragraphs.push(`<p>${escapeHtml(summary)}</p>`);
+  }
 
-  return sections.join("\n\n");
+  return paragraphs.join("\n");
 }
 
 function getJobCategories(job: Job): string[] {

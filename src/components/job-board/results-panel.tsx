@@ -91,7 +91,11 @@ export function ResultsPanel({
               ))}
             </select>
           </label>
-          <RssFeedLink filters={filters} />
+          <RssFeedLink
+            filters={filters}
+            hideViewed={hideViewed}
+            savedOnly={savedOnly}
+          />
           {onToggleHideViewed ? (
             <button
               aria-pressed={hideViewed ? "true" : "false"}

@@ -3,9 +3,7 @@ import { Clock3, MapPin } from "lucide-react";
 
 import { getJobPath } from "@/app/site-metadata";
 import {
-  endpointToolDefinitions,
   getEndpointToolLabel,
-  identifiesEndpointRole,
   type EndpointTool,
   type Platform
 } from "@/lib/job-taxonomy";
@@ -14,17 +12,13 @@ import {
   getCardPostedLabel,
   isPostedDateKnown
 } from "@/lib/jobs";
+import { cardSourceLabels } from "@/lib/listing-copy";
 import { formatShownSalary } from "@/lib/shown-salary";
+import { coreEndpointTools } from "@/lib/similar-jobs";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job } from "@/types/job";
 
 const cardChipLimit = 4;
-
-const coreEndpointTools: ReadonlySet<EndpointTool> = new Set(
-  endpointToolDefinitions
-    .filter(identifiesEndpointRole)
-    .map(({ tool }) => tool)
-);
 
 type SimilarJobsProps = {
   description?: string;
@@ -74,15 +68,26 @@ function SimilarJobCard({ job, now }: { job: Job; now: Date }) {
   const postedKnown = isPostedDateKnown(job);
   const postedLabel = getCardPostedLabel(job, now);
   const chips = selectCardChips(job.tools, job.platforms);
+  const sourceLabels = cardSourceLabels(job.source, job.attributionLabel);
 
   return (
     <article className="similar-job-card">
       <div className="similar-job-top">
-        {workplace !== "Unknown" ? (
-          <span className="workplace">{workplace}</span>
-        ) : (
-          <span className="source-pill">{job.roleFamily}</span>
-        )}
+        <span className="similar-job-pills">
+          {workplace !== "Unknown" ? (
+            <span className="workplace">{workplace}</span>
+          ) : (
+            <span className="similar-job-role-family">{job.roleFamily}</span>
+          )}
+          {sourceLabels.badge ? (
+            <span className="source-pill">{sourceLabels.badge}</span>
+          ) : null}
+          {sourceLabels.detail ? (
+            <span className="attribution-label" title={sourceLabels.detail}>
+              {sourceLabels.detail}
+            </span>
+          ) : null}
+        </span>
         {postedKnown ? (
           <time
             className="similar-job-posted"

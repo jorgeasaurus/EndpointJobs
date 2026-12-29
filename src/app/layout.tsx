@@ -55,7 +55,7 @@ export const metadata: Metadata = {
   category: "jobs",
   alternates: {
     canonical: siteUrl,
-    types: rssFeedAlternates
+    types: rssFeedAlternates()
   },
   openGraph: {
     type: "website",

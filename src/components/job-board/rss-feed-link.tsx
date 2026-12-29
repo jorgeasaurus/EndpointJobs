@@ -4,16 +4,26 @@ import { Check, Copy, Rss } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { FilterState } from "./filter-model";
-import { getRssFeedPathForFilters } from "./filter-url";
+import { getRssFeedLinkMetadata } from "./filter-url";
 
 type CopyFeedback = {
   path: string;
   status: "copied" | "error";
 };
 
-export function RssFeedLink({ filters }: { filters: FilterState }) {
-  const rssPath = getRssFeedPathForFilters(filters);
-  const hasFilters = rssPath.includes("?");
+export function RssFeedLink({
+  filters,
+  hideViewed = false,
+  savedOnly = false
+}: {
+  filters: FilterState;
+  hideViewed?: boolean;
+  savedOnly?: boolean;
+}) {
+  const { rssPath, hasFilters, groupLabel, openLabel, copyLabel } = getRssFeedLinkMetadata(
+    filters,
+    { hideViewed, savedOnly }
+  );
   const [feedback, setFeedback] = useState<CopyFeedback | null>(null);
 
   useEffect(() => {
@@ -34,12 +44,6 @@ export function RssFeedLink({ filters }: { filters: FilterState }) {
     }
   }
 
-  const openLabel = hasFilters
-    ? "Open RSS feed for current filters"
-    : "Open RSS feed for all roles";
-  const copyLabel = hasFilters
-    ? "Copy filtered RSS feed URL"
-    : "Copy RSS feed URL";
   const copyButtonText = activeStatus === "copied"
     ? "Copied"
     : activeStatus === "error"
@@ -48,7 +52,7 @@ export function RssFeedLink({ filters }: { filters: FilterState }) {
 
   return (
     <div
-      aria-label={hasFilters ? "Filtered RSS feed" : "RSS feed"}
+      aria-label={groupLabel}
       className={`rss-feed-control${hasFilters ? " is-filtered" : ""}`}
       role="group"
     >

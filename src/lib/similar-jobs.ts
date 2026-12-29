@@ -1,5 +1,5 @@
-import { getCanonicalSeoJobs } from "@/lib/canonical-jobs";
-import { dedupeJobs } from "@/lib/job-trust";
+import { getCanonicalSeoIndex } from "@/lib/canonical-jobs";
+import { canonicalPostingUrl, dedupeJobs } from "@/lib/job-trust";
 import {
   endpointToolDefinitions,
   identifiesEndpointRole,
@@ -14,12 +14,22 @@ import { getUsStateSuffix } from "@/lib/location-context";
 import { inferAddressCountry } from "@/lib/rich-result-schema";
 import { hasShownSalary } from "@/lib/shown-salary";
 import { foldTokens } from "@/lib/text";
+import { workdayRequisitionKey } from "@/lib/workday-requisition";
 import { getJobWorkplace } from "@/lib/workplace";
-import type { Job, Workplace } from "@/types/job";
+import type { Job, JobsFeed, Workplace } from "@/types/job";
 
 export const defaultSimilarJobsLimit = 4;
 
+/**
+ * Minimum base similarity score required for a candidate to appear as a
+ * "Similar open role". Combined with a domain-overlap check (shared tool,
+ * shared platform, or matching role family) so unrelated listings are never
+ * surfaced as related roles.
+ */
+export const minimumSimilarJobScore = 10;
+
 export type SimilarJobsOptions = {
+  excludeIds?: ReadonlySet<string>;
   limit?: number;
   now?: Date;
 };
@@ -27,20 +37,60 @@ export type SimilarJobsOptions = {
 export type FallbackOpenRolesOptions = {
   limit?: number;
   now?: Date;
-  slugHint?: string;
 };
 
+const millisecondsPerHour = 3_600_000;
 const millisecondsPerDay = 1000 * 60 * 60 * 24;
+const maxCachedBuckets = 4;
 
-const coreEndpointTools: ReadonlySet<EndpointTool> = new Set(
+export const coreEndpointTools: ReadonlySet<EndpointTool> = new Set(
   endpointToolDefinitions
     .filter(identifiesEndpointRole)
     .map(({ tool }) => tool)
 );
 
+const toolBitByValue: ReadonlyMap<EndpointTool, number> = new Map(
+  endpointToolDefinitions.map(({ tool }, index) => [tool, 1 << index])
+);
+
+const coreToolsBitmask = endpointToolDefinitions.reduce((mask, definition, index) => {
+  return identifiesEndpointRole(definition) ? mask | (1 << index) : mask;
+}, 0);
+
+const platformBitByValue: ReadonlyMap<Platform, number> = new Map(
+  platformDefinitions.map(({ platform }, index) => [platform, 1 << index])
+);
+
 const seniorityRankByValue: ReadonlyMap<Seniority, number> = new Map(
   seniorityOptions.map((level, index) => [level, index])
 );
+
+const corporateSuffixTokens = new Set([
+  "inc",
+  "incorporated",
+  "llc",
+  "llp",
+  "lp",
+  "ltd",
+  "limited",
+  "corp",
+  "corporation",
+  "co",
+  "company",
+  "gmbh",
+  "ag",
+  "sa",
+  "sarl",
+  "sas",
+  "bv",
+  "nv",
+  "plc",
+  "pty",
+  "pte",
+  "holdings",
+  "holding",
+  "group"
+]);
 
 const genericLocations = new Set([
   "",
@@ -84,12 +134,7 @@ const fallbackWeights = {
   fullDescriptionBonus: 6,
   publicApiBonus: 4,
   sameCompanyRepeatPenalty: 18,
-  sameRoleFamilyRepeatPenalty: 4,
-  slugCoreToolBonus: 24,
-  slugSupportingToolBonus: 10,
-  slugPlatformBonus: 12,
-  slugRoleFamilyBonus: 8,
-  slugTextTokenBonus: 6
+  sameRoleFamilyRepeatPenalty: 4
 } as const;
 
 type LocationProfile = {
@@ -98,13 +143,25 @@ type LocationProfile = {
   usState: string | undefined;
 };
 
-type JobSimilarityProfile = {
+type PreparedJobMeta = {
   companyKey: string;
+  coreToolCount: number;
+  duplicateRoleKey: string;
+  hasFullDescription: boolean;
+  hasPlatforms: boolean;
+  hasShownSalary: boolean;
+  isPublicApi: boolean;
   location: LocationProfile;
-  platforms: ReadonlySet<Platform>;
+  platformCount: number;
+  platformsMask: number;
+  postedKnown: boolean;
+  postedTime: number;
+  postingUrl: string | undefined;
   roleFamily: Job["roleFamily"];
   seniorityRank: number | undefined;
-  tools: ReadonlySet<EndpointTool>;
+  toolCount: number;
+  toolsMask: number;
+  workdayRequisition: string | undefined;
   workplace: Workplace;
 };
 
@@ -116,52 +173,83 @@ type ScoredCandidate = {
   postedTime: number;
 };
 
+type CachedCanonicalPool = {
+  byPostingUrl: ReadonlyMap<string, readonly Job[]>;
+  byRoleKey: ReadonlyMap<string, readonly Job[]>;
+  canonicalIndex: ReadonlyMap<string, string>;
+  canonicalJobs: readonly Job[];
+  preparedMetas: readonly PreparedJobMeta[];
+  sourceLength: number;
+};
+
+type CachedFeedSnapshot = {
+  fallbackByLimit: Map<number, readonly Job[]>;
+  pool: CachedCanonicalPool;
+};
+
+const preparedJobMetaCache = new WeakMap<Job, PreparedJobMeta>();
+const arrayPoolCache = new WeakMap<readonly Job[], Map<number, CachedCanonicalPool>>();
+const feedSnapshotCache = new WeakMap<JobsFeed, Map<number, CachedFeedSnapshot>>();
+const canonicalPoolBucketByArray = new WeakMap<readonly Job[], number>();
+
+/**
+ * Normalizes a company name for diversity grouping by folding tokens and
+ * stripping trailing corporate entity suffixes (Inc, LLC, Corp, Holdings, etc.).
+ */
+export function normalizeCompanyKey(company: string): string {
+  const folded = foldTokens(company);
+  if (!folded) {
+    return "";
+  }
+
+  const tokens = folded.split(" ").filter(Boolean);
+  while (tokens.length > 1 && corporateSuffixTokens.has(tokens[tokens.length - 1])) {
+    tokens.pop();
+  }
+
+  return tokens.join(" ");
+}
+
 /**
  * Checks whether a listing is currently open and eligible to be recommended.
- * Enforces both `isActiveJob` (staleAfter, source freshness, excluded URLs)
- * and any explicit `expiresAt` cutoff.
+ * Delegates to `isActiveJob` so expiry and exclusion rules stay consistent
+ * across the codebase.
  */
 export function isEligibleOpenRole(job: Job, now = new Date()): boolean {
-  if (!isActiveJob(job, now)) {
-    return false;
-  }
-
-  if (job.expiresAt) {
-    const expiresAt = Date.parse(job.expiresAt);
-    if (Number.isFinite(expiresAt) && expiresAt <= now.getTime()) {
-      return false;
-    }
-  }
-
-  return true;
+  return isActiveJob(job, now);
 }
 
 /**
  * Prepares a canonical, deduplicated list of open roles suitable for linking
  * from job detail and not-found pages without pointing to redirecting or
  * duplicate cross-source listings.
+ *
+ * Results are memoized per input array reference and hour bucket, and target
+ * duplicate exclusion runs in O(1) via precomputed role/URL fingerprints.
  */
 export function getCanonicalOpenRoles(
   jobs: readonly Job[],
   now = new Date(),
   excludeTarget?: Job
 ): Job[] {
-  const active = jobs.filter((job) => isEligibleOpenRole(job, now));
-  const canonical = dedupeJobs(getCanonicalSeoJobs(active));
+  const bucket = toHourBucket(now);
+  const pool = getCachedCanonicalPool(jobs, now, bucket);
 
   if (!excludeTarget) {
-    return canonical;
+    const copy = [...pool.canonicalJobs];
+    canonicalPoolBucketByArray.set(copy, bucket);
+    return copy;
   }
 
-  return canonical.filter(
-    (candidate) =>
-      candidate.id !== excludeTarget.id &&
-      !isDuplicateOfTarget(excludeTarget, candidate)
-  );
+  const excludedIds = getExcludedTargetIds(pool, excludeTarget);
+  const filtered = pool.canonicalJobs.filter((candidate) => !excludedIds.has(candidate.id));
+  canonicalPoolBucketByArray.set(filtered, bucket);
+  return filtered;
 }
 
 /**
- * Returns up to `limit` active roles most similar to `targetJob`.
+ * Returns up to `limit` active roles most similar to `targetJob` that meet
+ * `minimumSimilarJobScore` with at least one domain overlap signal.
  * Deterministic, pure, and independent of input array ordering.
  */
 export function getSimilarJobs(
@@ -175,47 +263,57 @@ export function getSimilarJobs(
   }
 
   const now = options.now ?? new Date();
-  const targetProfile = buildSimilarityProfile(targetJob);
-  const candidates = dedupeById(activeJobs).filter(
-    (candidate) =>
-      candidate.id !== targetJob.id && isEligibleOpenRole(candidate, now)
-  );
+  const bucket = toHourBucket(now);
+  const alreadyCanonical = canonicalPoolBucketByArray.get(activeJobs) === bucket;
+  const excludeIds = options.excludeIds;
 
-  if (candidates.length === 0) {
+  const candidates = alreadyCanonical
+    ? activeJobs
+    : dedupeById(activeJobs).filter(
+        (candidate) =>
+          candidate.id !== targetJob.id &&
+          !excludeIds?.has(candidate.id) &&
+          isEligibleOpenRole(candidate, now)
+      );
+
+  return rankSimilarCandidates(
+    targetJob,
+    candidates,
+    limit,
+    alreadyCanonical ? excludeIds : undefined
+  );
+}
+
+/**
+ * Snapshot-memoized helper for detail pages that computes similar open roles
+ * directly against a `JobsFeed` snapshot without allocating intermediate
+ * filtered candidate arrays on each page render.
+ */
+export function getMemoizedSimilarJobs(
+  feed: JobsFeed,
+  targetJob: Job,
+  options: SimilarJobsOptions = {}
+): Job[] {
+  const limit = normalizeLimit(options.limit);
+  if (limit === 0 || feed.jobs.length === 0) {
     return [];
   }
 
-  const scored: ScoredCandidate[] = candidates.map((candidate) => {
-    const candidateProfile = buildSimilarityProfile(candidate);
-    return {
-      job: candidate,
-      baseScore: scoreSimilarity(targetProfile, candidateProfile),
-      companyKey: candidateProfile.companyKey,
-      postedKnown: isPostedDateKnown(candidate),
-      postedTime: parseTimestamp(candidate.postedAt)
-    };
-  });
+  const now = options.now ?? new Date();
+  const snapshot = getCachedFeedSnapshot(feed, now);
+  const excludedIds = getExcludedTargetIds(snapshot.pool, targetJob, options.excludeIds);
 
-  return selectWithDiversity(scored, limit, (candidate, companyCounts) => {
-    const companyRepeats = candidate.companyKey
-      ? (companyCounts.get(candidate.companyKey) ?? 0)
-      : 0;
-    const targetCompanyPenalty =
-      candidate.companyKey && candidate.companyKey === targetProfile.companyKey
-        ? scoreWeights.sameAsTargetCompanyPenalty
-        : 0;
-
-    return (
-      candidate.baseScore -
-      companyRepeats * scoreWeights.sameCompanyRepeatPenalty -
-      targetCompanyPenalty
-    );
-  });
+  return rankSimilarCandidates(
+    targetJob,
+    snapshot.pool.canonicalJobs,
+    limit,
+    excludedIds,
+    snapshot.pool.preparedMetas
+  );
 }
 
 /**
  * Returns fresh, high-signal open roles for expired or missing job URLs.
- * Supports an optional `slugHint` to boost roles matching tokens in a URL slug.
  */
 export function getFallbackOpenRoles(
   activeJobs: readonly Job[],
@@ -227,25 +325,257 @@ export function getFallbackOpenRoles(
   }
 
   const now = options.now ?? new Date();
-  const candidates = dedupeById(activeJobs).filter((job) =>
-    isEligibleOpenRole(job, now)
-  );
+  const bucket = toHourBucket(now);
+  const alreadyCanonical = canonicalPoolBucketByArray.get(activeJobs) === bucket;
+  const candidates = alreadyCanonical
+    ? activeJobs
+    : dedupeById(activeJobs).filter((job) => isEligibleOpenRole(job, now));
 
   if (candidates.length === 0) {
     return [];
   }
 
-  const slugHintProfile = options.slugHint
-    ? buildSlugHintProfile(options.slugHint)
-    : undefined;
+  return rankFallbackCandidates(candidates, limit, now);
+}
 
-  const scored: ScoredCandidate[] = candidates.map((job) => ({
-    job,
-    baseScore: scoreFallbackRole(job, now, slugHintProfile),
-    companyKey: foldTokens(job.company),
-    postedKnown: isPostedDateKnown(job),
-    postedTime: parseTimestamp(job.postedAt)
-  }));
+/**
+ * Snapshot-memoized helper for 404/not-found routes so repeated uncached 404
+ * requests reuse the canonical pool and ranked fallback roles per feed snapshot
+ * and hour bucket.
+ */
+export function getMemoizedFallbackOpenRoles(
+  feed: JobsFeed,
+  options: FallbackOpenRolesOptions = {}
+): Job[] {
+  const limit = normalizeLimit(options.limit);
+  if (limit === 0 || feed.jobs.length === 0) {
+    return [];
+  }
+
+  const now = options.now ?? new Date();
+  const snapshot = getCachedFeedSnapshot(feed, now);
+  const cached = snapshot.fallbackByLimit.get(limit);
+  if (cached) {
+    return [...cached];
+  }
+
+  const ranked = rankFallbackCandidates(snapshot.pool.canonicalJobs, limit, now);
+  snapshot.fallbackByLimit.set(limit, ranked);
+  return [...ranked];
+}
+
+function getCachedFeedSnapshot(feed: JobsFeed, now: Date): CachedFeedSnapshot {
+  const bucket = toHourBucket(now);
+  let byBucket = feedSnapshotCache.get(feed);
+  if (!byBucket) {
+    byBucket = new Map();
+    feedSnapshotCache.set(feed, byBucket);
+  }
+
+  const existing = byBucket.get(bucket);
+  if (existing && existing.pool.sourceLength === feed.jobs.length) {
+    return existing;
+  }
+
+  const snapshot: CachedFeedSnapshot = {
+    pool: getCachedCanonicalPool(feed.jobs, now, bucket),
+    fallbackByLimit: new Map()
+  };
+
+  setBoundedBucket(byBucket, bucket, snapshot);
+  return snapshot;
+}
+
+function getCachedCanonicalPool(
+  jobs: readonly Job[],
+  now: Date,
+  bucket: number
+): CachedCanonicalPool {
+  let byBucket = arrayPoolCache.get(jobs);
+  if (!byBucket) {
+    byBucket = new Map();
+    arrayPoolCache.set(jobs, byBucket);
+  }
+
+  const existing = byBucket.get(bucket);
+  if (existing && existing.sourceLength === jobs.length) {
+    return existing;
+  }
+
+  const pool = buildCanonicalPool(jobs, now);
+  setBoundedBucket(byBucket, bucket, pool);
+  return pool;
+}
+
+function buildCanonicalPool(jobs: readonly Job[], now: Date): CachedCanonicalPool {
+  const active = jobs.filter((job) => isEligibleOpenRole(job, now));
+  const canonicalIndex = getCanonicalSeoIndex(active);
+  const seoCanonical = active.filter((job) => canonicalIndex.get(job.id) === job.id);
+  const canonicalJobs = dedupeJobs(seoCanonical);
+
+  const byRoleKey = new Map<string, Job[]>();
+  const byPostingUrl = new Map<string, Job[]>();
+  const preparedMetas: PreparedJobMeta[] = new Array(canonicalJobs.length);
+
+  for (let index = 0; index < canonicalJobs.length; index += 1) {
+    const job = canonicalJobs[index];
+    const meta = getPreparedJobMeta(job);
+    preparedMetas[index] = meta;
+
+    const roleGroup = byRoleKey.get(meta.duplicateRoleKey);
+    if (roleGroup) {
+      roleGroup.push(job);
+    } else {
+      byRoleKey.set(meta.duplicateRoleKey, [job]);
+    }
+
+    if (meta.postingUrl) {
+      const postingGroup = byPostingUrl.get(meta.postingUrl);
+      if (postingGroup) {
+        postingGroup.push(job);
+      } else {
+        byPostingUrl.set(meta.postingUrl, [job]);
+      }
+    }
+  }
+
+  return {
+    byPostingUrl,
+    byRoleKey,
+    canonicalIndex,
+    canonicalJobs,
+    preparedMetas,
+    sourceLength: jobs.length
+  };
+}
+
+function getExcludedTargetIds(
+  pool: CachedCanonicalPool,
+  excludeTarget: Job,
+  extraExcludeIds?: ReadonlySet<string>
+): ReadonlySet<string> {
+  const excluded = new Set<string>(extraExcludeIds);
+  excluded.add(excludeTarget.id);
+
+  const canonicalId = pool.canonicalIndex.get(excludeTarget.id);
+  if (canonicalId) {
+    excluded.add(canonicalId);
+  }
+
+  const targetMeta = getPreparedJobMeta(excludeTarget);
+  const roleMatches = pool.byRoleKey.get(targetMeta.duplicateRoleKey);
+  if (roleMatches) {
+    for (const candidate of roleMatches) {
+      const candidateMeta = getPreparedJobMeta(candidate);
+      if (
+        !hasConflictingWorkdayRequisition(
+          targetMeta.workdayRequisition,
+          candidateMeta.workdayRequisition
+        )
+      ) {
+        excluded.add(candidate.id);
+      }
+    }
+  }
+
+  if (targetMeta.postingUrl) {
+    const postingMatches = pool.byPostingUrl.get(targetMeta.postingUrl);
+    if (postingMatches) {
+      for (const candidate of postingMatches) {
+        const candidateMeta = getPreparedJobMeta(candidate);
+        if (
+          !hasConflictingWorkdayRequisition(
+            targetMeta.workdayRequisition,
+            candidateMeta.workdayRequisition
+          )
+        ) {
+          excluded.add(candidate.id);
+        }
+      }
+    }
+  }
+
+  return excluded;
+}
+
+function rankSimilarCandidates(
+  targetJob: Job,
+  candidates: readonly Job[],
+  limit: number,
+  excludeIds?: ReadonlySet<string>,
+  preparedMetas?: readonly PreparedJobMeta[]
+): Job[] {
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const targetMeta = getPreparedJobMeta(targetJob);
+  const scored: ScoredCandidate[] = [];
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    if (candidate.id === targetJob.id || excludeIds?.has(candidate.id)) {
+      continue;
+    }
+
+    const candidateMeta = preparedMetas
+      ? preparedMetas[index]
+      : getPreparedJobMeta(candidate);
+    const baseScore = scoreSimilarity(targetMeta, candidateMeta);
+    if (baseScore < minimumSimilarJobScore) {
+      continue;
+    }
+
+    scored.push({
+      job: candidate,
+      baseScore,
+      companyKey: candidateMeta.companyKey,
+      postedKnown: candidateMeta.postedKnown,
+      postedTime: candidateMeta.postedTime
+    });
+  }
+
+  if (scored.length === 0) {
+    return [];
+  }
+
+  return selectWithDiversity(scored, limit, (candidate, companyCounts) => {
+    const companyRepeats = candidate.companyKey
+      ? (companyCounts.get(candidate.companyKey) ?? 0)
+      : 0;
+    const targetCompanyPenalty =
+      candidate.companyKey && candidate.companyKey === targetMeta.companyKey
+        ? scoreWeights.sameAsTargetCompanyPenalty
+        : 0;
+
+    return (
+      candidate.baseScore -
+      companyRepeats * scoreWeights.sameCompanyRepeatPenalty -
+      targetCompanyPenalty
+    );
+  });
+}
+
+function rankFallbackCandidates(
+  candidates: readonly Job[],
+  limit: number,
+  now: Date
+): Job[] {
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const nowMs = now.getTime();
+  const scored: ScoredCandidate[] = candidates.map((job) => {
+    const meta = getPreparedJobMeta(job);
+    return {
+      job,
+      baseScore: scoreFallbackRole(meta, nowMs),
+      companyKey: meta.companyKey,
+      postedKnown: meta.postedKnown,
+      postedTime: meta.postedTime
+    };
+  });
 
   return selectWithDiversity(
     scored,
@@ -263,6 +593,84 @@ export function getFallbackOpenRoles(
       );
     }
   );
+}
+
+function getPreparedJobMeta(job: Job): PreparedJobMeta {
+  const cached = preparedJobMetaCache.get(job);
+  if (cached) {
+    return cached;
+  }
+
+  let toolsMask = 0;
+  for (const tool of job.tools) {
+    const bit = toolBitByValue.get(tool);
+    if (bit !== undefined) {
+      toolsMask |= bit;
+    }
+  }
+
+  let platformsMask = 0;
+  for (const platform of job.platforms) {
+    const bit = platformBitByValue.get(platform);
+    if (bit !== undefined) {
+      platformsMask |= bit;
+    }
+  }
+
+  const workplace = getJobWorkplace(job);
+  const meta: PreparedJobMeta = {
+    companyKey: normalizeCompanyKey(job.company),
+    coreToolCount: popcount(toolsMask & coreToolsBitmask),
+    duplicateRoleKey: [
+      foldTokens(job.company),
+      foldTokens(job.title),
+      foldTokens(job.location),
+      foldTokens(workplace)
+    ].join("|"),
+    hasFullDescription: (job.description?.trim().length ?? 0) >= 300,
+    hasPlatforms: platformsMask !== 0,
+    hasShownSalary: hasShownSalary(job),
+    isPublicApi: job.termsProfile === "public-api",
+    location: buildLocationProfile(job),
+    platformCount: popcount(platformsMask),
+    platformsMask,
+    postedKnown: isPostedDateKnown(job),
+    postedTime: parseTimestamp(job.postedAt),
+    postingUrl:
+      (job.applyUrl && canonicalPostingUrl(job.applyUrl)) ||
+      canonicalPostingUrl(job.sourceUrl),
+    roleFamily: job.roleFamily,
+    seniorityRank: seniorityRankByValue.get(job.seniority),
+    toolCount: popcount(toolsMask),
+    toolsMask,
+    workdayRequisition: workdayRequisitionKey(job),
+    workplace
+  };
+
+  preparedJobMetaCache.set(job, meta);
+  return meta;
+}
+
+function toHourBucket(now: Date): number {
+  const ms = now.getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / millisecondsPerHour) : 0;
+}
+
+function setBoundedBucket<T>(map: Map<number, T>, bucket: number, value: T) {
+  if (map.size >= maxCachedBuckets) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(bucket, value);
+}
+
+function hasConflictingWorkdayRequisition(
+  left: string | undefined,
+  right: string | undefined
+): boolean {
+  return Boolean(left && right && left !== right);
 }
 
 function normalizeLimit(value: number | undefined): number {
@@ -288,22 +696,6 @@ function dedupeById(jobs: readonly Job[]): Job[] {
   return unique;
 }
 
-function isDuplicateOfTarget(targetJob: Job, candidate: Job): boolean {
-  return dedupeJobs([targetJob, candidate]).length === 1;
-}
-
-function buildSimilarityProfile(job: Job): JobSimilarityProfile {
-  return {
-    companyKey: foldTokens(job.company),
-    location: buildLocationProfile(job),
-    platforms: new Set(job.platforms),
-    roleFamily: job.roleFamily,
-    seniorityRank: seniorityRankByValue.get(job.seniority),
-    tools: new Set(job.tools),
-    workplace: getJobWorkplace(job)
-  };
-}
-
 function buildLocationProfile(
   job: Pick<Job, "location" | "mapLocation">
 ): LocationProfile {
@@ -316,43 +708,48 @@ function buildLocationProfile(
 }
 
 function scoreSimilarity(
-  target: JobSimilarityProfile,
-  candidate: JobSimilarityProfile
+  target: PreparedJobMeta,
+  candidate: PreparedJobMeta
 ): number {
+  const sharedToolsMask = target.toolsMask & candidate.toolsMask;
+  const sharedPlatformsMask = target.platformsMask & candidate.platformsMask;
+  const roleFamilyMatch = candidate.roleFamily === target.roleFamily;
+
+  // Require at least one domain signal (tool, platform, or role family) so
+  // roles that only match on location, workplace, or seniority are excluded.
+  if (sharedToolsMask === 0 && sharedPlatformsMask === 0 && !roleFamilyMatch) {
+    return 0;
+  }
+
   let score = 0;
 
   // Tools overlap: strongly weight endpoint management & scripting tools.
-  let sharedTools = 0;
-  for (const tool of target.tools) {
-    if (!candidate.tools.has(tool)) continue;
-    sharedTools += 1;
-    score += coreEndpointTools.has(tool)
-      ? scoreWeights.coreToolOverlap
-      : scoreWeights.supportingToolOverlap;
-  }
-  if (sharedTools > 0) {
-    const unionTools = target.tools.size + candidate.tools.size - sharedTools;
+  if (sharedToolsMask !== 0) {
+    const sharedTools = popcount(sharedToolsMask);
+    const sharedCoreTools = popcount(sharedToolsMask & coreToolsBitmask);
+    const sharedSupportingTools = sharedTools - sharedCoreTools;
+    score +=
+      sharedCoreTools * scoreWeights.coreToolOverlap +
+      sharedSupportingTools * scoreWeights.supportingToolOverlap;
+
+    const unionTools = target.toolCount + candidate.toolCount - sharedTools;
     score += Math.round((sharedTools / unionTools) * scoreWeights.toolJaccardBonus);
   }
 
   // Platforms overlap.
-  let sharedPlatforms = 0;
-  for (const platform of target.platforms) {
-    if (candidate.platforms.has(platform)) {
-      sharedPlatforms += 1;
-      score += scoreWeights.platformOverlap;
-    }
-  }
-  if (sharedPlatforms > 0) {
+  if (sharedPlatformsMask !== 0) {
+    const sharedPlatforms = popcount(sharedPlatformsMask);
+    score += sharedPlatforms * scoreWeights.platformOverlap;
+
     const unionPlatforms =
-      target.platforms.size + candidate.platforms.size - sharedPlatforms;
+      target.platformCount + candidate.platformCount - sharedPlatforms;
     score += Math.round(
       (sharedPlatforms / unionPlatforms) * scoreWeights.platformJaccardBonus
     );
   }
 
   // Role family match.
-  if (candidate.roleFamily === target.roleFamily) {
+  if (roleFamilyMatch) {
     score += scoreWeights.roleFamilyMatch;
   }
 
@@ -406,83 +803,13 @@ function scoreLocationOverlap(
   return 0;
 }
 
-type SlugHintProfile = {
-  platforms: ReadonlySet<Platform>;
-  tokens: ReadonlySet<string>;
-  tools: ReadonlySet<EndpointTool>;
-};
-
-const slugStopwords = new Set([
-  "job",
-  "jobs",
-  "role",
-  "roles",
-  "id",
-  "the",
-  "and",
-  "for",
-  "with",
-  "engineer",
-  "senior",
-  "lead",
-  "staff",
-  "manager",
-  "greenhouse",
-  "lever",
-  "ashby",
-  "workday",
-  "adzuna",
-  "serpapi",
-  "remotive",
-  "smartrecruiters"
-]);
-
-function buildSlugHintProfile(slugHint: string): SlugHintProfile | undefined {
-  const folded = foldTokens(slugHint);
-  if (!folded) return undefined;
-
-  const padded = ` ${folded} `;
-  const tools = new Set<EndpointTool>();
-  for (const definition of endpointToolDefinitions) {
-    const names = [definition.tool, ...definition.aliases];
-    if (names.some((name) => padded.includes(` ${foldTokens(name)} `))) {
-      tools.add(definition.tool);
-    }
-  }
-
-  const platforms = new Set<Platform>();
-  for (const definition of platformDefinitions) {
-    const names = [definition.platform, ...definition.aliases];
-    if (names.some((name) => padded.includes(` ${foldTokens(name)} `))) {
-      platforms.add(definition.platform);
-    }
-  }
-
-  const tokens = new Set(
-    folded
-      .split(" ")
-      .filter((token) => token.length >= 3 && !slugStopwords.has(token) && !/^\d+$/.test(token))
-  );
-
-  if (tools.size === 0 && platforms.size === 0 && tokens.size === 0) {
-    return undefined;
-  }
-
-  return { platforms, tokens, tools };
-}
-
-function scoreFallbackRole(
-  job: Job,
-  now: Date,
-  slugHint?: SlugHintProfile
-): number {
+function scoreFallbackRole(meta: PreparedJobMeta, nowMs: number): number {
   let score = 0;
 
-  if (isPostedDateKnown(job)) {
+  if (meta.postedKnown) {
     score += fallbackWeights.postedDateKnown;
-    const postedTime = parseTimestamp(job.postedAt);
-    if (Number.isFinite(postedTime)) {
-      const ageDays = Math.max(0, (now.getTime() - postedTime) / millisecondsPerDay);
+    if (Number.isFinite(meta.postedTime)) {
+      const ageDays = Math.max(0, (nowMs - meta.postedTime) / millisecondsPerDay);
       if (ageDays <= 3) {
         score += fallbackWeights.postedWithin3Days;
       } else if (ageDays <= 7) {
@@ -495,60 +822,24 @@ function scoreFallbackRole(
     }
   }
 
-  const coreToolCount = job.tools.filter((tool) => coreEndpointTools.has(tool)).length;
   score +=
-    Math.min(coreToolCount, fallbackWeights.maxCoreToolBonuses) *
+    Math.min(meta.coreToolCount, fallbackWeights.maxCoreToolBonuses) *
     fallbackWeights.coreToolBonus;
 
-  if (job.platforms.length > 0) {
+  if (meta.hasPlatforms) {
     score += fallbackWeights.hasPlatformsBonus;
   }
 
-  if (hasShownSalary(job)) {
+  if (meta.hasShownSalary) {
     score += fallbackWeights.shownSalaryBonus;
   }
 
-  if ((job.description?.trim().length ?? 0) >= 300) {
+  if (meta.hasFullDescription) {
     score += fallbackWeights.fullDescriptionBonus;
   }
 
-  if (job.termsProfile === "public-api") {
+  if (meta.isPublicApi) {
     score += fallbackWeights.publicApiBonus;
-  }
-
-  if (slugHint) {
-    for (const tool of job.tools) {
-      if (!slugHint.tools.has(tool)) continue;
-      score += coreEndpointTools.has(tool)
-        ? fallbackWeights.slugCoreToolBonus
-        : fallbackWeights.slugSupportingToolBonus;
-    }
-
-    for (const platform of job.platforms) {
-      if (slugHint.platforms.has(platform)) {
-        score += fallbackWeights.slugPlatformBonus;
-      }
-    }
-
-    const roleFamilyTokens = new Set(foldTokens(job.roleFamily).split(" ").filter(Boolean));
-    for (const token of slugHint.tokens) {
-      if (roleFamilyTokens.has(token)) {
-        score += fallbackWeights.slugRoleFamilyBonus;
-      }
-    }
-
-    const titleCompanyTokens = new Set(
-      foldTokens(`${job.title} ${job.company}`).split(" ").filter(Boolean)
-    );
-    let textHits = 0;
-    for (const token of slugHint.tokens) {
-      if (titleCompanyTokens.has(token)) {
-        textHits += 1;
-        if (textHits <= 3) {
-          score += fallbackWeights.slugTextTokenBonus;
-        }
-      }
-    }
   }
 
   return score;
@@ -594,7 +885,12 @@ function selectWithDiversity(
       }
     }
 
-    const [winner] = remaining.splice(bestIndex, 1);
+    const winner = remaining[bestIndex];
+    const lastIndex = remaining.length - 1;
+    if (bestIndex !== lastIndex) {
+      remaining[bestIndex] = remaining[lastIndex];
+    }
+    remaining.pop();
     selected.push(winner.job);
 
     if (winner.companyKey) {
@@ -640,6 +936,16 @@ function compareCandidates(
   }
 
   return left.job.id < right.job.id ? -1 : 1;
+}
+
+function popcount(value: number): number {
+  let remaining = value;
+  let count = 0;
+  while (remaining !== 0) {
+    remaining &= remaining - 1;
+    count += 1;
+  }
+  return count;
 }
 
 function parseTimestamp(value: string): number {

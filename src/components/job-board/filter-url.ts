@@ -176,19 +176,86 @@ export function filterStateToBoardSearchParams(filters: FilterState, page = 1) {
   return params;
 }
 
-const maxRssTextParamLength = 200;
+export const maxRssTextParamLength = 200;
 
 export function filterStateToRssSearchParams(filters: FilterState) {
-  return filterStateToBoardSearchParams({
+  const params = filterStateToBoardSearchParams({
     ...filters,
     query: filters.query.trim().slice(0, maxRssTextParamLength),
-    locationQuery: filters.locationQuery.trim().slice(0, maxRssTextParamLength)
+    locationQuery: filters.locationQuery.trim().slice(0, maxRssTextParamLength),
+    sort: "newest"
   });
+  params.sort();
+  return params;
 }
 
 export function getRssFeedPathForFilters(filters: FilterState) {
   const query = filterStateToRssSearchParams(filters).toString();
   return query ? `/feed.xml?${query}` : "/feed.xml";
+}
+
+export type RssFeedLinkOptions = {
+  hideViewed?: boolean;
+  savedOnly?: boolean;
+};
+
+export function getRssFeedLinkMetadata(
+  filters: FilterState,
+  options: RssFeedLinkOptions = {}
+) {
+  const rssPath = getRssFeedPathForFilters(filters);
+  const hasFilters = rssPath.includes("?");
+  const hideViewed = Boolean(options.hideViewed);
+  const savedOnly = Boolean(options.savedOnly);
+  const hasAccountViewFilters = hideViewed || savedOnly;
+  const isTextTruncated =
+    filters.query.trim().length > maxRssTextParamLength ||
+    filters.locationQuery.trim().length > maxRssTextParamLength;
+
+  const caveats: string[] = [];
+  if (savedOnly && hideViewed) {
+    caveats.push("excludes saved-only and hide-viewed toggles");
+  } else if (savedOnly) {
+    caveats.push("excludes saved-only toggle");
+  } else if (hideViewed) {
+    caveats.push("excludes hide-viewed toggle");
+  }
+  if (isTextTruncated) {
+    caveats.push(`search text truncated to ${maxRssTextParamLength} characters`);
+  }
+
+  const suffix = caveats.length > 0 ? ` (${caveats.join("; ")})` : "";
+  const openBase = hasFilters
+    ? hasAccountViewFilters
+      ? "Open RSS feed for public board filters"
+      : "Open RSS feed for current filters"
+    : hasAccountViewFilters
+      ? "Open RSS feed for all public roles"
+      : "Open RSS feed for all roles";
+  const copyBase = hasFilters
+    ? hasAccountViewFilters
+      ? "Copy public filtered RSS feed URL"
+      : "Copy filtered RSS feed URL"
+    : hasAccountViewFilters
+      ? "Copy public RSS feed URL"
+      : "Copy RSS feed URL";
+  const groupLabel = hasFilters
+    ? hasAccountViewFilters
+      ? "Filtered public RSS feed"
+      : "Filtered RSS feed"
+    : hasAccountViewFilters
+      ? "Public RSS feed"
+      : "RSS feed";
+
+  return {
+    rssPath,
+    hasFilters,
+    hasAccountViewFilters,
+    isTextTruncated,
+    groupLabel,
+    openLabel: `${openBase}${suffix}`,
+    copyLabel: `${copyBase}${suffix}`
+  };
 }
 
 function filterStateToSearchParams(filters: FilterState) {

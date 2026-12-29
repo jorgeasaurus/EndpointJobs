@@ -8,7 +8,7 @@ import { Topbar } from "@/components/job-board/topbar";
 import feedData from "@/data/jobs.json";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import { getJobPath } from "@/app/site-metadata";
+import { getJobPath, rssFeedAlternates } from "@/app/site-metadata";
 import type { JobsFeed } from "@/types/job";
 
 import { AccountActionButton, DeleteAccountForm } from "./account-actions";
@@ -17,7 +17,7 @@ import "./account.css";
 export const metadata: Metadata = {
   title: "Account",
   description: "Export your Endpoint Jobs data, clear view history, or delete your account.",
-  alternates: { canonical: "/account" },
+  alternates: { canonical: "/account", types: rssFeedAlternates() },
   robots: { index: false, follow: false }
 };
 
