@@ -137,6 +137,7 @@ export function OpenRolesSection({
           clearFilters={clearFilters}
           currentPage={currentPage}
           emptyMessage={emptyMessageForView(filters, viewingSaved, savedIds.size)}
+          filters={filters}
           headingLabel={getResultsHeadingLabel(headingFilters, totalJobs)}
           onPageChange={onPageChange}
           onSortChange={onSortChange}

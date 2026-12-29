@@ -44,7 +44,10 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertIncludes(sources.jobCard, "id={`job-${job.id}`}", "stable job anchors");
     assertIncludes(sources.jobCard, "getJobPath(job.id)", "crawlable job detail links");
     assertIncludes(sources.jobPage, "generateMetadata", "unique job metadata");
-    assertIncludes(sources.jobPage, "alternates: { canonical: url }", "job self-canonical");
+    assertTruthy(
+      /alternates:\s*\{[\s\S]*?\bcanonical:\s*url\b/.test(sources.jobPage),
+      "job self-canonical"
+    );
     assertIncludes(sources.jobDirectory, "getJobsDirectoryPath(item)", "crawlable directory pages");
     assertIncludes(
       sources.jobDirectory,
@@ -589,7 +592,10 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertIncludes(sources.toolPage, "dynamicParams = false", "unknown slugs 404");
     assertIncludes(sources.toolPage, "notFound()", "unknown slugs 404");
     assertIncludes(sources.toolPage, "generateMetadata", "unique tool metadata");
-    assertIncludes(sources.toolPage, "alternates: { canonical: url }", "tool self-canonical");
+    assertTruthy(
+      /alternates:\s*\{[\s\S]*?\bcanonical:\s*url\b/.test(sources.toolPage),
+      "tool self-canonical"
+    );
     assertIncludes(sources.toolPage, "initialSelectedTools={[tool]}", "reuses JobBoard with tool preselected");
     assertIncludes(sources.jobBoard, "initialSelectedTools", "JobBoard accepts an initial tool filter");
     assertIncludes(sources.controls, "getEndpointToolPath(tool)", "tool chips link to shareable URLs");

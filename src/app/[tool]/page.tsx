@@ -8,6 +8,7 @@ import { getEndpointToolSeo } from "@/lib/job-seo";
 import {
   endpointToolOptions,
   getEndpointToolBySlug,
+  getEndpointToolLabel,
   getEndpointToolSlug
 } from "@/lib/job-taxonomy";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
@@ -15,6 +16,7 @@ import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 import {
   getEndpointToolUrl,
   ogImage,
+  rssFeedAlternates,
   siteDescription,
   siteName
 } from "../site-metadata";
@@ -55,7 +57,13 @@ export async function generateMetadata({ params }: ToolPageProps): Promise<Metad
   return {
     title,
     description,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: url,
+      types: rssFeedAlternates({
+        searchParams: { tools: tool },
+        title: `${siteName} — ${getEndpointToolLabel(tool)} RSS Feed`
+      })
+    },
     openGraph: {
       type: "website",
       url,

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { rssFeedAlternates } from "@/app/site-metadata";
 import { ParallaxBackground } from "@/components/job-board/parallax-background";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
   title: "Privacy policy",
   description:
     "What Endpoint Jobs stores when you sign in with Google or GitHub, why it is stored, and how signed-out visits are handled.",
-  alternates: { canonical: "/privacy" },
+  alternates: { canonical: "/privacy", types: rssFeedAlternates() },
   robots: { index: true, follow: true }
 };
 

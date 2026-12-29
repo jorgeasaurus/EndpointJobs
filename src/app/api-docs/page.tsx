@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { ScrollRegion } from "@/components/scroll-region";
 import { ApiCodeBlock } from "@/components/api-code-block";
-import { getOpenApiPath, getMcpDocsPath, siteUrl } from "@/app/site-metadata";
+import { getOpenApiPath, getMcpDocsPath, getRssFeedPath, rssFeedAlternates, siteUrl } from "@/app/site-metadata";
 import { ParallaxBackground } from "@/components/job-board/parallax-background";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
@@ -21,11 +21,12 @@ const feed = feedData as JobsFeed;
 
 export const metadata: Metadata = {
   title: "Jobs API Documentation",
-  description: "Query active endpoint engineering jobs with a public, read-only JSON API.",
-  alternates: { canonical: "/api-docs" }
+  description: "Query active endpoint engineering jobs with a public, read-only JSON API and filtered RSS feed.",
+  alternates: { canonical: "/api-docs", types: rssFeedAlternates() }
 };
 
 const curlExample = `curl '${siteUrl}/api/jobs?tools=Jamf&platforms=macOS&limit=5'`;
+const rssExample = `curl '${siteUrl}/feed.xml?tools=Jamf&workplace=Remote&minSalary=150000'`;
 const powershellExample = `$uri = '${siteUrl}/api/jobs?workplace=Remote&minSalary=150000&limit=5'
 $response = Invoke-RestMethod -Uri $uri
 $response.data | Select-Object title, company, location, applyUrl`;
@@ -88,6 +89,7 @@ export default function ApiDocsPage() {
             <nav aria-label="API resources">
               <Link href={getMcpDocsPath()}>MCP setup guide</Link>
               <Link href={getOpenApiPath()}>OpenAPI specification</Link>
+              <a href={getRssFeedPath()}>RSS feed</a>
               <a href="https://github.com/jorgeasaurus/EndpointJobs/blob/main/docs/api.md" rel="noopener noreferrer" target="_blank">
                 Full reference
               </a>
@@ -98,7 +100,7 @@ export default function ApiDocsPage() {
           <section className="api-endpoints" aria-labelledby="api-endpoints-heading">
             <div className="api-section-heading">
               <span className="section-kicker">Endpoints</span>
-              <h2 id="api-endpoints-heading">Two read-only routes</h2>
+              <h2 id="api-endpoints-heading">Three read-only routes</h2>
             </div>
             <article>
               <code><strong>GET</strong> /api/jobs</code>
@@ -107,6 +109,15 @@ export default function ApiDocsPage() {
             <article>
               <code><strong>GET</strong> /api/jobs/&#123;id&#125;</code>
               <p>Retrieve one normalized listing by identifier.</p>
+            </article>
+            <article>
+              <code><strong>GET</strong> /feed.xml</code>
+              <p>
+                Subscribe to an RSS 2.0 feed of deduplicated direct employer and curated listings
+                (<code>public-api</code> and <code>seed</code>; excludes third-party aggregator
+                feeds) using any <code>/api/jobs</code> filter. Defaults to 100 newest roles and
+                ignores unknown tracking parameters.
+              </p>
             </article>
           </section>
 
@@ -117,6 +128,7 @@ export default function ApiDocsPage() {
               <p>Filter by platform, tool, workplace, salary, freshness, and more.</p>
             </div>
             <ApiCodeBlock code={curlExample} language="shell" title="curl request" />
+            <ApiCodeBlock code={rssExample} language="shell" title="Filtered RSS feed" />
             <ApiCodeBlock code={powershellExample} language="powershell" title="PowerShell request" />
             <ApiCodeBlock code={javascriptExample} language="javascript" title="JavaScript request" />
           </section>

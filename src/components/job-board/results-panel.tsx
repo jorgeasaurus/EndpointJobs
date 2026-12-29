@@ -5,14 +5,16 @@ import type { BoardListing } from "@/lib/board-page";
 import { AnimatedNumber } from "./animated-number";
 import { maximumComparedJobs } from "./comparison-selection";
 import { JobCard } from "./job-card";
-import { sortOptions, type SortKey } from "./filter-model";
+import { sortOptions, type FilterState, type SortKey } from "./filter-model";
 import { toSortKey } from "./filter-url";
 import { PaginationControls, type PaginationState } from "./pagination-controls";
+import { RssFeedLink } from "./rss-feed-link";
 
 export function ResultsPanel({
   clearFilters,
   currentPage,
   emptyMessage,
+  filters,
   headingLabel,
   hideViewed,
   onPageChange,
@@ -35,6 +37,7 @@ export function ResultsPanel({
 }: PaginationState & {
   clearFilters: () => void;
   emptyMessage: string;
+  filters: FilterState;
   headingLabel: string;
   hideViewed?: boolean;
   onPageChange: (page: number) => void;
@@ -88,6 +91,11 @@ export function ResultsPanel({
               ))}
             </select>
           </label>
+          <RssFeedLink
+            filters={filters}
+            hideViewed={hideViewed}
+            savedOnly={savedOnly}
+          />
           {onToggleHideViewed ? (
             <button
               aria-pressed={hideViewed ? "true" : "false"}

@@ -79,3 +79,40 @@ export function getMcpDocsPath(): Route {
 export function getOpenApiPath(): Route {
   return "/openapi.json" as Route;
 }
+
+export function getRssFeedPath(): Route {
+  return "/feed.xml" as Route;
+}
+
+export function getRssFeedUrl(searchParams?: URLSearchParams | Record<string, string>) {
+  const url = new URL(getRssFeedPath(), siteUrl);
+
+  if (searchParams instanceof URLSearchParams) {
+    searchParams.forEach((value, key) => {
+      const trimmed = value.trim();
+      if (trimmed) url.searchParams.set(key, trimmed);
+    });
+  } else if (searchParams) {
+    for (const [key, value] of Object.entries(searchParams)) {
+      const trimmed = value.trim();
+      if (trimmed) url.searchParams.set(key, trimmed);
+    }
+  }
+
+  url.searchParams.sort();
+  return url.toString();
+}
+
+export function rssFeedAlternates(options?: {
+  searchParams?: URLSearchParams | Record<string, string>;
+  title?: string;
+}) {
+  return {
+    "application/rss+xml": [
+      {
+        url: getRssFeedUrl(options?.searchParams),
+        title: options?.title ?? `${siteName} RSS Feed`
+      }
+    ]
+  };
+}

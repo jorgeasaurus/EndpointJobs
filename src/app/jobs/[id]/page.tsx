@@ -14,8 +14,13 @@ import {
 import { getJobWorkplace } from "@/lib/workplace";
 import { presentSummary } from "@/lib/listing-copy";
 import { listingLanguage, presentSalary } from "@/lib/job-trust";
-import { seedPlatformChipFixture } from "@/lib/platform-chip-fixture";
+import {
+  platformChipFixtureId,
+  platformChipFixturesEnabled,
+  seedPlatformChipFixture
+} from "@/lib/platform-chip-fixture";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
+import { getMemoizedSimilarJobs } from "@/lib/similar-jobs";
 import type { Job, JobsFeed } from "@/types/job";
 
 import { JobAccountActions } from "@/components/account/job-account-actions";
@@ -26,10 +31,12 @@ import { JobContextCards } from "@/components/job-board/job-context-cards";
 import { VisaSponsorship } from "@/components/job-board/visa-sponsorship";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
+import { SimilarJobs } from "@/components/similar-jobs";
 import {
   getJobPath,
   getJobUrl,
   ogImage,
+  rssFeedAlternates,
   siteDescription,
   siteName
 } from "../../site-metadata";
@@ -42,12 +49,56 @@ type JobPageProps = {
 // Daily backstop. The refresh workflow revalidates this route after publishing the feed.
 export const revalidate = 86400;
 
-function getActiveJobs(feed: JobsFeed, now = new Date()) {
-  return seedPlatformChipFixture(feed.jobs.filter((job) => isActiveJob(job, now)), now);
+const hourMs = 3_600_000;
+const maxCachedSnapshots = 4;
+const fixtureExcludeIds: ReadonlySet<string> = new Set([platformChipFixtureId]);
+
+type CachedJobPageSnapshot = {
+  activeJobsById: ReadonlyMap<string, Job>;
+  canonicalJobIndex: ReadonlyMap<string, string>;
+  sourceLength: number;
+};
+
+const jobPageSnapshotCache = new WeakMap<JobsFeed, Map<string, CachedJobPageSnapshot>>();
+
+function getJobPageSnapshot(feed: JobsFeed, now = new Date()): CachedJobPageSnapshot {
+  const bucket = Number.isFinite(now.getTime()) ? Math.floor(now.getTime() / hourMs) : 0;
+  const key = `${bucket}:${platformChipFixturesEnabled() ? "1" : "0"}`;
+  let byKey = jobPageSnapshotCache.get(feed);
+  if (!byKey) {
+    byKey = new Map();
+    jobPageSnapshotCache.set(feed, byKey);
+  }
+
+  const existing = byKey.get(key);
+  if (existing && existing.sourceLength === feed.jobs.length) {
+    return existing;
+  }
+
+  const activeJobs = seedPlatformChipFixture(
+    feed.jobs.filter((job) => isActiveJob(job, now)),
+    now
+  );
+  const activeJobsById = new Map(activeJobs.map((job) => [job.id, job]));
+  const canonicalJobIndex = getCanonicalSeoIndex(activeJobs);
+  const snapshot: CachedJobPageSnapshot = {
+    activeJobsById,
+    canonicalJobIndex,
+    sourceLength: feed.jobs.length
+  };
+
+  if (byKey.size >= maxCachedSnapshots) {
+    const oldestKey = byKey.keys().next().value;
+    if (oldestKey !== undefined) {
+      byKey.delete(oldestKey);
+    }
+  }
+  byKey.set(key, snapshot);
+  return snapshot;
 }
 
 export async function generateStaticParams() {
-  const canonicalJobIndex = getCanonicalSeoIndex(getActiveJobs(await getPublishedJobsFeed()));
+  const { canonicalJobIndex } = getJobPageSnapshot(await getPublishedJobsFeed());
   return [...new Set(canonicalJobIndex.values())].map((id) => ({ id }));
 }
 
@@ -55,12 +106,12 @@ type ResolvedJobPage =
   | { kind: "found"; job: Job; canonicalJobId: string }
   | { kind: "not-found" };
 
-function resolveJobPageState(feed: JobsFeed, id: string): ResolvedJobPage {
-  const activeJobs = getActiveJobs(feed);
-  const job = activeJobs.find((candidate) => candidate.id === id);
+function resolveJobPageState(feed: JobsFeed, id: string, now = new Date()): ResolvedJobPage {
+  const snapshot = getJobPageSnapshot(feed, now);
+  const job = snapshot.activeJobsById.get(id);
   if (!job) return { kind: "not-found" };
 
-  const canonicalJobId = getCanonicalSeoIndex(activeJobs).get(job.id) ?? job.id;
+  const canonicalJobId = snapshot.canonicalJobIndex.get(job.id) ?? job.id;
   return { kind: "found", job, canonicalJobId };
 }
 
@@ -84,7 +135,10 @@ export async function generateMetadata({ params }: JobPageProps): Promise<Metada
   return {
     title,
     description,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: url,
+      types: rssFeedAlternates()
+    },
     openGraph: {
       type: "website",
       url,
@@ -104,7 +158,8 @@ export async function generateMetadata({ params }: JobPageProps): Promise<Metada
 
 export default async function JobPage({ params }: JobPageProps) {
   const [{ id }, feed] = await Promise.all([params, getPublishedJobsFeed()]);
-  const resolved = resolveJobPageState(feed, id);
+  const now = new Date();
+  const resolved = resolveJobPageState(feed, id, now);
 
   if (resolved.kind === "not-found") {
     notFound();
@@ -122,6 +177,11 @@ export default async function JobPage({ params }: JobPageProps) {
   const salary = presentSalary(job);
   const language = listingLanguage(job);
   const postedDateKnown = isPostedDateKnown(job);
+  const similarJobs = getMemoizedSimilarJobs(feed, job, {
+    limit: 4,
+    now,
+    excludeIds: fixtureExcludeIds
+  });
 
   return (
     <main className="site-frame job-detail-frame">
@@ -227,6 +287,15 @@ export default async function JobPage({ params }: JobPageProps) {
             </aside>
           </div>
         </article>
+
+        <SimilarJobs
+          description={`Active endpoint roles with overlapping stack, platform, and ${job.roleFamily} signals.`}
+          heading="Similar open roles"
+          headingId="similar-open-roles-heading"
+          jobs={similarJobs}
+          kicker="Related roles"
+          now={now}
+        />
 
         <SiteFooter updatedAt={feed.updatedAt} />
       </div>

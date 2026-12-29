@@ -6,6 +6,7 @@ import { SiteAnalytics } from "@/components/site-analytics";
 
 import {
   ogImage,
+  rssFeedAlternates,
   siteDescription,
   siteKeywords,
   siteName,
@@ -53,7 +54,8 @@ export const metadata: Metadata = {
   referrer: "origin-when-cross-origin",
   category: "jobs",
   alternates: {
-    canonical: siteUrl
+    canonical: siteUrl,
+    types: rssFeedAlternates()
   },
   openGraph: {
     type: "website",

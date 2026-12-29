@@ -46,17 +46,32 @@ export type JobsApiQueryResult =
   | { ok: true; body: JobsApiCollection }
   | { ok: false; body: JobsApiError; status: 400 };
 
+export type ParseJobsQueryOptions = {
+  defaultLimit?: number;
+  ignoreUnknownParams?: boolean;
+};
+
+export type ParsedJobsQuery =
+  | { ok: false; errors: string[] }
+  | {
+      ok: true;
+      appliedFilters: JobsApiAppliedFilters;
+      filters: JobFilters;
+      limit: number;
+      page: number;
+    };
+
 export function queryJobs(
   feed: JobsFeed,
   searchParams: URLSearchParams,
   now = new Date()
 ): JobsApiQueryResult {
-  const parsed = parseQuery(searchParams);
+  const parsed = parseJobsQuery(searchParams);
   if (!parsed.ok) {
     return { ok: false, status: 400, body: createJobsApiError("INVALID_QUERY", "One or more query parameters are invalid.", parsed.errors) };
   }
 
-  const { page, limit, filters } = parsed;
+  const { page, limit, filters, appliedFilters } = parsed;
   const filteredJobs = filterJobs(
     feed.jobs.filter((job) => isActiveJob(job, now)),
     filters,
@@ -68,7 +83,7 @@ export function queryJobs(
     ok: true,
     body: {
       data: filteredJobs.slice(startIndex, startIndex + limit),
-      filters: toAppliedFilters(filters),
+      filters: appliedFilters,
       meta: {
         page,
         limit,
@@ -105,14 +120,20 @@ export function getJobsApiHeaders(cacheable = true) {
   };
 }
 
-function parseQuery(searchParams: URLSearchParams):
-  | { ok: false; errors: string[] }
-  | { ok: true; filters: JobFilters; page: number; limit: number } {
+export function parseJobsQuery(
+  searchParams: URLSearchParams,
+  options: ParseJobsQueryOptions = {}
+): ParsedJobsQuery {
+  const {
+    defaultLimit = jobsApiQueryContract.limit.default,
+    ignoreUnknownParams = false
+  } = options;
   const errors: string[] = [];
 
   for (const key of new Set(searchParams.keys())) {
     const definition = queryDefinitions.get(key);
     if (!definition) {
+      if (ignoreUnknownParams) continue;
       errors.push(`Unknown parameter: ${key}`);
       continue;
     }
@@ -124,26 +145,29 @@ function parseQuery(searchParams: URLSearchParams):
   }
   if (errors.length > 0) return { ok: false, errors };
 
+  const filters: JobFilters = {
+    query: readText(searchParams, "q"),
+    locationQuery: readText(searchParams, "location"),
+    selectedPlatforms: readMulti(searchParams, "platforms", jobsApiQueryContract.platforms),
+    selectedTools: readMulti(searchParams, "tools", jobsApiQueryContract.tools),
+    selectedMetroAreas: readMulti(searchParams, "metroAreas", jobsApiQueryContract.metroAreas),
+    workplace: readEnum(searchParams, "workplace", jobsApiQueryContract.workplace.values, "Any"),
+    sponsorship: readEnum(searchParams, "sponsorship", jobsApiQueryContract.sponsorship.values, "Any"),
+    salaryOnly: readEnum(searchParams, "salary", jobsApiQueryContract.salary.values, "0") === "1",
+    leadershipOnly: readEnum(searchParams, "leadership", jobsApiQueryContract.leadership.values, "0") === "1",
+    minimumSalary: readEnum(searchParams, "minSalary", jobsApiQueryContract.minSalary.values, "Any"),
+    seniority: readEnum(searchParams, "seniority", jobsApiQueryContract.seniority.values, "All"),
+    roleFamily: readEnum(searchParams, "family", jobsApiQueryContract.family.values, "All"),
+    freshness: readEnum(searchParams, "freshness", jobsApiQueryContract.freshness.values, "Any"),
+    sort: readEnum(searchParams, "sort", jobsApiQueryContract.sort.values, jobsApiQueryContract.sort.default)
+  };
+
   return {
     ok: true,
     page: readInteger(searchParams, "page"),
-    limit: readInteger(searchParams, "limit"),
-    filters: {
-      query: readText(searchParams, "q"),
-      locationQuery: readText(searchParams, "location"),
-      selectedPlatforms: readMulti(searchParams, "platforms", jobsApiQueryContract.platforms),
-      selectedTools: readMulti(searchParams, "tools", jobsApiQueryContract.tools),
-      selectedMetroAreas: readMulti(searchParams, "metroAreas", jobsApiQueryContract.metroAreas),
-      workplace: readEnum(searchParams, "workplace", jobsApiQueryContract.workplace.values, "Any"),
-      sponsorship: readEnum(searchParams, "sponsorship", jobsApiQueryContract.sponsorship.values, "Any"),
-      salaryOnly: readEnum(searchParams, "salary", jobsApiQueryContract.salary.values, "0") === "1",
-      leadershipOnly: readEnum(searchParams, "leadership", jobsApiQueryContract.leadership.values, "0") === "1",
-      minimumSalary: readEnum(searchParams, "minSalary", jobsApiQueryContract.minSalary.values, "Any"),
-      seniority: readEnum(searchParams, "seniority", jobsApiQueryContract.seniority.values, "All"),
-      roleFamily: readEnum(searchParams, "family", jobsApiQueryContract.family.values, "All"),
-      freshness: readEnum(searchParams, "freshness", jobsApiQueryContract.freshness.values, "Any"),
-      sort: readEnum(searchParams, "sort", jobsApiQueryContract.sort.values, jobsApiQueryContract.sort.default)
-    }
+    limit: readInteger(searchParams, "limit", defaultLimit),
+    filters,
+    appliedFilters: toAppliedFilters(filters)
   };
 }
 
@@ -186,8 +210,12 @@ function validateValue(
   }
 }
 
-function readInteger(searchParams: URLSearchParams, key: "page" | "limit") {
-  return Number(searchParams.get(key)?.trim() ?? jobsApiQueryContract[key].default);
+function readInteger(
+  searchParams: URLSearchParams,
+  key: "page" | "limit",
+  fallback: number = jobsApiQueryContract[key].default
+) {
+  return Number(searchParams.get(key)?.trim() ?? fallback);
 }
 
 function readText(searchParams: URLSearchParams, key: "q" | "location") {

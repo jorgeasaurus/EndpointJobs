@@ -13,6 +13,7 @@ import {
   getJobPath,
   getJobsDirectoryPath,
   jobsDirectoryPageSize as jobsPerPage,
+  rssFeedAlternates,
   siteUrl
 } from "../site-metadata";
 
@@ -45,7 +46,7 @@ export async function generateMetadata({ searchParams }: DirectoryPageProps): Pr
   return {
     title,
     description: `${page > 1 ? `Page ${page}: ` : ""}Browse active endpoint engineering jobs by title, company, and location. Explore Jamf, Intune, macOS, and Windows roles in the jobs directory.`,
-    alternates: { canonical },
+    alternates: { canonical, types: rssFeedAlternates() },
     robots: { index: true, follow: true }
   };
 }
