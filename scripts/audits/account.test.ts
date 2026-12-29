@@ -175,8 +175,34 @@ const routes = importWithStubs<typeof import("./fixtures/account-routes")>(
   { "@/lib/account/require-user": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url) }
 );
 
-function jsonRequest(method: "POST" | "PUT", body: unknown) {
-  return new Request("http://board.test/api/account", { method, body: JSON.stringify(body) });
+function jsonRequest(
+  method: "POST" | "PUT",
+  body: unknown,
+  headers: Record<string, string> = {}
+) {
+  return new Request("http://board.test/api/account", {
+    method,
+    headers: {
+      host: "board.test",
+      origin: "http://board.test",
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+      ...headers
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function sameOriginDeleteRequest(headers: Record<string, string> = {}) {
+  return new Request("http://board.test/api/account/views", {
+    method: "DELETE",
+    headers: {
+      host: "board.test",
+      origin: "http://board.test",
+      "sec-fetch-site": "same-origin",
+      ...headers
+    }
+  });
 }
 
 test("the preference and view routes write for the session user, whatever the body names", async () => {
@@ -209,4 +235,55 @@ test("the views route needs a job id, and both write routes need a session", asy
     setSignedIn(true);
   }
   assert.deepEqual(writes, []);
+});
+
+test("account mutation routes reject cross-origin, missing-origin, same-site, and non-JSON requests", async () => {
+  const { deleteViews, postView, putPreferences, writes } = await routes;
+  writes.length = 0;
+
+  assert.equal((await putPreferences(jsonRequest("PUT", {}, { origin: "https://evil.example" }))).status, 403);
+  assert.equal((await postView(jsonRequest("POST", { jobId: "job-3" }, { "sec-fetch-site": "same-site" }))).status, 403);
+  assert.equal((await postView(jsonRequest("POST", { jobId: "job-3" }, { "content-type": "text/plain" }))).status, 415);
+  assert.equal((await putPreferences(new Request("http://board.test/api/account/preferences", {
+    method: "PUT",
+    headers: { host: "board.test", "content-type": "application/json" },
+    body: "{}"
+  }))).status, 403);
+  assert.equal((await deleteViews(sameOriginDeleteRequest({ origin: "https://sub.board.test", "sec-fetch-site": "same-site" }))).status, 403);
+  assert.deepEqual(writes, []);
+
+  assert.equal((await deleteViews(sameOriginDeleteRequest())).status, 200);
+  assert.equal(writes.length, 1);
+
+  for (const file of [
+    "../../src/app/api/account/delete/route.ts",
+    "../../src/app/api/account/saved/route.ts",
+    "../../src/app/api/account/views/route.ts",
+    "../../src/app/api/account/preferences/route.ts"
+  ]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /rejectCrossOriginMutation/, `${file} must guard mutations with rejectCrossOriginMutation`);
+  }
+});
+
+test("account export fails with 500 when any of the four Supabase queries errors", async () => {
+  const { getAccountExport, resetQueryErrors, setQueryError } = await routes;
+  resetQueryErrors();
+
+  const ok = await getAccountExport();
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  const exported = await ok.json() as Record<string, unknown>;
+  assert.deepEqual(Object.keys(exported), ["exportedAt", "profile", "preferences", "savedJobs", "jobViews"]);
+
+  for (const table of ["profiles", "user_preferences", "saved_jobs", "job_views"]) {
+    setQueryError(table, { message: `${table} failed` });
+    try {
+      const failed = await getAccountExport();
+      assert.equal(failed.status, 500, `expected 500 when ${table} query fails`);
+      assert.equal(failed.headers.get("cache-control"), "no-store", `expected no-store on ${table} error`);
+    } finally {
+      resetQueryErrors();
+    }
+  }
 });

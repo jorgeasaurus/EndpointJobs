@@ -33,13 +33,24 @@ test("session refresh skips the jobs API, MCP, and static assets", () => {
   }
 });
 
-test("session refresh still runs for the board and auth callback", () => {
-  for (const pathname of ["/", "/board", "/jobs", "/jobs/example", "/privacy", "/auth/callback", "/api-docs"]) {
+test("session refresh still runs for the board, auth callback, and saved board API", () => {
+  for (const pathname of [
+    "/",
+    "/board",
+    "/jobs",
+    "/jobs/example",
+    "/privacy",
+    "/auth/callback",
+    "/api-docs",
+    "/api/board/saved",
+    "/api/board/saved/map",
+    "/api/account/export"
+  ]) {
     assert.equal(skipsSessionRefresh(pathname), false, pathname);
   }
 });
 
-test("proxy matcher excludes the jobs API, MCP, and static files", () => {
+test("proxy matcher excludes public APIs and static files while keeping /api/board/saved*", () => {
   const source = readFileSync(new URL("../../proxy.ts", import.meta.url), "utf8");
   assert.match(source, /api\/jobs/);
   assert.match(source, /api\/board/);
@@ -48,6 +59,19 @@ test("proxy matcher excludes the jobs API, MCP, and static files", () => {
   assert.match(source, /mcp/);
   assert.match(source, /_next\/static/);
   assert.match(source, /export async function proxy/);
+
+  const matcherMatch = source.match(/matcher:\s*\[\s*(?:\/\*[\s\S]*?\*\/\s*)?"([^"]+)"/);
+  assert.ok(matcherMatch?.[1], "proxy matcher string not found");
+  const pattern = new RegExp(`^${matcherMatch[1].replace(/\\\\/g, "\\")}$`);
+  for (const included of ["/board", "/api/board/saved", "/api/board/saved/map", "/api/account/delete"]) {
+    assert.equal(pattern.test(included), true, `expected proxy matcher to include ${included}`);
+  }
+  for (const excluded of ["/api/jobs", "/api/board", "/api/board/map", "/api/board/listings/example", "/api/mcp", "/api/visits"]) {
+    assert.equal(pattern.test(excluded), false, `expected proxy matcher to exclude ${excluded}`);
+  }
+
+  const requireUserSource = readFileSync(new URL("../account/require-user.ts", import.meta.url), "utf8");
+  assert.match(requireUserSource, /fetchWithAuthDeadline/);
 });
 
 test("a non-token request with a session cookie still gets an abort signal", () => {

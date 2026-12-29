@@ -1,10 +1,15 @@
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { fetchWithAuthDeadline } from "@/lib/supabase/session-refresh";
 
 export async function requireAccountUser() {
   if (!isSupabaseConfigured()) return null;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return null;
-  return { supabase, user: data.user };
+  const supabase = await createClient({ fetch: fetchWithAuthDeadline });
+  try {
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return null;
+    return { supabase, user: data.user };
+  } catch {
+    return null;
+  }
 }

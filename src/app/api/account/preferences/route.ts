@@ -1,9 +1,13 @@
 import { decodePreferences, preferenceRow } from "@/lib/account/preferences";
 import { requireAccountUser } from "@/lib/account/require-user";
+import { rejectCrossOriginMutation } from "@/lib/auth/same-origin";
 
 // The body is the encoded preferences record the board saves. Unknown keys are
 // dropped and missing ones take their defaults, so `{}` stores the defaults.
 export async function PUT(request: Request) {
+  const rejected = rejectCrossOriginMutation(request, { requireJson: true });
+  if (rejected) return rejected;
+
   const session = await requireAccountUser();
   if (!session) return Response.json({ error: "Sign in required" }, { status: 401 });
 

@@ -545,7 +545,10 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertIncludes(sources.reactDoctorWorkflow, "pull_request");
     assertIncludes(sources.reactDoctorWorkflow, "push");
     assertIncludes(sources.reactDoctorWorkflow, "branches: [\"main\"]");
-    assertIncludes(sources.reactDoctorWorkflow, "millionco/react-doctor@v2");
+    assertTruthy(
+      /millionco\/react-doctor@[0-9a-f]{40}\b/.test(sources.reactDoctorWorkflow),
+      "react-doctor workflow pins millionco/react-doctor to a full commit SHA"
+    );
     assertIncludes(sources.reactDoctorWorkflow, "cancel-in-progress: true");
   });
 
