@@ -1,3 +1,4 @@
+import { unitedStatesNames } from "@/lib/location-context";
 import { foldDiacritics } from "@/lib/text";
 
 type Country = {
@@ -14,8 +15,6 @@ type Country = {
    */
   usStateWins: "everywhere" | "pins" | "city-pins" | "never";
 };
-
-export const unitedStatesNames = ["united states", "usa", "us", "united states of america"] as const;
 
 // The first row found in a text wins, so the order matters.
 const countryRows = [

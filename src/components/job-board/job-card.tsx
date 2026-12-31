@@ -10,7 +10,6 @@ import { PostedDate, SourceLabels } from "@/components/job-labels";
 import { SaveButton } from "@/components/save-button";
 import type { BoardListing } from "@/lib/board-page";
 import { salaryLabelWithCurrency } from "@/lib/currency";
-import { presentSalary } from "@/lib/job-trust";
 import { isBoilerplateListingText, presentSummary } from "@/lib/listing-copy";
 import { getJobWorkplace } from "@/lib/workplace";
 
@@ -32,8 +31,7 @@ type JobCardProps = {
 
 export function JobCard(props: JobCardProps) {
   const { isViewed, job, query } = props;
-  const salary = presentSalary(job);
-  const salaryLabel = salary && salaryLabelWithCurrency(salary);
+  const salaryLabel = job.salary && salaryLabelWithCurrency(job.salary);
   const summary = isBoilerplateListingText(job.summary) ? "" : presentSummary(job.summary);
 
   return (
@@ -58,7 +56,7 @@ export function JobCard(props: JobCardProps) {
             <BriefcaseBusiness size={16} aria-hidden="true" />
             <HighlightedText query={query} text={job.company} />
           </p>
-          {salary ? (
+          {job.salary ? (
             <span aria-label={`Salary ${salaryLabel}`} className="salary-pill" role="group">
               {salaryLabel}
             </span>

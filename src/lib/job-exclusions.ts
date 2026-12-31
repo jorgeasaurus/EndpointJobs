@@ -1,7 +1,7 @@
 import type { Job } from "../types/job";
 import { serpApiJobSourceName } from "./job-sources";
 
-const excludedJobSourceUrls = new Set([
+const excludedJobSourceUrls = [
   "https://www.adzuna.com/details/5763079616",
   // Confirmed HTTP 404/410 or ATS removal in docs/link-audit-60.json (2026-09-23).
   "https://aidevboard.com/job/6ed45b53-3ebe-41a1-9dcf-a596a72d3249",
@@ -32,7 +32,7 @@ const excludedJobSourceUrls = new Set([
   "https://www.learn4good.com/jobs/hayden/idaho/management_and_managerial/5474818869/e/",
   "https://www.learn4good.com/jobs/seattle/washington/info_technology/5452191450/e/",
   "https://www.learn4good.com/jobs/winchester/kentucky/info_technology/5464418001/e/"
-].map(normalizeJobSourceUrl));
+];
 
 const sourceFreshnessRules: Partial<
   Record<Job["source"], { maxFetchedAgeDays: number; maxPostedAgeDays?: number }>
@@ -52,18 +52,17 @@ export function isSourceFreshnessExpired(job: Job, now = new Date()) {
 export function isExcludedJobSourceUrl(sourceUrl: string | undefined, additionalSourceUrls?: Iterable<string>) {
   const url = normalizeJobSourceUrl(sourceUrl);
   if (!url) return false;
-  return excludedJobSourceUrls.has(url)
+  return normalizedUrls(excludedJobSourceUrls).has(url)
     || (additionalSourceUrls !== undefined && normalizedUrls(additionalSourceUrls).has(url));
 }
 
-let lastAdditional: { source: Iterable<string>; urls: ReadonlySet<string | undefined> } | undefined;
+const urlSets = new WeakMap<Iterable<string>, ReadonlySet<string | undefined>>();
 
 /** Read once per list: a refresh checks every listing against the same one, which may be a one-time iterator. */
 function normalizedUrls(source: Iterable<string>) {
-  if (lastAdditional?.source !== source) {
-    lastAdditional = { source, urls: new Set([...source].map(normalizeJobSourceUrl)) };
-  }
-  return lastAdditional.urls;
+  const urls = urlSets.get(source) ?? new Set([...source].map(normalizeJobSourceUrl));
+  urlSets.set(source, urls);
+  return urls;
 }
 
 export function normalizeJobSourceUrl(value: string | undefined) {

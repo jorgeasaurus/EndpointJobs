@@ -1,5 +1,4 @@
-import { unitedStatesNames } from "@/lib/countries";
-import { hasUsLocationContext } from "@/lib/location-context";
+import { hasUsLocationContext, unitedStatesNames } from "@/lib/location-context";
 import { foldTokens } from "@/lib/text";
 
 // Only these spellings are shortened to a country. Others, such as "Peru" in "Peru, IL", stay as listed.

@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ZodMiniType } from "zod/mini";
 
 import type { AccountSource } from "@/lib/auth/session";
 import type { BoardMapJob, BoardPage } from "@/lib/board-page";
 import { isKnownCrawler } from "@/lib/known-crawler";
-import { boardMapSchema, boardPageSchema } from "./board-payload";
+import { readBoardMap, readBoardPage } from "./board-payload";
 import type { FilterState } from "./filter-model";
 import { filterStateToBoardSearchParams } from "./filter-url";
 
@@ -58,10 +57,10 @@ export function boardUsesInitialPage(isInitial: boolean, userAgent: string) {
 
 type BoardQuery = { attempt: number; filters: FilterState; page: number; saved: BoardSavedQuery };
 
-type Endpoint<Payload> = { suffix: string; schema: ZodMiniType<Payload> };
+type Endpoint<Payload> = { suffix: string; read: (body: unknown) => Payload };
 
-const pageEndpoint: Endpoint<BoardPage> = { suffix: "", schema: boardPageSchema };
-const mapEndpoint: Endpoint<{ jobs: BoardMapJob[] }> = { suffix: "/map", schema: boardMapSchema };
+const pageEndpoint: Endpoint<BoardPage> = { suffix: "", read: readBoardPage };
+const mapEndpoint: Endpoint<{ jobs: BoardMapJob[] }> = { suffix: "/map", read: readBoardMap };
 
 type Answer<Payload> = {
   /** The query that settled last, as JSON. */
@@ -102,11 +101,11 @@ function useBoardFetch<Payload>(query: BoardQuery | null, endpoint: Endpoint<Pay
   return { loaded, stale, status: answer.key === key ? answer.status : "loading" } as const;
 }
 
-async function fetchPayload<Payload>(query: BoardQuery, { suffix, schema }: Endpoint<Payload>, signal: AbortSignal) {
+async function fetchPayload<Payload>(query: BoardQuery, { suffix, read }: Endpoint<Payload>, signal: AbortSignal) {
   const { path, params } = boardResultsRequest(query.filters, query.page, query.saved);
   const response = await fetch(`${path}${suffix}?${params}`, { signal });
   if (!response.ok) throw new Error(`Board query failed (${response.status})`);
-  return schema.parse(await response.json());
+  return read(await response.json());
 }
 
 const countUp = (count: number) => count + 1;

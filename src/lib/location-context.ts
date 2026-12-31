@@ -1,4 +1,4 @@
-import { unitedStatesNames } from "@/lib/countries";
+export const unitedStatesNames = ["united states", "usa", "us", "united states of america"] as const;
 
 // These functions accept foldTokens() output: lowercase words with single spaces.
 const usStates: Record<string, string> = {
