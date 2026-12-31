@@ -47,26 +47,32 @@ const amazonJob = z.object({
   employmentType: raw.job_schedule_type
 }));
 
+type Site = { name: string; url: string; queries: string[] };
 type SiteSearch = { name: string; url: string; query: string };
 
+function parseSite(envKey: string, entry: string): Site {
+  const [name, url, queries] = entry.split("|");
+  if (!name || !url || !queries) throw new Error(`Invalid ${envKey} entry: ${entry}`);
+  return { name: cleanText(name), url: cleanText(url), queries: queries.split(";").map(cleanText).filter(Boolean) };
+}
+
 /** Reads `Name|url|query;query` entries separated by `;;` and returns one search per query. */
-function siteSearches(envKey: string, defaultSite: string): SiteSearch[] {
-  const entries = (process.env[envKey] || defaultSite).split(";;").map((entry) => entry.trim()).filter(Boolean);
-  return entries.flatMap((entry) => {
-    const [name, url, queries] = entry.split("|");
-    if (!name || !url || !queries) throw new Error(`Invalid ${envKey} entry: ${entry}`);
-    return queries.split(";").map(cleanText).filter(Boolean)
-      .map((query) => ({ name: cleanText(name), url: cleanText(url), query }));
-  });
+function siteSearches(envKey: string, defaultSite: Site): SiteSearch[] {
+  const configured = process.env[envKey];
+  const sites = configured
+    ? configured.split(";;").map((entry) => entry.trim()).filter(Boolean).map((entry) => parseSite(envKey, entry))
+    : [defaultSite];
+  return sites.flatMap(({ name, url, queries }) => queries.map((query) => ({ name, url, query })));
 }
 
 const describeSearch = ({ name, query }: SiteSearch) => `${name} query ${query}`;
 
 const jibeJob = z.object({
   data: z.object({
-    slug: required, title: required, req_id: text, description: text, location_name: text, full_location: text,
-    short_location: text, location_type: text, categories: names, tags2: texts, tags4: texts, employment_type: text,
-    hiring_organization: text, source: text, posted_date: date, update_date: date, create_date: date, apply_url: text
+    slug: required, title: required, req_id: required.optional().catch(undefined), description: text,
+    location_name: text, full_location: text, short_location: text, location_type: text, categories: names,
+    tags2: texts, tags4: texts, employment_type: text, hiring_organization: text, source: text, posted_date: date,
+    update_date: date, create_date: date, apply_url: text
   })
 }).transform(({ data }) => data);
 
@@ -74,7 +80,7 @@ function jibeCandidate(raw: z.output<typeof jibeJob>, { name, url, query }: Site
   const sourceUrl = new URL(`/jobs/${encodeURIComponent(raw.slug)}`, url).toString();
 
   return {
-    id: buildProviderJobId("jibe", name, raw.req_id || raw.slug, sourceUrl),
+    id: buildProviderJobId("jibe", name, raw.req_id ?? raw.slug, sourceUrl),
     title: raw.title,
     company: cleanText(raw.hiring_organization ?? raw.source) || name,
     location: raw.location_name ?? raw.full_location ?? raw.short_location,
@@ -163,8 +169,11 @@ export const companyAtsProviders = [
     fetchJobs: async ({ url, fetchedAt }) => collectJobs({
       label: "Jibe",
       fetchedAt,
-      targets: siteSearches("JOB_JIBE_SITES",
-        `McGraw Hill|${url}|Endpoint Engineering Lead;Endpoint Engineer;Jamf;Intune`),
+      targets: siteSearches("JOB_JIBE_SITES", {
+        name: "McGraw Hill",
+        url,
+        queries: ["Endpoint Engineering Lead", "Endpoint Engineer", "Jamf", "Intune"]
+      }),
       describe: describeSearch,
       onFailure: { kind: "abort" },
       load: async (search) => (await fetchJson(
@@ -179,8 +188,11 @@ export const companyAtsProviders = [
     fetchJobs: async ({ url, fetchedAt }) => collectJobs({
       label: "Activate",
       fetchedAt,
-      targets: siteSearches("JOB_ACTIVATE_SITES",
-        `Cardinal Health|${url}|Senior Engineer, IT Client Services;IT Client Services;Endpoint`),
+      targets: siteSearches("JOB_ACTIVATE_SITES", {
+        name: "Cardinal Health",
+        url,
+        queries: ["Senior Engineer, IT Client Services", "IT Client Services", "Endpoint"]
+      }),
       describe: describeSearch,
       onFailure: { kind: "abort" },
       load: searchActivate

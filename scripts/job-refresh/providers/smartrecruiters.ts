@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { collectJobs, type SourceCandidate } from "../collect";
+import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -10,7 +10,6 @@ import {
   cleanUrl,
   deriveTools,
   formatProviderError,
-  getCsvConfig,
   getJobStaleDays,
   getPositiveInteger,
   isEndpointRelevant,
@@ -19,6 +18,7 @@ import {
   parseDateLike
 } from "../shared";
 import { flag, nested, required, rows, text } from "../wire";
+import { eachBoard, requiredList } from "./ats-boards";
 
 const defaultCompanies = ["Continental", "BoschGroup"];
 const defaultQueries = [
@@ -44,7 +44,7 @@ const label = z.object({ label: text }).optional().catch(undefined);
 
 // Fields stay optional so that a sparse detail never blanks what the listing said.
 const smartPosting = z.object({
-  id: required, name: required, applyUrl: text, releasedDate: date,
+  id: required.transform(cleanText).pipe(z.string().min(1)), name: required, applyUrl: text, releasedDate: date,
   company: z.object({ name: text, identifier: text }).optional().catch(undefined),
   location: z.object({
     city: text, region: text, country: text, fullLocation: text, remote: flag, hybrid: flag, hybridDescription: text
@@ -80,9 +80,13 @@ async function searchPostings(postingsUrl: string, company: string, query: strin
   return postings;
 }
 
+function isStale({ releasedDate }: SmartPosting, fetchedAt: Date) {
+  return releasedDate !== undefined && addDays(new Date(releasedDate), staleDays) < fetchedAt;
+}
+
 /** Details cost one request each, so only listings that could be published get one. */
 function deservesDetail(posting: SmartPosting, fetchedAt: Date) {
-  if (posting.releasedDate && addDays(new Date(posting.releasedDate), staleDays) < fetchedAt) return false;
+  if (isStale(posting, fetchedAt)) return false;
 
   const title = normalizeSearchText(posting.name);
   const listing = normalizeSearchText([posting.name, ...labelsOf(posting)].join(" "));
@@ -104,7 +108,7 @@ async function withDetail(posting: SmartPosting, postingsUrl: string, company: s
 
 async function loadCompany(baseUrl: string, company: string, fetchedAt: Date) {
   const postingsUrl = buildUrl(baseUrl, {}, `${encodeURIComponent(company)}/postings`);
-  const queries = getCsvConfig("JOB_SMARTRECRUITERS_QUERIES", defaultQueries);
+  const queries = requiredList("JOB_SMARTRECRUITERS_QUERIES", defaultQueries);
   const postings = new Map<string, SmartPosting>();
   const failures: string[] = [];
 
@@ -122,7 +126,8 @@ async function loadCompany(baseUrl: string, company: string, fetchedAt: Date) {
 
   const candidates: SourceCandidate[] = [];
   for (const posting of postings.values()) {
-    candidates.push(smartCandidate(await withDetail(posting, postingsUrl, company), company));
+    const detailed = await withDetail(posting, postingsUrl, company);
+    if (!isStale(detailed, fetchedAt)) candidates.push(smartCandidate(detailed, company));
   }
   return candidates;
 }
@@ -140,7 +145,6 @@ function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
     location,
     workplace: postedWorkplace(raw.location, location),
     postedAt: raw.releasedDate,
-    lifetime: { kind: "capped", at: undefined },
     source: "SmartRecruiters",
     sourceUrl,
     attributionLabel: `SmartRecruiters / ${company}`,
@@ -155,11 +159,12 @@ function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
   };
 }
 
+/** Empty when the posting names a blank employer, which has no public page. */
 function postingUrl({ id, applyUrl, company }: SmartPosting, companyId: string, title: string) {
   const owner = company?.identifier ?? companyId;
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return cleanUrl(applyUrl)
-    ?? `https://jobs.smartrecruiters.com/${encodeURIComponent(owner)}/${encodeURIComponent(id)}-${slug}`;
+    ?? (owner && `https://jobs.smartrecruiters.com/${encodeURIComponent(owner)}/${encodeURIComponent(id)}-${slug}`);
 }
 
 function formatPlace(place: SmartPosting["location"]) {
@@ -189,12 +194,5 @@ export const smartRecruitersProvider: ProviderAdapter<"smartrecruiters"> = {
   id: "smartrecruiters",
   displayName: "SmartRecruiters",
   defaultUrl: "https://api.smartrecruiters.com/v1/companies",
-  fetchJobs: ({ url, fetchedAt }) => collectJobs({
-    label: "SmartRecruiters",
-    fetchedAt,
-    targets: getCsvConfig("JOB_SMARTRECRUITERS_COMPANIES", defaultCompanies),
-    describe: (company) => company,
-    onFailure: { kind: "skip" },
-    load: (company) => loadCompany(url, company, fetchedAt)
-  })
+  fetchJobs: eachBoard("SmartRecruiters", "JOB_SMARTRECRUITERS_COMPANIES", defaultCompanies, loadCompany)
 };

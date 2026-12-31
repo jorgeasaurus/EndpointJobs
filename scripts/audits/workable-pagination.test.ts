@@ -75,3 +75,33 @@ test("Workable keeps verified open listings fresh without changing their publica
   assert.equal(openJob?.postedAt, "2026-06-01T00:00:00.000Z");
   assert.ok(Date.parse(openJob!.staleAfter) > fetchedAt.getTime());
 });
+
+test("Workable reads everything after the first bar of an account entry as its slug", async (t) => {
+  process.env.JOB_WORKABLE_ACCOUNTS = "Example|a|b";
+  const requested: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+    requested.push(new URL(String(url)).pathname);
+    return Response.json({ results: [job("ABC")] });
+  });
+  const [listed] = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
+  assert.deepEqual(requested, ["/api/v3/accounts/a%7Cb/jobs"]);
+  assert.equal(listed?.id, "workable-a|b-ABC");
+  assert.equal(listed?.company, "Example");
+});
+
+test("Workable reads a bare array as an account with no openings", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  assert.deepEqual(await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), []);
+});
+
+test("Workable keeps the listing when its detail names no job", async (t) => {
+  process.env.JOB_WORKABLE_FETCH_DETAILS = "true";
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, options?: RequestInit) => Response.json(
+    options?.method === "POST"
+      ? { results: [job("ABC")] }
+      : { title: "Endpoint Engineer", description: "Some other page about Kandji." }
+  ));
+  const [listed] = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
+  assert.equal(listed?.id, "workable-example-ABC");
+  assert.deepEqual(listed?.tools, ["Jamf", "Intune"]);
+});

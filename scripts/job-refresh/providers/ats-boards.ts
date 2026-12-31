@@ -7,7 +7,6 @@ import {
   cleanText,
   cleanUrl,
   formatProviderError,
-  formatSlugLabel,
   getCsvConfig,
   getPositiveInteger,
   inferWorkplace,
@@ -128,41 +127,55 @@ const defaultAshbyBoards = [
 ];
 
 // Only names that title-casing the slug would get wrong.
-const accountNames: Record<string, string | undefined> = {
-  a16z: "Andreessen Horowitz",
-  andurilindustries: "Anduril",
-  applied: "Applied Intuition",
-  archer56: "Archer",
-  boxinc: "Box",
-  brightonjones: "Brighton Jones",
-  "cylake-inc": "Cylake",
-  doordashusa: "DoorDash",
-  drweng: "DRW",
-  elevenlabs: "ElevenLabs",
-  "ent-security": "Ent",
-  feldinc: "Feld Entertainment",
-  hellofresh: "HelloFresh",
-  jumpcloud: "JumpCloud",
-  keepersecurity: "Keeper Security",
-  kymeratherapeutics: "Kymera Therapeutics",
-  langchain: "LangChain",
-  matchgroup: "Match Group",
-  mongodb: "MongoDB",
-  mrbeastyoutube: "MrBeast",
-  obsidiansecurity: "Obsidian Security",
-  openai: "OpenAI",
-  pagerduty: "PagerDuty",
-  riotgames: "Riot Games",
-  rocketlab: "Rocket Lab",
-  scaleai: "Scale AI",
-  snorkelai: "Snorkel AI",
-  sonyinteractiveentertainmentglobal: "PlayStation",
-  sumup: "SumUp",
-  thetradedesk: "The Trade Desk",
-  wizinc: "Wiz"
-};
+const accountNames = new Map([
+  ["a16z", "Andreessen Horowitz"],
+  ["andurilindustries", "Anduril"],
+  ["applied", "Applied Intuition"],
+  ["archer56", "Archer"],
+  ["boxinc", "Box"],
+  ["brightonjones", "Brighton Jones"],
+  ["cylake-inc", "Cylake"],
+  ["doordashusa", "DoorDash"],
+  ["drweng", "DRW"],
+  ["elevenlabs", "ElevenLabs"],
+  ["ent-security", "Ent"],
+  ["feldinc", "Feld Entertainment"],
+  ["hellofresh", "HelloFresh"],
+  ["jumpcloud", "JumpCloud"],
+  ["keepersecurity", "Keeper Security"],
+  ["kymeratherapeutics", "Kymera Therapeutics"],
+  ["langchain", "LangChain"],
+  ["matchgroup", "Match Group"],
+  ["mongodb", "MongoDB"],
+  ["mrbeastyoutube", "MrBeast"],
+  ["obsidiansecurity", "Obsidian Security"],
+  ["openai", "OpenAI"],
+  ["pagerduty", "PagerDuty"],
+  ["riotgames", "Riot Games"],
+  ["rocketlab", "Rocket Lab"],
+  ["scaleai", "Scale AI"],
+  ["snorkelai", "Snorkel AI"],
+  ["sonyinteractiveentertainmentglobal", "PlayStation"],
+  ["sumup", "SumUp"],
+  ["thetradedesk", "The Trade Desk"],
+  ["wizinc", "Wiz"]
+]);
 
-const accountName = (slug: string) => accountNames[slug.toLowerCase()] ?? formatSlugLabel(slug);
+// Title-casing gets these right, but only from lower case, and an operator may write "OKTA".
+const titleCasedAccounts = new Set([
+  "anthropic", "automox", "cohere", "commvault", "cursor", "databricks", "datadog", "elastic", "instacart", "jamf",
+  "kaseya", "life360", "lyft", "okta", "perplexity", "robinhood", "samsara", "stripe", "tanium", "verkada",
+  "watershed", "zscaler"
+]);
+
+function accountName(slug: string) {
+  const key = slug.toLowerCase();
+  return accountNames.get(key) ?? (titleCasedAccounts.has(key) ? key : slug)
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
 
 const date = z.string().transform(parseDateLike).optional().catch(undefined);
 
@@ -172,15 +185,17 @@ const greenhouseJob = z.object({
 });
 
 function greenhouseCandidate(raw: z.output<typeof greenhouseJob>, board: string): SourceCandidate {
+  const title = cleanText(raw.title);
   const company = accountName(board);
   const location = cleanText(raw.location.name);
   const description = stripHtml(raw.content ?? "");
-  const sourceTags = [...raw.departments, ...raw.offices.flatMap((office) => [office.name, office.location])];
-  const evidence = withoutWorkplaceLookalikes([raw.title, company, ...sourceTags, description].join(" "));
+  const sourceTags = [...raw.departments, ...raw.offices.flatMap((office) => [office.name, office.location])]
+    .map(cleanText);
+  const evidence = withoutWorkplaceLookalikes([title, company, ...sourceTags, description].join(" "));
 
   return {
     id: `greenhouse-${board}-${raw.id}`,
-    title: raw.title,
+    title,
     company,
     location,
     workplace: locationWorkplace(location)
@@ -272,6 +287,8 @@ function ashbyCandidate(raw: z.output<typeof ashbyJob>, board: string): SourceCa
 
 type WorkableAccount = { name: string; slug: string };
 
+const shortcodeOf = ({ shortcode, id }: { shortcode?: string; id?: string }) => cleanText(shortcode ?? id);
+
 // Fields stay optional so that a sparse detail never blanks what the listing said.
 const workableJob = z.object({
   id: required.optional().catch(undefined), shortcode: text, title: required, url: text, published: date,
@@ -279,20 +296,21 @@ const workableJob = z.object({
   department: z.union([z.array(text).transform((parts) => parts.join("; ")), text]),
   type: text, workplace: text, remote: z.boolean().optional().catch(undefined),
   description: text, requirements: text, benefits: text
-});
+}).refine(shortcodeOf, "names no job");
 type WorkableJob = z.output<typeof workableJob>;
 
-const workablePage = z.object({ results: lenientList(workableJob), nextPage: text });
+// A bare array has always read as an account with no openings.
+const workablePage = z.object({ results: lenientList(workableJob), nextPage: text })
+  .or(z.array(z.unknown()).transform(() => ({ results: [], nextPage: undefined })));
 
-const shortcodeOf = (job: WorkableJob) => cleanText(job.shortcode ?? job.id);
-
-/** Reads a "slug" or "Display Name|slug" entry. */
+/** Reads a "slug" or "Display Name|slug" entry; only the first bar separates. */
 function workableAccount(entry: string): WorkableAccount {
-  const [first = "", second] = entry.split("|").map(cleanText);
-  const slug = (second ?? first).toLowerCase();
-  const name = second === undefined ? accountName(slug) : first;
-  if (!slug || !name) throw new Error(`Invalid JOB_WORKABLE_ACCOUNTS entry: ${entry}`);
-  return { name, slug };
+  const [first = "", ...rest] = entry.split("|");
+  const isNamed = rest.length > 0;
+  const label = cleanText(first);
+  const slug = cleanText(isNamed ? rest.join("|") : first).toLowerCase();
+  if (!slug || !label) throw new Error(`Invalid JOB_WORKABLE_ACCOUNTS entry: ${entry}`);
+  return { name: isNamed ? label : accountName(slug), slug };
 }
 
 async function fetchWorkableListings(baseUrl: string, slug: string) {
@@ -308,7 +326,7 @@ async function fetchWorkableListings(baseUrl: string, slug: string) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token })
     });
-    listings.push(...results.filter(shortcodeOf));
+    listings.push(...results);
     if (!nextPage) return listings;
     if (seenTokens.has(nextPage)) throw new Error("repeated pagination token");
     seenTokens.add(nextPage);
@@ -364,17 +382,29 @@ async function loadWorkableAccount(baseUrl: string, account: WorkableAccount) {
   return candidates;
 }
 
-type LoadBoard = (url: string, board: string) => Promise<SourceCandidate[]>;
+/** Reads a list setting. One holding only separators is a mistake, not a request for nothing. */
+export function requiredList(envKey: string, fallback: string[]) {
+  const values = getCsvConfig(envKey, fallback);
+  if (values.length === 0) throw new Error(`${envKey} is set but lists nothing`);
+  return values;
+}
+
+type LoadBoard = (url: string, board: string, fetchedAt: Date) => Promise<SourceCandidate[]>;
 
 /** Collects one public board per employer slug; a broken board never costs the others. */
-function eachBoard(label: string, envKey: string, boards: string[], load: LoadBoard): ProviderAdapter["fetchJobs"] {
-  return ({ url, fetchedAt }) => collectJobs({
+export function eachBoard(
+  label: string,
+  envKey: string,
+  boards: string[],
+  load: LoadBoard
+): ProviderAdapter["fetchJobs"] {
+  return async ({ url, fetchedAt }) => collectJobs({
     label,
     fetchedAt,
-    targets: getCsvConfig(envKey, boards),
+    targets: requiredList(envKey, boards),
     describe: (board) => board,
     onFailure: { kind: "skip" },
-    load: (board) => load(url, board)
+    load: (board) => load(url, board, fetchedAt)
   });
 }
 
@@ -416,7 +446,7 @@ export const atsBoardProviders = [
     fetchJobs: async ({ url, fetchedAt }) => collectJobs({
       label: "Workable",
       fetchedAt,
-      targets: getCsvConfig("JOB_WORKABLE_ACCOUNTS", ["BKF Engineers|bkfengineers"]).map(workableAccount),
+      targets: requiredList("JOB_WORKABLE_ACCOUNTS", ["BKF Engineers|bkfengineers"]).map(workableAccount),
       describe: ({ slug }) => slug,
       onFailure: { kind: "skip" },
       load: (account) => loadWorkableAccount(url, account)

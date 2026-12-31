@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { collectJobs, type SourceCandidate } from "../collect";
+import type { SourceCandidate } from "../collect";
 import { fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -9,11 +9,11 @@ import {
   cleanUrl,
   formatSlugLabel,
   fullAmountSalary,
-  getCsvConfig,
   normalizeEmploymentTypeLabel,
   parseDateLike
 } from "../shared";
 import { flag, lenientList, nested, required, rows, text, texts } from "../wire";
+import { eachBoard } from "./ats-boards";
 
 const defaultRecruiteeAccounts = [
   "callista",
@@ -51,8 +51,9 @@ type RecruiteeOffer = z.output<typeof recruiteeOffer>;
 function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandidate[] {
   const title = cleanText(raw.title);
   const company = cleanText(raw.company_name) || formatSlugLabel(account);
+  const slug = cleanText(raw.slug);
   const sourceUrl = cleanUrl(raw.careers_url)
-    ?? (raw.slug && `https://${encodeURIComponent(account)}.recruitee.com/o/${encodeURIComponent(raw.slug)}`);
+    ?? (slug && `https://${encodeURIComponent(account)}.recruitee.com/o/${encodeURIComponent(slug)}`);
   if (!sourceUrl) return [];
 
   const places = raw.locations.filter(Boolean);
@@ -99,16 +100,9 @@ export const recruiteeProvider: ProviderAdapter<"recruitee"> = {
   id: "recruitee",
   displayName: "Recruitee",
   defaultUrl: "https://{account}.recruitee.com/api/offers",
-  fetchJobs: ({ url, fetchedAt }) => collectJobs({
-    label: "Recruitee",
-    fetchedAt,
-    targets: getCsvConfig("JOB_RECRUITEE_ACCOUNTS", defaultRecruiteeAccounts),
-    describe: (account) => account,
-    onFailure: { kind: "skip" },
-    load: async (account) => (await fetchJson(
-      `Recruitee ${account}`,
-      url.replace("{account}", encodeURIComponent(account)),
-      z.object({ offers: rows(recruiteeOffer) })
-    )).offers.flatMap((offer) => recruiteeCandidate(offer, account))
+  fetchJobs: eachBoard("Recruitee", "JOB_RECRUITEE_ACCOUNTS", defaultRecruiteeAccounts, async (baseUrl, account) => {
+    const url = baseUrl.replace("{account}", encodeURIComponent(account));
+    const { offers } = await fetchJson(`Recruitee ${account}`, url, z.object({ offers: rows(recruiteeOffer) }));
+    return offers.flatMap((offer) => recruiteeCandidate(offer, account));
   })
 };

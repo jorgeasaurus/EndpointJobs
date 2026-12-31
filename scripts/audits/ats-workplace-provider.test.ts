@@ -138,3 +138,19 @@ test("Greenhouse preserves encoded template placeholders through provider and jo
   assert.ok(job?.description?.includes("<device> and <policy>"));
   assert.ok(!job?.description?.includes("<p>"));
 });
+
+test("Greenhouse ignores workplace lookalikes whose words are joined by an encoded space", async (t) => {
+  const listings = [
+    { title: "Remote&nbsp;Support Endpoint Engineer" },
+    { title: "Endpoint Engineer", departments: [{ name: "Remote&nbsp;IT&nbsp;Support" }] },
+    { title: "Endpoint Engineer", departments: [{ name: "Exchange&nbsp;(Hybrid)" }] },
+    { title: "Endpoint Engineer", departments: [{ name: "Hybrid&nbsp;Work" }] }
+  ];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ jobs: listings.map((listing, index) => ({
+    ...listing, id: index + 1, absolute_url: `https://job-boards.greenhouse.io/test/jobs/${index}`,
+    updated_at: "2026-09-11T00:00:00Z", content: "Manage Intune and Jamf endpoints."
+  })) }));
+  const provider = atsBoardProviders.find((provider) => provider.id === "greenhouse")!;
+  const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
+  assert.deepEqual(jobs.map((job) => job?.workplace), ["Unknown", "Unknown", "Unknown", "Hybrid"]);
+});
