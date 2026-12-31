@@ -34,6 +34,8 @@ const inputFormats = {
 /** On these actions `updated_at` is the time of the action, not of the push that set the head. */
 const actionsWithoutPush = ["ready_for_review", "reopened"];
 const pushActivityTypes = ["push", "force_push", "branch_creation"];
+/** GitHub leaves the state out of some review payloads. */
+const submittedReviewState = /^(?:approved|changes_requested|commented|dismissed)?$/i;
 
 const limitSources = {
   review: "review",
@@ -95,28 +97,35 @@ export async function runReviewFallback(options) {
 async function reviewHead({ now = Date.now, ...options }, notes) {
   const malformed = Object.keys(inputFormats).filter((name) => !inputFormats[name].test(options[name]));
   if (malformed.length > 0) throw new Error(`Missing or malformed: ${malformed.join(", ")}`);
-  const { token, contentsToken, repo, prNumber, headRef, headPushedAt, action } = options;
+  const { token, repo, prNumber } = options;
   const { github = createGithubClient({ token, repo }) } = options;
-  const { contentsGithub = createGithubClient({ token: contentsToken, repo }) } = options;
   const headSha = options.headSha.toLowerCase();
-  const requestedAtMs = now();
+  const run = { ...options, github, headSha, now, requestedAtMs: now() };
 
-  const poll = { ...options, github, headSha, now, requestedAtMs };
-  const unavailable = await requestCopilot(github, prNumber) ?? await waitForCopilot(poll, notes);
+  const unavailable = await requestCopilot(github, prNumber) ?? await waitForCopilot(run, notes);
   if (!unavailable) return { outcome: "copilot-reviewed", log: `Copilot reviewed ${headSha}.` };
 
-  const issueComments = await listAll(github, `/issues/${prNumber}/comments`);
-  const eventAtMs = Date.parse(headPushedAt) || requestedAtMs;
-  const headPushedAtMs = actionsWithoutPush.includes(action)
-    ? await findPushTime(contentsGithub, headRef, headSha)
-    : eventAtMs;
-  if (bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs })) {
+  if (await isBugbotRequested(run)) {
     const log = `Copilot unavailable (${unavailable}). bugbot run already covers ${headSha}.`;
     return { outcome: "bugbot-already-requested", reason: unavailable, log };
   }
-  await send(github, "POST", `/issues/${prNumber}/comments`, { body: BUGBOT_COMMENT_BODY });
+  const posted = await send(github, "POST", `/issues/${prNumber}/comments`, { body: BUGBOT_COMMENT_BODY });
+  // Bugbot reacts only to the exact comment.
+  if (!isExactBugbotBody(posted.body?.body ?? BUGBOT_COMMENT_BODY)) {
+    throw new Error("Bugbot comment was stored with an unexpected body");
+  }
   const log = `Copilot unavailable (${unavailable}). Posted bugbot run for ${headSha}.`;
   return { outcome: "bugbot-triggered", reason: unavailable, log };
+}
+
+async function isBugbotRequested({ github, prNumber, headSha, action, headPushedAt, requestedAtMs, ...options }) {
+  const issueComments = await listAll(github, `/issues/${prNumber}/comments`);
+  const headPushedAtMs = actionsWithoutPush.includes(action)
+    ? await findPushTime(options, headSha)
+    : Date.parse(headPushedAt) || requestedAtMs;
+  const { known, requested } = bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs });
+  if (!known) throw new Error(`GET /activity did not include a push timestamp for ${headSha}`);
+  return requested;
 }
 
 /** @returns {Promise<string | undefined>} why Copilot cannot be asked, if it cannot */
@@ -146,7 +155,7 @@ async function waitForCopilot(options, notes) {
 
     const remaining = deadline - now();
     if (remaining <= 0) {
-      return [`no Copilot review for this head after ${pollTimeoutSeconds}s`, ...notes.slice(-1)].join(". ");
+      return [`no Copilot review for this head after ${Math.round(pollTimeoutSeconds)}s`, ...notes.slice(-1)].join(". ");
     }
     await sleep(Math.min(pollIntervalSeconds * 1000, remaining));
   }
@@ -165,9 +174,11 @@ export function classifyCopilotActivity({
   const isCopilot = ({ user }) => copilotLogin.test(user?.login);
   const reportsLimit = ({ body }) => indicatesUsageLimit(body);
   const headReviews = reviews.filter((review) =>
-    isCopilot(review) && review.commit_id === headSha && review.state !== "PENDING");
+    isCopilot(review) && isSameSha(review.commit_id, headSha) && submittedReviewState.test(review.state ?? ""));
   const isLimitedInline = reviewComments.some((comment) =>
-    isCopilot(comment) && [comment.commit_id, comment.original_commit_id].includes(headSha) && reportsLimit(comment));
+    isCopilot(comment)
+    && [comment.commit_id, comment.original_commit_id].some((sha) => isSameSha(sha, headSha))
+    && reportsLimit(comment));
   const isLimitedOnIssue = issueComments.some((comment) =>
     isCopilot(comment) && Date.parse(comment.created_at) >= requestedAtMs && reportsLimit(comment));
 
@@ -183,10 +194,18 @@ export function indicatesUsageLimit(body) {
   return usageLimitPatterns.some((pattern) => pattern.test(text));
 }
 
-/** A `bugbot run` comment covers this head when it was created at or after the head's push. */
+function isSameSha(sha, headSha) {
+  return sha?.toLowerCase() === headSha.toLowerCase();
+}
+
+/**
+ * A `bugbot run` comment covers this head when it was created at or after the head's push.
+ * @returns {{ known: boolean, requested: boolean }} `known` is false when the push time is not usable
+ */
 export function bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs }) {
-  return issueComments.some(({ body, created_at: createdAt }) =>
+  const requested = issueComments.some(({ body, created_at: createdAt }) =>
     isExactBugbotBody(body) && Date.parse(createdAt) >= headPushedAtMs);
+  return { known: Number.isFinite(headPushedAtMs), requested };
 }
 
 export function isExactBugbotBody(body) {
@@ -194,15 +213,19 @@ export function isExactBugbotBody(body) {
 }
 
 /** The committer date can be earlier than the push, so the push time comes from repository activity. */
-async function findPushTime(github, ref, headSha) {
-  const query = new URLSearchParams({ ref, per_page: "100", direction: "desc" });
+async function findPushTime({ contentsToken, contentsGithub, repo, headRef }, headSha) {
+  if (!contentsGithub && !contentsToken?.trim()) throw new Error("CONTENTS_TOKEN is not set");
+  if (!headRef?.trim()) throw new Error("HEAD_REF is required");
+  const github = contentsGithub ?? createGithubClient({ token: contentsToken, repo });
+  const query = new URLSearchParams({ ref: headRef.trim(), per_page: "100", direction: "desc" });
   for (let page = 0; page < 10; page += 1) {
-    const { body, headers } = await send(github, "GET", `/activity?${query}`);
-    const push = body.find((item) => item.after === headSha && pushActivityTypes.includes(item.activity_type));
+    const { items, headers } = await getList(github, `/activity?${query}`);
+    const push = items.find((item) =>
+      isSameSha(item.after, headSha) && pushActivityTypes.includes(item.activity_type));
     if (push) return Date.parse(push.timestamp);
 
     const cursor = /[?&]before=([^&>]+)[^,]*rel="next"/i.exec(headers?.link)?.[1];
-    if (!cursor) break;
+    if (!cursor || items.length === 0) break;
     query.set("before", decodeURIComponent(cursor));
   }
   throw new Error(`GET /activity did not include a push for ${headSha}`);
@@ -218,13 +241,23 @@ async function loadActivity(github, prNumber) {
 }
 
 async function listAll(github, path) {
-  const items = [];
+  const all = [];
+  const firstIds = new Set();
   for (let page = 1; page <= 20; page += 1) {
-    const { body } = await send(github, "GET", `${path}?per_page=100&page=${page}`);
-    items.push(...body);
-    if (body.length < 100) break;
+    const { items } = await getList(github, `${path}?per_page=100&page=${page}`);
+    // A server that ignores `page` would send the first page every time.
+    if (firstIds.has(items[0]?.id)) break;
+    firstIds.add(items[0]?.id);
+    all.push(...items);
+    if (items.length < 100) break;
   }
-  return items;
+  return all;
+}
+
+/** A proxy can answer 200 with a body that is not a list. */
+async function getList(github, path) {
+  const { body, headers } = await send(github, "GET", path);
+  return { items: Array.isArray(body) ? body.filter(Boolean) : [], headers };
 }
 
 async function send(github, method, path, body) {
@@ -246,6 +279,8 @@ export function createGithubClient({ token, repo, fetchImpl = globalThis.fetch }
           ...(body ? { "Content-Type": "application/json" } : {})
         },
         body: JSON.stringify(body)
+      }).catch((error) => {
+        throw new Error(`GitHub request failed: ${error?.message ?? "request failed"}`);
       });
       return {
         status: response.status,
@@ -261,7 +296,7 @@ function parseBody(text) {
   try {
     return JSON.parse(text);
   } catch {
-    return { message: text };
+    return { message: text.slice(0, 240) };
   }
 }
 
