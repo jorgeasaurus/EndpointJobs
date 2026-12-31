@@ -1,30 +1,11 @@
 import { filterJobs, type JobFilters } from "@/lib/job-filters";
-import {
-  jobsApiQueryContract,
-  type JobsApiAppliedFilters,
-  type JobsApiQueryDefinition
-} from "@/lib/jobs-api-contract";
+import { jobsApiQueryContract as contract, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
 import { isActiveJob } from "@/lib/jobs";
 import type { Job, JobsFeed } from "@/types/job";
 
-const queryDefinitions = new Map<string, JobsApiQueryDefinition>(Object.entries(jobsApiQueryContract));
-const queryValueSets = new Map<string, ReadonlySet<string>>();
-for (const [key, definition] of queryDefinitions) {
-  if (definition.kind === "enum" || definition.kind === "multi") {
-    queryValueSets.set(key, new Set(definition.values));
-  }
-}
+const queryDefinitions = new Map<string, JobsApiQueryDefinition>(Object.entries(contract));
 
-const jobsApiCacheControl = "public, s-maxage=3600, stale-while-revalidate=86400";
-
-export const jobsApiHeaders = {
-  "Access-Control-Allow-Headers": "Content-Type",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Origin": "*",
-  "Cache-Control": jobsApiCacheControl,
-  // Vercel applies this even when the framework replaces Cache-Control on a dynamic route.
-  "Vercel-CDN-Cache-Control": jobsApiCacheControl
-} as const;
+export type JobsApiAppliedFilters = ReturnType<typeof toAppliedFilters>;
 
 export type JobsApiError = {
   error: {
@@ -40,57 +21,42 @@ export type JobsApiCollection = {
   meta: { limit: number; page: number; total: number; totalPages: number; updatedAt: string };
 };
 
-export type JobsApiJobResponse = { data: Job; meta: { updatedAt: string } };
-
 export type JobsApiQueryResult =
   | { ok: true; body: JobsApiCollection }
   | { ok: false; body: JobsApiError; status: 400 };
 
-export type ParseJobsQueryOptions = {
-  defaultLimit?: number;
-  ignoreUnknownParams?: boolean;
-};
+export type JobsQuerySurface = { defaultLimit: number; unknownParams: "reject" | "ignore" };
 
-export type ParsedJobsQuery =
-  | { ok: false; errors: string[] }
-  | {
-      ok: true;
-      appliedFilters: JobsApiAppliedFilters;
-      filters: JobFilters;
-      limit: number;
-      page: number;
-    };
+export function queryJobs(feed: JobsFeed, searchParams: URLSearchParams, now = new Date()): JobsApiQueryResult {
+  const surface: JobsQuerySurface = { defaultLimit: contract.limit.default, unknownParams: "reject" };
+  return answerJobsQuery(searchParams, surface, feed.updatedAt, (filters) => (
+    filterJobs(feed.jobs.filter((job) => isActiveJob(job, now)), filters, now)
+  ));
+}
 
-export function queryJobs(
-  feed: JobsFeed,
+/** Validates the query, then pages through the jobs that `select` returns for its filters. */
+export function answerJobsQuery(
   searchParams: URLSearchParams,
-  now = new Date()
+  surface: JobsQuerySurface,
+  updatedAt: string,
+  select: (filters: JobFilters) => Job[]
 ): JobsApiQueryResult {
-  const parsed = parseJobsQuery(searchParams);
-  if (!parsed.ok) {
-    return { ok: false, status: 400, body: createJobsApiError("INVALID_QUERY", "One or more query parameters are invalid.", parsed.errors) };
+  const errors = [...new Set(searchParams.keys())].flatMap((key) => queryErrors(searchParams, key, surface));
+  if (errors.length > 0) {
+    const message = "One or more query parameters are invalid.";
+    return { ok: false, status: 400, body: createJobsApiError("INVALID_QUERY", message, errors) };
   }
 
-  const { page, limit, filters, appliedFilters } = parsed;
-  const filteredJobs = filterJobs(
-    feed.jobs.filter((job) => isActiveJob(job, now)),
-    filters,
-    now
-  );
-  const startIndex = (page - 1) * limit;
-
+  const filters = readFilters(searchParams);
+  const page = Number(searchParams.get("page") ?? contract.page.default);
+  const limit = Number(searchParams.get("limit") ?? surface.defaultLimit);
+  const jobs = select(filters);
   return {
     ok: true,
     body: {
-      data: filteredJobs.slice(startIndex, startIndex + limit),
-      filters: appliedFilters,
-      meta: {
-        page,
-        limit,
-        total: filteredJobs.length,
-        totalPages: Math.max(1, Math.ceil(filteredJobs.length / limit)),
-        updatedAt: feed.updatedAt
-      }
+      data: jobs.slice((page - 1) * limit, page * limit),
+      filters: toAppliedFilters(filters),
+      meta: { page, limit, total: jobs.length, totalPages: Math.max(1, Math.ceil(jobs.length / limit)), updatedAt }
     }
   };
 }
@@ -100,10 +66,10 @@ export function createJobsApiError(
   message: string,
   details?: string[]
 ): JobsApiError {
-  return { error: { code, message, ...(details ? { details } : {}) } };
+  return { error: { code, message, ...(details && { details }) } };
 }
 
-export function createJobResponse(feed: JobsFeed, job: Job): JobsApiJobResponse {
+export function createJobResponse(feed: JobsFeed, job: Job) {
   return { data: job, meta: { updatedAt: feed.updatedAt } };
 }
 
@@ -112,150 +78,108 @@ export function findActiveJob(feed: JobsFeed, id: string, now = new Date()) {
 }
 
 export function getJobsApiHeaders(cacheable = true) {
-  if (cacheable) return jobsApiHeaders;
+  const cacheControl = cacheable ? "public, s-maxage=3600, stale-while-revalidate=86400" : "no-store";
   return {
-    ...jobsApiHeaders,
-    "Cache-Control": "no-store",
-    "Vercel-CDN-Cache-Control": "no-store"
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": cacheControl,
+    // Vercel applies this even when the framework replaces Cache-Control on a dynamic route.
+    "Vercel-CDN-Cache-Control": cacheControl
   };
 }
 
-export function parseJobsQuery(
-  searchParams: URLSearchParams,
-  options: ParseJobsQueryOptions = {}
-): ParsedJobsQuery {
-  const {
-    defaultLimit = jobsApiQueryContract.limit.default,
-    ignoreUnknownParams = false
-  } = options;
-  const errors: string[] = [];
+function queryErrors(searchParams: URLSearchParams, key: string, { unknownParams }: JobsQuerySurface): string[] {
+  const definition = queryDefinitions.get(key);
+  if (!definition) return unknownParams === "reject" ? [`Unknown parameter: ${key}`] : [];
+  const [value = "", ...repeated] = searchParams.getAll(key);
+  if (repeated.length > 0) return [`Parameter may only be specified once: ${key}`];
+  return isSupportedValue(value.trim(), definition) ? [] : [`${key} ${requirement(definition)}`];
+}
 
-  for (const key of new Set(searchParams.keys())) {
-    const definition = queryDefinitions.get(key);
-    if (!definition) {
-      if (ignoreUnknownParams) continue;
-      errors.push(`Unknown parameter: ${key}`);
-      continue;
-    }
-    if (searchParams.getAll(key).length > 1) {
-      errors.push(`Parameter may only be specified once: ${key}`);
-      continue;
-    }
-    validateValue(key, searchParams.get(key) ?? "", definition, errors);
+function isSupportedValue(value: string, definition: JobsApiQueryDefinition) {
+  switch (definition.kind) {
+    case "text":
+      return value.length >= definition.minimumLength && value.length <= definition.maximumLength;
+    case "integer":
+      return /^[1-9]\d*$/.test(value) && Number(value) <= (definition.maximum ?? Number.MAX_SAFE_INTEGER);
+    case "multi":
+      return splitValues(value, definition.separator).every((item) => definition.values.includes(item));
+    case "enum":
+      return definition.values.includes(value);
   }
-  if (errors.length > 0) return { ok: false, errors };
+}
 
-  const filters: JobFilters = {
-    query: readText(searchParams, "q"),
-    locationQuery: readText(searchParams, "location"),
-    selectedPlatforms: readMulti(searchParams, "platforms", jobsApiQueryContract.platforms),
-    selectedTools: readMulti(searchParams, "tools", jobsApiQueryContract.tools),
-    selectedMetroAreas: readMulti(searchParams, "metroAreas", jobsApiQueryContract.metroAreas),
-    workplace: readEnum(searchParams, "workplace", jobsApiQueryContract.workplace.values, "Any"),
-    sponsorship: readEnum(searchParams, "sponsorship", jobsApiQueryContract.sponsorship.values, "Any"),
-    salaryOnly: readEnum(searchParams, "salary", jobsApiQueryContract.salary.values, "0") === "1",
-    leadershipOnly: readEnum(searchParams, "leadership", jobsApiQueryContract.leadership.values, "0") === "1",
-    minimumSalary: readEnum(searchParams, "minSalary", jobsApiQueryContract.minSalary.values, "Any"),
-    seniority: readEnum(searchParams, "seniority", jobsApiQueryContract.seniority.values, "All"),
-    roleFamily: readEnum(searchParams, "family", jobsApiQueryContract.family.values, "All"),
-    freshness: readEnum(searchParams, "freshness", jobsApiQueryContract.freshness.values, "Any"),
-    sort: readEnum(searchParams, "sort", jobsApiQueryContract.sort.values, jobsApiQueryContract.sort.default)
+function requirement(definition: JobsApiQueryDefinition) {
+  switch (definition.kind) {
+    case "text":
+      return `must contain ${definition.minimumLength}-${definition.maximumLength} characters`;
+    case "integer":
+      return definition.maximum
+        ? `must be an integer between ${definition.minimum} and ${definition.maximum}`
+        : "must be a positive integer";
+    case "multi":
+      return "contains an unsupported value";
+    case "enum":
+      return `must be one of: ${definition.values.join(", ")}`;
+  }
+}
+
+/** Reads a query that `queryErrors` accepted. */
+function readFilters(searchParams: URLSearchParams): JobFilters {
+  const text = (key: string) => searchParams.get(key)?.trim() ?? "";
+  const options = <T extends string>(key: string, multi: { values: readonly T[]; separator: string }) => {
+    const selected = splitValues(text(key), multi.separator);
+    return multi.values.filter((value) => selected.includes(value));
   };
-
+  const option = <T extends string, F extends string>(key: string, { values }: { values: readonly T[] }, unset: F) => (
+    values.find((value) => value === text(key)) ?? unset
+  );
   return {
-    ok: true,
-    page: readInteger(searchParams, "page"),
-    limit: readInteger(searchParams, "limit", defaultLimit),
-    filters,
-    appliedFilters: toAppliedFilters(filters)
+    query: text("q"),
+    locationQuery: text("location"),
+    selectedPlatforms: options("platforms", contract.platforms),
+    selectedTools: options("tools", contract.tools),
+    selectedMetroAreas: options("metroAreas", contract.metroAreas),
+    workplace: option("workplace", contract.workplace, "Any"),
+    sponsorship: option("sponsorship", contract.sponsorship, "Any"),
+    salaryOnly: searchParams.has("salary"),
+    leadershipOnly: searchParams.has("leadership"),
+    minimumSalary: option("minSalary", contract.minSalary, "Any"),
+    seniority: option("seniority", contract.seniority, "All"),
+    roleFamily: option("family", contract.family, "All"),
+    freshness: option("freshness", contract.freshness, "Any"),
+    sort: option("sort", contract.sort, contract.sort.default)
   };
 }
 
-function validateValue(
-  key: string,
-  value: string,
-  definition: JobsApiQueryDefinition,
-  errors: string[]
-) {
-  const normalizedValue = value.trim();
-  if (definition.kind === "text") {
-    const length = normalizedValue.length;
-    if (length < definition.minimumLength || length > definition.maximumLength) {
-      errors.push(`${key} must contain ${definition.minimumLength}-${definition.maximumLength} characters`);
-    }
-    return;
-  }
-  if (definition.kind === "integer") {
-    if (!/^[1-9]\d*$/.test(normalizedValue)) {
-      errors.push(definition.maximum === undefined
-        ? `${key} must be a positive integer`
-        : `${key} must be an integer between ${definition.minimum} and ${definition.maximum}`);
-      return;
-    }
-    const parsed = Number(normalizedValue);
-    if (!Number.isSafeInteger(parsed) || parsed < definition.minimum || (definition.maximum !== undefined && parsed > definition.maximum)) {
-      errors.push(definition.maximum === undefined
-        ? `${key} must be a positive integer`
-        : `${key} must be an integer between ${definition.minimum} and ${definition.maximum}`);
-    }
-    return;
-  }
-  const separator = definition.kind === "multi" ? definition.separator ?? "," : ",";
-  const values = definition.kind === "multi" ? value.split(separator).map((item) => item.trim()) : [normalizedValue];
-  const allowedValues = queryValueSets.get(key);
-  if (values.some((item) => !item || !allowedValues?.has(item))) {
-    errors.push(definition.kind === "multi"
-      ? `${key} contains an unsupported value`
-      : `${key} must be one of: ${definition.values.join(", ")}`);
-  }
+function splitValues(value: string, separator: string) {
+  return value.split(separator).map((item) => item.trim());
 }
 
-function readInteger(
-  searchParams: URLSearchParams,
-  key: "page" | "limit",
-  fallback: number = jobsApiQueryContract[key].default
-) {
-  return Number(searchParams.get(key)?.trim() ?? fallback);
-}
-
-function readText(searchParams: URLSearchParams, key: "q" | "location") {
-  return searchParams.get(key)?.trim() ?? "";
-}
-
-function readMulti<T extends string>(
-  params: URLSearchParams,
-  key: string,
-  definition: { values: readonly T[]; separator?: string }
-) {
-  const selected = new Set(params.get(key)?.split(definition.separator ?? ",").map((value) => value.trim()) ?? []);
-  return definition.values.filter((option) => selected.has(option));
-}
-
-function readEnum<T extends string, F extends string>(
-  params: URLSearchParams,
-  key: string,
-  options: readonly T[],
-  fallback: F
-): T | F {
-  const value = params.get(key)?.trim();
-  return options.find((option) => option === value) ?? fallback;
-}
-
-function toAppliedFilters(filters: JobFilters): JobsApiAppliedFilters {
+function toAppliedFilters(filters: JobFilters) {
   return {
     q: filters.query || null,
     platforms: filters.selectedPlatforms,
     tools: filters.selectedTools,
     metroAreas: filters.selectedMetroAreas,
     location: filters.locationQuery || null,
-    workplace: filters.workplace === "Any" ? null : filters.workplace,
-    sponsorship: filters.sponsorship === "Any" ? null : filters.sponsorship,
+    workplace: orNull(filters.workplace),
+    sponsorship: orNull(filters.sponsorship),
     salaryShown: filters.salaryOnly,
     leadership: filters.leadershipOnly,
-    minSalary: filters.minimumSalary === "Any" ? null : filters.minimumSalary,
-    seniority: filters.seniority === "All" ? null : filters.seniority,
-    family: filters.roleFamily === "All" ? null : filters.roleFamily,
-    freshness: filters.freshness === "Any" ? null : filters.freshness,
+    minSalary: orNull(filters.minimumSalary),
+    seniority: orNull(filters.seniority),
+    family: orNull(filters.roleFamily),
+    freshness: orNull(filters.freshness),
     sort: filters.sort
   };
+}
+
+function orNull<T extends string>(value: T) {
+  return isChosen(value) ? value : null;
+}
+
+function isChosen<T extends string>(value: T): value is Exclude<T, "Any" | "All"> {
+  return value !== "Any" && value !== "All";
 }

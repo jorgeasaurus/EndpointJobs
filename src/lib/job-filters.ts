@@ -47,50 +47,51 @@ export function isLeadershipJob(job: Pick<Job, "title">) {
 const exactBoundaryFinalLocationTokens = new Set(["india", "niger", "peru"]);
 
 function matchesLocationQuery(haystack: string, location: string) {
-  const paddedHaystack = ` ${haystack} `;
-  const lastSpace = location.lastIndexOf(" ");
-  const finalToken = lastSpace >= 0 ? location.slice(lastSpace + 1) : location;
+  const finalToken = location.slice(location.lastIndexOf(" ") + 1);
+  const boundary = exactBoundaryFinalLocationTokens.has(finalToken) ? " " : "";
+  return ` ${haystack} `.includes(` ${location}${boundary}`);
+}
 
-  if (exactBoundaryFinalLocationTokens.has(finalToken)) {
-    return paddedHaystack.includes(` ${location} `);
-  }
+function overlaps<T>(selected: readonly T[], values: readonly T[]) {
+  return selected.length === 0 || values.some((value) => selected.includes(value));
+}
 
-  return paddedHaystack.includes(` ${location}`);
+function accepts(filter: string, value: string) {
+  return filter === "Any" || filter === "All" || filter === value;
 }
 
 export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
   const query = filters.query.trim().toLowerCase();
   const location = foldTokens(filters.locationQuery);
-  const selectedPlatforms = new Set(filters.selectedPlatforms);
-  const selectedTools = new Set(filters.selectedTools);
-  const minimumSalary = filters.minimumSalary === "Any" ? null : Number(filters.minimumSalary);
-  const maximumAgeDays = filters.freshness === "Any" ? null : Number(filters.freshness);
+  const { minimumSalary, freshness, selectedMetroAreas } = filters;
   return jobs.filter((job) => {
-    const workplace = getJobWorkplace(job);
-    if (query) {
-      const searchText: string = getSearchText(job);
-      if (!searchText.includes(query)) return false;
-    }
+    if (query && !getSearchText(job).includes(query)) return false;
     if (location) {
-      const locationHaystack = foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${workplace}`);
+      const locationHaystack = foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`);
       if (!matchesLocationQuery(locationHaystack, location)) return false;
     }
-    if (selectedPlatforms.size && !job.platforms.some((value) => selectedPlatforms.has(value))) return false;
-    if (selectedTools.size && !job.tools.some((value) => selectedTools.has(value))) return false;
-    if (filters.selectedMetroAreas.length && !filters.selectedMetroAreas.some((metro) => metroAreaMatcher.matches(job, metro))) return false;
-    if (filters.workplace !== "Any" && workplace !== filters.workplace) return false;
-    if (filters.sponsorship !== "Any" && (job.visaSponsorship?.status ?? "not-stated") !== filters.sponsorship) return false;
-    if (filters.salaryOnly && typeof job.salary?.min !== "number" && typeof job.salary?.max !== "number") return false;
-    if (filters.leadershipOnly && !isLeadershipJob(job)) return false;
-    if (minimumSalary !== null && (job.salary?.currency !== "USD" || (job.salary.max ?? job.salary.min ?? 0) < minimumSalary)) return false;
-    if (filters.seniority !== "All" && job.seniority !== filters.seniority) return false;
-    if (filters.roleFamily !== "All" && job.roleFamily !== filters.roleFamily) return false;
-    return maximumAgeDays === null || (isPostedDateKnown(job) && isPostedWithinDays(job.postedAt, maximumAgeDays, now));
-  }).sort((a, b) => {
-    if (filters.sort === "salary") return getSalarySortValue(b) - getSalarySortValue(a);
-    if (filters.sort === "company") return a.company.localeCompare(b.company);
-    const knownDelta = Number(isPostedDateKnown(b)) - Number(isPostedDateKnown(a));
-    if (knownDelta !== 0) return knownDelta;
-    return new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime();
-  });
+    return accepts(filters.workplace, getJobWorkplace(job))
+      && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated")
+      && accepts(filters.seniority, job.seniority)
+      && accepts(filters.roleFamily, job.roleFamily)
+      && overlaps(filters.selectedPlatforms, job.platforms)
+      && overlaps(filters.selectedTools, job.tools)
+      && (selectedMetroAreas.length === 0 || selectedMetroAreas.some((metro) => metroAreaMatcher.matches(job, metro)))
+      && (!filters.salaryOnly || typeof (job.salary?.min ?? job.salary?.max) === "number")
+      && (!filters.leadershipOnly || isLeadershipJob(job))
+      && (minimumSalary === "Any" || paysAtLeast(job, Number(minimumSalary)))
+      && (freshness === "Any" || (isPostedDateKnown(job) && isPostedWithinDays(job.postedAt, Number(freshness), now)));
+  }).sort(jobOrders[filters.sort]);
 }
+
+function paysAtLeast({ salary }: Job, minimum: number) {
+  return salary?.currency === "USD" && (salary.max ?? salary.min ?? 0) >= minimum;
+}
+
+const jobOrders: Record<SortKey, (a: Job, b: Job) => number> = {
+  newest: (a, b) => (
+    Number(isPostedDateKnown(b)) - Number(isPostedDateKnown(a)) || Date.parse(b.postedAt) - Date.parse(a.postedAt)
+  ),
+  salary: (a, b) => getSalarySortValue(b) - getSalarySortValue(a),
+  company: (a, b) => a.company.localeCompare(b.company)
+};
