@@ -335,11 +335,11 @@ const locationCoordinates: Coordinate[] = [
     longitude: -79.6441,
     keys: [
       "mississauga",
-      "markham on",
       "markham ontario",
+      "markham on canada",
       "markham canada",
-      "brampton on",
       "brampton ontario",
+      "brampton on canada",
       "brampton canada"
     ]
   },
@@ -348,8 +348,8 @@ const locationCoordinates: Coordinate[] = [
   { label: "Ottawa, Canada", latitude: 45.4215, longitude: -75.6972, keys: ["ottawa", "kanata"] },
   { label: "Calgary, Canada", latitude: 51.0447, longitude: -114.0719, keys: ["calgary"] },
   { label: "Edmonton, Canada", latitude: 53.5461, longitude: -113.4938, keys: ["edmonton"] },
-  { label: "Waterloo, Canada", latitude: 43.4643, longitude: -80.5204, keys: ["waterloo on", "waterloo ontario", "kitchener"] },
-  { label: "London, Canada", latitude: 42.9849, longitude: -81.2453, keys: ["london ontario", "london on canada", "london on"] },
+  { label: "Waterloo, Canada", latitude: 43.4643, longitude: -80.5204, keys: ["waterloo ontario", "waterloo on canada", "kitchener"] },
+  { label: "London, Canada", latitude: 42.9849, longitude: -81.2453, keys: ["london ontario", "london on canada"] },
   { label: "Canada", latitude: 56.1304, longitude: -106.3468, keys: ["canada"] },
   {
     label: "Mexico City, Mexico",
@@ -899,11 +899,12 @@ function isInternationalCityWithExplicitUsState(
   const state = getUsStateSuffix(strippedTail);
   const stateName = getUsStateNameSuffix(strippedTail);
   const explicitUsCountry = hasUsCountryToken(normalizedLocation);
-  // German cities may use DE as a country code, and Indian locations may use IN
-  // as a country code (or TN for Chennai, Tamil Nadu) unless an explicit US
-  // country token is present; spelled-out US state names and other
-  // abbreviations retain the full US-state collision check.
+  // German cities may use DE as a country code, Canadian cities may use CA,
+  // and Indian locations may use IN as a country code (or TN for Chennai,
+  // Tamil Nadu) unless an explicit US country token is present; spelled-out US
+  // state names and other abbreviations retain the full US-state collision check.
   return (state !== undefined || stateName !== undefined || hasAdjacentUsState)
+    && !(!explicitUsCountry && state === "ca" && label.endsWith(", Canada"))
     && !(!explicitUsCountry && state === "de" && label.endsWith(", Germany"))
     && !(!explicitUsCountry && state === "in" && (label === "India" || label.endsWith(", India")))
     && !(!explicitUsCountry && state === "tn" && label === "Chennai, India");

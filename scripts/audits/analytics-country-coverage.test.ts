@@ -237,6 +237,10 @@ test("Map pins, country inference, and currencies handle new markets without US 
   assert.equal(inferLocationCurrency("London, SE"), undefined);
   assert.equal(inferLocationCurrency("London SE"), undefined);
   assert.equal(resolveJobMapLocation("London, Canada")?.label, "London, Canada");
+  assert.equal(resolveJobMapLocation("London, On-site")?.label, "London, UK");
+  assert.equal(resolveJobMapLocation("Toronto, CA")?.label, "Toronto, Canada");
+  assert.equal(resolveJobMapLocation("Toronto, ON, CA")?.label, "Toronto, Canada");
+  assert.equal(resolveJobMapLocation("Vancouver, BC, CA")?.label, "Vancouver, Canada");
   assert.equal(resolveJobMapLocation("Waterloo, Canada")?.label, "Waterloo, Canada");
   assert.equal(resolveJobMapLocation("Christchurch, New Zealand")?.label, "Christchurch, New Zealand");
   assert.equal(resolveJobMapLocation("Christchurch, UK"), undefined);
@@ -260,6 +264,7 @@ test("Country qualification expands Canadian CA and newly added ISO codes withou
   assert.equal(qualifyLocationForCountry("Toronto, ON, CA", "CA"), "Toronto, ON, Canada");
   assert.equal(qualifyLocationForCountry("Toronto, CA", "CA"), "Toronto, Canada");
   assert.equal(qualifyLocationForCountry("CA", "CA"), "Canada");
+  assert.equal(qualifyLocationForCountry("Ontario, CA", "CA"), "Ontario, CA");
   assert.equal(qualifyLocationForCountry("San Jose, CA", "CA"), "San Jose, CA");
   assert.equal(qualifyLocationForCountry("Irvine, CA", "CA"), "Irvine, CA");
   assert.equal(qualifyLocationForCountry("Toronto, ON, CA; Austin, TX", "CA"), "Toronto, ON, Canada; Austin, TX");

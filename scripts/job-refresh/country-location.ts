@@ -72,8 +72,11 @@ const canadianRegionNames = new Set([
   "saskatchewan", "yukon"
 ]);
 
+// Exclude bare "ontario" from 1-part rewrites so "Ontario, CA" (California) is
+// never rewritten to "Ontario, Canada"; multi-part "Toronto, Ontario, CA" still
+// qualifies via canadianRegionNames.
 const knownCanadianPlaces = new Set([
-  ...canadianRegionNames,
+  ...[...canadianRegionNames].filter((name) => name !== "ontario"),
   "brampton", "burnaby", "calgary", "edmonton", "gatineau", "halifax",
   "hamilton", "kanata", "kelowna", "kitchener", "laval", "markham",
   "mississauga", "montreal", "oakville", "ottawa", "quebec city", "regina",
