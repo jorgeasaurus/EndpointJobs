@@ -103,9 +103,12 @@ test("SmartRecruiters does not publish a posting it cannot link to", async (t) =
   assert.deepEqual(jobs, []);
 });
 
-test("SmartRecruiters drops a posting once its detail is older than the stale period", async (t) => {
-  const lastFreshMoment = await fetchPostings(t, {}, { releasedDate: "2026-05-30T12:00:00.000Z" });
-  assert.deepEqual(lastFreshMoment.jobs.map((job) => job.postedAt), ["2026-05-30T12:00:00.000Z"]);
-  const stale = await fetchPostings(t, {}, { releasedDate: "2026-05-30T11:59:59.999Z" });
-  assert.deepEqual(stale.jobs, []);
+test("SmartRecruiters keeps a posting whose detail is exactly as old as the stale period", async (t) => {
+  const { jobs } = await fetchPostings(t, {}, { releasedDate: "2026-05-30T12:00:00.000Z" });
+  assert.deepEqual(jobs.map((job) => job.postedAt), ["2026-05-30T12:00:00.000Z"]);
+});
+
+test("SmartRecruiters drops a posting whose detail is older than the stale period", async (t) => {
+  const { jobs } = await fetchPostings(t, {}, { releasedDate: "2026-05-30T11:59:59.999Z" });
+  assert.deepEqual(jobs, []);
 });
