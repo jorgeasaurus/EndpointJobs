@@ -1,49 +1,87 @@
-const highVolumeJobCountryCodes = new Set(["us", "ch", "it", "fr", "de"]);
-const coreGrowthJobCountryCodes = new Set(["gb", "ca", "nl", "au", "pl"]);
+type Market = {
+  countries: readonly string[];
+  /** In every list of environment variables, the first one that is set wins. */
+  daily: {
+    /** RapidAPI Daily spends its request cap on the lowest rank first. */
+    rank: number;
+    salaryEnv: string;
+    requiresSalary: "true" | "false";
+    titleEnvs: readonly string[];
+    /** No terms means every title. */
+    defaultTitles: string[];
+    pageEnvs: readonly string[];
+  };
+  linkedIn: { rank: number; locationsEnv: string; defaultLocations: string };
+};
 
-export function isHighVolumeJobCountry(countryCode: string) {
-  return highVolumeJobCountryCodes.has(countryCode.trim().toLowerCase());
-}
+const international: Omit<Market["daily"], "rank"> = {
+  salaryEnv: "JOB_RAPIDAPI_LATAM_HAS_SALARY",
+  requiresSalary: "false",
+  titleEnvs: ["JOB_RAPIDAPI_LATAM_QUERIES"],
+  defaultTitles: ["intune", "jamf", "mdm", "uem", "endpoint"],
+  pageEnvs: ["JOB_RAPIDAPI_LATAM_MAX_PAGES", "JOB_RAPIDAPI_MAX_PAGES"]
+};
 
-export function isCoreGrowthJobCountry(countryCode: string) {
-  return coreGrowthJobCountryCodes.has(countryCode.trim().toLowerCase());
-}
+const otherCountries: Market = {
+  countries: [],
+  daily: { ...international, rank: 2 },
+  linkedIn: { rank: 2, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER", defaultLocations: "" }
+};
 
-export function isSpainJobCountry(countryCode: string) {
-  return countryCode.trim().toLowerCase() === "es";
-}
-
-export function isSingaporeJobCountry(countryCode: string) {
-  return countryCode.trim().toLowerCase() === "sg";
-}
-
-export function isIndiaJobCountry(countryCode: string) {
-  return countryCode.trim().toLowerCase() === "in";
-}
-
-export function partitionJobCountryCodes(countryCodes: string[]) {
-  const primary: string[] = [];
-  const spain: string[] = [];
-  const coreGrowth: string[] = [];
-  const secondary: string[] = [];
-  const singapore: string[] = [];
-  const india: string[] = [];
-
-  for (const countryCode of countryCodes) {
-    if (isSpainJobCountry(countryCode)) {
-      spain.push(countryCode);
-    } else if (isHighVolumeJobCountry(countryCode)) {
-      primary.push(countryCode);
-    } else if (isCoreGrowthJobCountry(countryCode)) {
-      coreGrowth.push(countryCode);
-    } else if (isSingaporeJobCountry(countryCode)) {
-      singapore.push(countryCode);
-    } else if (isIndiaJobCountry(countryCode)) {
-      india.push(countryCode);
-    } else {
-      secondary.push(countryCode);
+/** One row per market, in the order TheirStack searches them. */
+export const markets: readonly Market[] = [
+  {
+    countries: ["us", "ch", "it", "fr", "de"],
+    daily: {
+      rank: 3,
+      salaryEnv: "JOB_RAPIDAPI_HAS_SALARY",
+      requiresSalary: "true",
+      titleEnvs: [],
+      defaultTitles: [],
+      pageEnvs: ["JOB_RAPIDAPI_MAX_PAGES"]
+    },
+    linkedIn: {
+      rank: 0,
+      locationsEnv: "JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER",
+      defaultLocations: '"United States" OR "Remote"'
     }
+  },
+  {
+    countries: ["es"],
+    daily: {
+      ...international,
+      rank: 0,
+      titleEnvs: ["JOB_RAPIDAPI_SPAIN_QUERIES", ...international.titleEnvs],
+      pageEnvs: ["JOB_RAPIDAPI_SPAIN_MAX_PAGES", ...international.pageEnvs]
+    },
+    linkedIn: { rank: 1, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER", defaultLocations: "" }
+  },
+  {
+    countries: ["gb", "ca", "nl", "au", "pl"],
+    daily: { ...international, rank: 1 },
+    linkedIn: { rank: 5, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", defaultLocations: "" }
+  },
+  otherCountries,
+  {
+    countries: ["sg"],
+    daily: { ...international, rank: 2 },
+    linkedIn: { rank: 3, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", defaultLocations: "" }
+  },
+  {
+    countries: ["in"],
+    daily: { ...international, rank: 2 },
+    linkedIn: { rank: 4, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", defaultLocations: "" }
   }
+];
 
-  return [primary, spain, coreGrowth, secondary, singapore, india].filter((batch) => batch.length > 0);
+export function marketOf(countryCode: string) {
+  const code = countryCode.trim().toLowerCase();
+  return markets.find(({ countries }) => countries.includes(code)) ?? otherCountries;
+}
+
+/** Separate batches keep a busy market from crowding sparse ones out of a shared result limit. */
+export function partitionJobCountryCodes(countryCodes: string[]) {
+  return markets
+    .map((market) => countryCodes.filter((code) => marketOf(code) === market))
+    .filter((batch) => batch.length > 0);
 }
