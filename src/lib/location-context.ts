@@ -1,3 +1,5 @@
+import { unitedStatesNames } from "@/lib/countries";
+
 // These functions accept foldTokens() output: lowercase words with single spaces.
 const usStates: Record<string, string> = {
   al: "alabama", ak: "alaska", az: "arizona", ar: "arkansas", ca: "california", co: "colorado",
@@ -13,7 +15,7 @@ const usStates: Record<string, string> = {
 export const usStateCodes = Object.keys(usStates);
 const usStateNames = new Set(Object.values(usStates));
 
-const usCountry = "united states(?: of america)?|usa|us|u s a|u s";
+const usCountry = [...unitedStatesNames, "u s a", "u s"].join("|");
 const zip = "\\d{5}(?: \\d{4})?";
 const workplace = "remote|hybrid|on site|onsite|in person";
 const usCountryPattern = new RegExp(`(?:^| )(?:${usCountry})(?: |$)`);

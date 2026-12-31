@@ -69,6 +69,8 @@ test("Workday requisition keys read the tenant and ID", () => {
   assert.equal(key(base), undefined);
   assert.equal(key("https://jobs.example.com/job/Product-Manager_Req-004118"), undefined);
   assert.equal(key("not a url"), undefined);
+  // URL lowercases the host of http and https only.
+  assert.equal(key("custom://ACME.MYWORKDAYJOBS.COM/Site_R1"), "acme|r1");
 });
 
 test("dedupeJobs keeps requisitions apart when they share an apply link", () => {

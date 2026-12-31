@@ -14,7 +14,8 @@ function parseRequisitionUrl(value: string) {
   } catch {
     return undefined;
   }
-  if (!url.hostname.endsWith(".myworkdayjobs.com")) return undefined;
+  const host = url.hostname.toLowerCase();
+  if (!host.endsWith(".myworkdayjobs.com")) return undefined;
 
   // Paths look like /Site/job/Location/Title_REQ-ID, optionally followed by /apply.
   const posting = url.pathname.replace(/\/apply(?:\/.*)?$/i, "").replace(/\/+$/, "");
@@ -23,7 +24,7 @@ function parseRequisitionUrl(value: string) {
 
   // Workday adds -1, -2 when one requisition is posted more than once.
   const base = reported.replace(/-\d{1,2}$/, "");
-  const tenant = url.hostname.replace(/\..*/, "");
+  const tenant = host.replace(/\..*/, "");
   return `${tenant}|${/\d/.test(base) ? base : reported}`;
 }
 

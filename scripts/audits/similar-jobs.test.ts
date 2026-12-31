@@ -203,6 +203,126 @@ test("getSimilarJobs enforces a minimum relevance score and domain overlap floor
   );
 });
 
+test("getSimilarJobs keeps a role that scores 10 and leaves out one that scores 9", () => {
+  const target = makeJob({
+    id: "target-floor",
+    company: "Origin",
+    tools: ["Okta", "Jamf", "Intune", "SCCM", "Fleet MDM", "Kandji", "NinjaOne"],
+    platforms: [],
+    roleFamily: "Automation",
+    seniority: "Associate",
+    workplace: "Unknown",
+    location: "Remote"
+  });
+  // One shared supporting tool is worth 9. The shorter tool list adds 1 for its larger overlap.
+  const scoresTen = makeJob({
+    ...target,
+    id: "scores-10",
+    company: "Ten Co",
+    tools: ["Okta", "Workspace ONE", "Tanium", "Google Workspace", "Entra ID"],
+    roleFamily: "Device Compliance",
+    seniority: "Manager",
+    title: "Ten",
+    sourceUrl: "https://example.com/ten",
+    applyUrl: undefined
+  });
+  const scoresNine = makeJob({
+    ...scoresTen,
+    id: "scores-9",
+    company: "Nine Co",
+    tools: [...scoresTen.tools, "Autopilot", "PowerShell"],
+    title: "Nine",
+    sourceUrl: "https://example.com/nine"
+  });
+
+  assert.deepEqual(
+    getSimilarJobs(target, [scoresNine, scoresTen], { now }).map((job) => job.id),
+    ["scores-10"]
+  );
+});
+
+test("ranking ignores repeated tools and values outside the taxonomy", () => {
+  // The published feed is not validated, so a job can hold values that its type excludes.
+  function readJob(id: string, fields: Record<string, unknown>): Job {
+    return JSON.parse(JSON.stringify({
+      ...makeJob({ id, company: `Company ${id}`, location: "Remote", workplace: "Unknown", tools: [], platforms: [] }),
+      ...fields
+    }));
+  }
+  const similarIds = (target: Job, jobs: Job[]) => getSimilarJobs(target, jobs, { now }).map((job) => job.id);
+  const fallbackIds = (jobs: Job[]) => getFallbackOpenRoles(jobs, { now }).map((job) => job.id);
+  const automation = { roleFamily: "Automation", seniority: "Associate" };
+  const compliance = { roleFamily: "Device Compliance", seniority: "Manager" };
+
+  assert.deepEqual(similarIds(readJob("target", { ...automation, tools: ["Okta", "Okta", "Jamf"] }), [
+    readJob("lists-more", { ...compliance, tools: ["Okta", "Defender", "Entra ID"], postedAt: daysAgo(1) }),
+    readJob("repeats", { ...compliance, tools: ["Okta", "Okta"], postedAt: daysAgo(2) })
+  ]), ["repeats", "lists-more"], "a repeated tool counts once");
+
+  const outside = { tools: ["Chef"], platforms: ["ChromeOS"], seniority: "Principal" };
+  assert.deepEqual(similarIds(readJob("target", { ...automation, ...outside }), [
+    readJob("same-unknown-values", { ...compliance, ...outside })
+  ]), [], "unknown tools, platforms and seniority do not match each other");
+
+  assert.deepEqual(similarIds(readJob("target", { ...automation, seniority: "Principal" }), [
+    readJob("associate-older", { ...automation, postedAt: daysAgo(9) }),
+    readJob("senior-newer", { ...automation, seniority: "Senior", postedAt: daysAgo(1) })
+  ]), ["senior-newer", "associate-older"], "an unknown seniority is not next to Associate");
+
+  assert.deepEqual(fallbackIds([
+    readJob("jamf-twice", { tools: ["Jamf", "Jamf"], postedAt: daysAgo(2) }),
+    readJob("jamf-once", { tools: ["Jamf"], postedAt: daysAgo(1) })
+  ]), ["jamf-once", "jamf-twice"]);
+  assert.deepEqual(fallbackIds([
+    readJob("unknown-platform", { platforms: ["ChromeOS"], postedAt: daysAgo(2) }),
+    readJob("no-platform", { postedAt: daysAgo(1) })
+  ]), ["no-platform", "unknown-platform"]);
+});
+
+test("a feed keeps its fallback order for the hour, and its role pool until the hour or the job count changes", () => {
+  const hourStart = new Date("2026-06-28T20:00:00.000Z").getTime();
+  const minutesLater = (minutes: number) => new Date(hourStart + minutes * 60_000);
+  const ids = (jobs: Job[]) => jobs.map((job) => job.id);
+
+  const fallbackFeed = makeFeed([
+    makeJob({
+      id: "turns-3-days-old",
+      company: "A",
+      tools: [],
+      platforms: [],
+      postedAt: minutesLater(20 - 3 * 24 * 60).toISOString()
+    }),
+    makeJob({ id: "has-platform", company: "B", tools: [], platforms: ["macOS"], postedAt: daysAgo(5) })
+  ]);
+  const early = getMemoizedFallbackOpenRoles(fallbackFeed, { now: minutesLater(10) });
+  assert.deepEqual(ids(early), ["turns-3-days-old", "has-platform"]);
+  early.pop();
+  assert.deepEqual(
+    ids(getMemoizedFallbackOpenRoles(fallbackFeed, { now: minutesLater(40) })),
+    ["turns-3-days-old", "has-platform"]
+  );
+  assert.deepEqual(
+    ids(getMemoizedFallbackOpenRoles(fallbackFeed, { now: minutesLater(60) })),
+    ["has-platform", "turns-3-days-old"]
+  );
+
+  const target = makeJob({ id: "target-pool", company: "Origin" });
+  const expiring = makeFeed([
+    makeJob({ id: "expires-soon", company: "A", postedAt: daysAgo(1), staleAfter: minutesLater(30).toISOString() }),
+    makeJob({ id: "stays", company: "B", postedAt: daysAgo(2) })
+  ]);
+  const similarAt = (minutes: number) => ids(getMemoizedSimilarJobs(expiring, target, { now: minutesLater(minutes) }));
+  assert.deepEqual(similarAt(0), ["expires-soon", "stays"]);
+  assert.deepEqual(similarAt(60), ["stays"]);
+  assert.deepEqual([120, 180].map(similarAt), [["stays"], ["stays"]]);
+  assert.deepEqual(similarAt(45), ["expires-soon", "stays"], "a feed holds four hours");
+  assert.deepEqual(similarAt(240), ["stays"]);
+  assert.deepEqual(similarAt(45), ["stays"], "a fifth hour replaces the first");
+
+  expiring.jobs.push(makeJob({ id: "added", company: "C", postedAt: daysAgo(3) }));
+  assert.deepEqual(similarAt(46), ["stays", "added"]);
+});
+
 test("getSimilarJobs weights core endpoint management/scripting tools above supporting tools", () => {
   const target = makeJob({
     id: "target",
@@ -661,6 +781,8 @@ test("getSimilarJobs handles limit edge cases and empty/small feeds cleanly", ()
   assert.deepEqual(getSimilarJobs(target, candidates, { limit: 0, now }), []);
   assert.deepEqual(getSimilarJobs(target, candidates, { limit: -3, now }), []);
   assert.deepEqual(getSimilarJobs(target, candidates, { limit: Number.NaN, now }), []);
+  assert.deepEqual(getSimilarJobs(target, candidates, { limit: Number.POSITIVE_INFINITY, now }), []);
+  assert.deepEqual(getFallbackOpenRoles(candidates, { limit: Number.POSITIVE_INFINITY, now }), []);
   assert.equal(getSimilarJobs(target, candidates, { now }).length, 4);
   assert.equal(getSimilarJobs(target, candidates, { limit: 3.9, now }).length, 3);
   assert.equal(getSimilarJobs(target, candidates.slice(0, 2), { limit: 5, now }).length, 2);

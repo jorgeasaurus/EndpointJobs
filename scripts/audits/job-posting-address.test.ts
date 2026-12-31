@@ -344,6 +344,26 @@ test("a bare US city takes its state only from a pin for the same city", () => {
   }
 });
 
+test("a pin that names no city gives no state to a location without words", () => {
+  for (const [location, label] of [["---", "TX"], ["()", "DC"]] as const) {
+    assert.deepEqual(jobPostingAddress(location, "US", label), {
+      "@type": "PostalAddress",
+      addressLocality: location,
+      addressCountry: "US"
+    });
+  }
+});
+
+test("U.SA is not a spelling of the country", () => {
+  for (const location of ["Austin, TX, U.SA", "Austin, TX, U.SA.", "U.SA"]) {
+    assert.deepEqual(jobPostingAddress(location, "US"), {
+      "@type": "PostalAddress",
+      addressLocality: location,
+      addressCountry: "US"
+    });
+  }
+});
+
 test("JobPosting emits the listed salary and omits unknown street and postal code", () => {
   const job = makeJob({
     location: "Costa Mesa, California, United States",

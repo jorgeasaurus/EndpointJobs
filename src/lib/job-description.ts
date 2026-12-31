@@ -13,7 +13,6 @@ const protectedTerms = [
   "eDiscovery", "iCloud", "iPadOS", "iPhone", "iPad", "macOS", "osQuery", "pfSense", "swiftDialog", "tvOS",
   "visionOS", "watchOS", "iOS"
 ].sort((left, right) => right.length - left.length);
-const protectedPattern = new RegExp(protectedTerms.join("|"), "g");
 
 // Names whose first letters run into a capitalized word. Earlier refreshes stored
 // these with a line break in the middle ("NBC\nUniversal"), so repair rejoins them.
@@ -62,16 +61,19 @@ const htmlMarkupPattern =
   /<\/?(?:a|br|div|em|h[1-6]|iframe|li|object|ol|p|script|section|span|strong|style|table|td|tr|ul)\b/i;
 
 export function repairJobDescription(value: string) {
-  const text = removeSpaceBeforePossessive(
-    (htmlMarkupPattern.test(value) ? stripJobHtml(value) : value)
-      .replace(brokenNamePattern, (name) => name.replace("\n", ""))
-  ).replace(protectedPattern, (term) => `\uE000${protectedTerms.indexOf(term)}\uE001`);
+  const withoutMarkup = (htmlMarkupPattern.test(value) ? stripJobHtml(value) : value)
+    .replace(brokenNamePattern, (name) => name.replace("\n", ""));
+  const found: string[] = [];
+  const text = protectedTerms.reduce(
+    (current, term) => current.replaceAll(term, () => `\uE000${found.push(term) - 1}\uE001`),
+    removeSpaceBeforePossessive(withoutMarkup)
+  );
 
   const clauses = joinedClausePatterns.reduce((joined, pattern) => joined.replace(pattern, "$&\n"), text);
 
   return placeholderPatterns
     .reduce((filled, pattern) => filled.replace(pattern, ""), clauses)
-    .replace(/\uE000(\d+)\uE001/g, (_token, index: string) => protectedTerms[Number(index)] ?? "")
+    .replace(/\uE000(\d+)\uE001/g, (_token, index: string) => found[Number(index)] ?? "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map(tidyLine)
@@ -92,9 +94,12 @@ function removeSpaceBeforePossessive(value: string) {
   return value.replace(/ (?=[’']s\b)/g, "");
 }
 
+/** Elements that go with their content, in this order, because one can hold the tag of another as text. */
+const removedElements = ["script", "style", "iframe", "object"]
+  .map((tag) => new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, "gi"));
+
 function stripJobHtml(value: string) {
-  return value
-    .replace(/<(script|style|iframe|object)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+  return removedElements.reduce((html, element) => html.replace(element, ""), value)
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<li\b[^>]*>/gi, "\n- ")
     .replace(/<\/(?:p|div|h[1-6]|ul|ol|li|tr|section|table)>/gi, "\n")
@@ -205,9 +210,13 @@ function partitionSection(lines: readonly string[], afterSection: string): Descr
   return [...blocks, ...toItemBlocks(items)];
 }
 
-function toItemBlocks(items: string[]): DescriptionBlock[] {
+function toItemBlocks(items: readonly string[]): DescriptionBlock[] {
   const heading = trailingSectionHeading(items);
-  if (heading !== undefined) return [...toItemBlocks(items.slice(0, -1)), toHeading(heading)];
+  if (heading !== undefined) return [...toBodyBlocks(items.slice(0, -1)), toHeading(heading)];
+  return toBodyBlocks(items);
+}
+
+function toBodyBlocks(items: readonly string[]): DescriptionBlock[] {
   if (items.length > 1) return [toList(items)];
   return items.map((item) => ({ type: "paragraph", text: stripBullet(item) }));
 }
@@ -241,7 +250,7 @@ const notHeadingPatterns = [
   /^(?:Must|Should|Please)\s+[a-z]/,
   /^\d+\+?\s+years?\b/i,
   /^(?:full|part)[ -]time:?$/i,
-  /^(?:remote|hybrid|on-?site)(?:\s*[-–—]\s+\S.*|\s+(?:role|position|work(?:\s+arrangement)?))?:?$/i
+  /^(?:remote|hybrid|on-?site)(?:\s*[-–—]\s+(?!:$)\S.*|\s+(?:role|position|work(?:\s+arrangement)?))?:?$/i
 ];
 
 function isHeadingShape(line: string) {

@@ -87,7 +87,7 @@ const ambiguousCityRegions = new Set([
   "glarus", "genf"
 ]);
 
-const unitedStatesPattern = /^(?:u\.s\.?(?:a\.?)?|usa?)$/i;
+const unitedStatesPattern = /^(?:usa?|u\.s\.?|u\.s\.a\.?)$/i;
 const plainPlacePattern = /^[\p{L}\p{M}\s.'’-]+$/u;
 const endsInLetterPattern = /^[\p{L}\p{M}\s.'’-]*\p{L}$/u;
 
@@ -107,8 +107,9 @@ export function jobPostingAddress(location: string, addressCountry: string, mapL
   if (!mapLabel || addressCountry !== "US" || address.addressRegion || !address.addressLocality) return address;
 
   const { addressLocality, addressRegion } = parseListingAddress(mapLabel, addressCountry);
-  const isSameCity = foldTokens(addressLocality ?? "") === foldTokens(address.addressLocality);
-  return addressRegion && isSameCity ? { ...address, addressRegion } : address;
+  if (!addressLocality || !addressRegion) return address;
+  const isSameCity = foldTokens(addressLocality) === foldTokens(address.addressLocality);
+  return isSameCity ? { ...address, addressRegion } : address;
 }
 
 function parseListingAddress(location: string, addressCountry: string): PostalAddress {

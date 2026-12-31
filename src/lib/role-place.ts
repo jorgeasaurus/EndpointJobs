@@ -1,9 +1,10 @@
+import { unitedStatesNames } from "@/lib/countries";
 import { hasUsLocationContext } from "@/lib/location-context";
 import { foldTokens } from "@/lib/text";
 
 // Only these spellings are shortened to a country. Others, such as "Peru" in "Peru, IL", stay as listed.
 const countrySpellings: Record<string, readonly string[]> = {
-  "United States": ["united states", "united states of america", "usa", "us"],
+  "United States": unitedStatesNames,
   "United Kingdom": ["united kingdom", "great britain", "uk", "england", "scotland", "wales"],
   Canada: ["canada"],
   Germany: ["germany", "deutschland"],

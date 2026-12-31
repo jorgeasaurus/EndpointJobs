@@ -180,6 +180,50 @@ test("wrapped lines, lone markers, and a repeated opening do not become list ite
   ]);
 });
 
+test("only the last short label at the end of a section becomes a heading", () => {
+  const opening = "This is a long paragraph line that describes the team in sufficient detail for the test";
+  assert.deepEqual(toDescriptionBlocks(`${opening}\nRequired Qualifications\nQA`), [
+    { type: "list", items: [opening, "Required Qualifications"] },
+    { type: "heading", text: "QA" }
+  ]);
+  assert.deepEqual(toDescriptionBlocks(`${opening}\nQA`), [
+    { type: "paragraph", text: opening },
+    { type: "heading", text: "QA" }
+  ]);
+});
+
+test("a workplace label that lost its place is still a heading", () => {
+  const text = "We manage laptops for the whole company";
+  assert.deepEqual(toDescriptionBlocks(repairJobDescription(`Remote - {{location}}:\n${text}`)), [
+    { type: "heading", text: "Remote -" },
+    { type: "paragraph", text }
+  ]);
+  for (const line of ["Remote - US:", "Remote:", "Hybrid role:", "Full-time:"]) {
+    assert.deepEqual(toDescriptionBlocks(`${line}\n${text}`), [{ type: "list", items: [line, text] }], line);
+  }
+});
+
+test("overlapping product names keep the longer name whole", () => {
+  for (const text of ["Manage OneDriveDiscovery for the fleet", "macOSharePoint"]) {
+    assert.equal(repairJobDescription(text), text);
+  }
+  assert.equal(
+    repairJobDescription("Token \uE0005\uE001 stays and PowerShell too"),
+    "Token stays and PowerShell too"
+  );
+});
+
+test("scripts are removed before styles, frames and objects", () => {
+  assert.equal(
+    repairJobDescription("<style>/* <script> */</style> Hello <script>x()</script> World"),
+    "/* World"
+  );
+  assert.equal(
+    repairJobDescription("<p>a</p><style>a<script>b</style>c</script><p>d</p>"),
+    "a\na\nd"
+  );
+});
+
 test("card dates use one relative label and unknown ingest dates stay unknown", () => {
   const now = new Date("2026-10-27T12:00:00.000Z");
   assert.equal(getCardPostedLabel(makeJob({

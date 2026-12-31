@@ -1,4 +1,4 @@
-import { countryNamed } from "@/lib/countries";
+import { countryNamed, type CountryCode } from "@/lib/countries";
 import {
   getUsStateSuffix,
   hasUsCountryToken,
@@ -13,26 +13,28 @@ import { metroPinKeywords } from "@/lib/metro-areas";
 import { foldDiacritics } from "@/lib/text";
 import type { JobMapLocation } from "@/types/job";
 
-type Coordinate = readonly [label: string, latitude: number, longitude: number, ...keys: string[]];
+type Coordinate = readonly [label: string, latitude: number, longitude: number, ...keys: readonly string[]];
 
 // The first match wins, so "Irving, TX" comes before "Dallas, TX". The keys of a
-// metro area filter come from metro-areas.ts; only its extra pin keys are here.
-const locationCoordinates: readonly Coordinate[] = [
+// metro area filter come from metro-areas.ts; only its extra pin keys are here. A key
+// that contains a shorter one, such as "remote australia", still matches a part of
+// "Remote; Australia, Canada".
+const locationCoordinates = [
   ["Washington, DC", 38.9072, -77.0369],
   ["New York, NY", 40.7128, -74.006, "new york city", "new york new york"],
   ["San Francisco, CA", 37.7749, -122.4194],
   ["San Jose, CA", 37.3382, -121.8863],
   ["Mountain View, CA", 37.3861, -122.0839, "mountain view"],
-  ["Los Angeles, CA", 34.0522, -118.2437],
+  ["Los Angeles, CA", 34.0522, -118.2437, "hawthorne los angeles", "claremont los angeles"],
   ["Costa Mesa, CA", 33.6411, -117.9187, "costa mesa", "stanton orange county"],
   ["San Diego, CA", 32.7157, -117.1611],
-  ["Seattle, WA", 47.6062, -122.3321],
+  ["Seattle, WA", 47.6062, -122.3321, "greater seattle area"],
   ["Portland, OR", 45.5152, -122.6784],
   ["Phoenix, AZ", 33.4484, -112.074],
   ["Salt Lake City, UT", 40.7608, -111.891, "salt lake city", "sandy salt lake"],
   ["Denver, CO", 39.7392, -104.9903],
   ["Irving, TX", 32.814, -96.9489, "irving texas"],
-  ["Dallas, TX", 32.7767, -96.797],
+  ["Dallas, TX", 32.7767, -96.797, "highland park dallas", "irving dallas"],
   ["Austin, TX", 30.2672, -97.7431],
   ["Brownsville, TX", 25.9017, -97.4975, "brownsville", "starbase"],
   ["Houston, TX", 29.7604, -95.3698],
@@ -53,7 +55,7 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Detroit, MI", 42.3314, -83.0458],
   ["Columbus, OH", 39.9612, -82.9988],
   ["Indianapolis, IN", 39.7684, -86.1581],
-  ["Milwaukee, WI", 43.0389, -87.9065],
+  ["Milwaukee, WI", 43.0389, -87.9065, "saint francis milwaukee"],
   ["Kansas City, MO", 39.0997, -94.5786],
   ["Philadelphia, PA", 39.9526, -75.1652],
   ["Pittsburgh, PA", 40.4406, -79.9959, "pittsburgh", "pennsylvania us"],
@@ -63,7 +65,7 @@ const locationCoordinates: readonly Coordinate[] = [
     "Wilmington, DE", 39.7391, -75.5398, "wilmington delaware", "wilmington new castle", "newark new castle",
     "manor new castle"
   ],
-  ["Boston, MA", 42.3601, -71.0589],
+  ["Boston, MA", 42.3601, -71.0589, "east boston"],
   ["Baltimore, MD", 39.2904, -76.6122],
   ["Vienna, Austria", 48.2082, 16.3738, "vienna at", "wien"],
   ["Northern Virginia", 38.8462, -77.3064, "rosslyn arlington"],
@@ -71,7 +73,7 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Alaska", 64.2008, -149.4937, "alaska us"],
   [
     "United States", 39.8283, -98.5795, "remote teleworker us", "remote us", "location negotiable", "us remote",
-    "united states", "usa"
+    "united states remote", "united states", "usa"
   ],
   ["Toronto, Canada", 43.6532, -79.3832, "toronto"],
   [
@@ -104,9 +106,9 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Panama City, Panama", 8.9824, -79.5199],
   ["Panama", 8.538, -80.7821, "panama"],
   ["Central America", 12.769, -85.6024, "central america", "centroamerica", "america central", "centro america"],
-  ["São Paulo, Brazil", -23.5505, -46.6333],
+  ["São Paulo, Brazil", -23.5505, -46.6333, "sao paulo sp", "sao paulo brasil"],
   ["Rio de Janeiro, Brazil", -22.9068, -43.1729],
-  ["Brasília, Brazil", -15.7975, -47.8919, "brasilia"],
+  ["Brasília, Brazil", -15.7975, -47.8919, "brasilia", "brasilia df"],
   ["Brazil", -14.235, -51.9253, "brazil", "brasil"],
   ["Buenos Aires, Argentina", -34.6037, -58.3816],
   ["Argentina", -38.4161, -63.6167, "argentina"],
@@ -127,7 +129,7 @@ const locationCoordinates: readonly Coordinate[] = [
   ["La Paz, Bolivia", -16.5, -68.15],
   ["Santa Cruz, Bolivia", -17.8146, -63.1561],
   ["Bolivia", -16.2902, -63.5887, "bolivia"],
-  ["Santo Domingo, Dominican Republic", 18.4861, -69.9312],
+  ["Santo Domingo, Dominican Republic", 18.4861, -69.9312, "santo domingo do", "santo domingo dr"],
   ["Dominican Republic", 18.7357, -70.1627, "dominican republic", "republica dominicana"],
   ["Kingston, Jamaica", 17.9714, -76.7931],
   ["Jamaica", 18.1096, -77.2975, "jamaica"],
@@ -205,7 +207,7 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Berlin, Germany", 52.52, 13.405],
   ["Hamburg, Germany", 53.5511, 9.9937, "hamburg"],
   ["Munich, Germany", 48.1351, 11.582],
-  ["Frankfurt, Germany", 50.1109, 8.6821],
+  ["Frankfurt, Germany", 50.1109, 8.6821, "frankfurt am main"],
   ["Cologne, Germany", 50.9375, 6.9603, "cologne", "koln", "koeln"],
   ["Stuttgart, Germany", 48.7758, 9.1829, "stuttgart"],
   ["Düsseldorf, Germany", 51.2277, 6.7735, "dusseldorf", "duesseldorf"],
@@ -236,7 +238,7 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Italy", 41.8719, 12.5674, "italy", "italia"],
   ["Zurich, Switzerland", 47.3769, 8.5417],
   ["Bern, Switzerland", 46.948, 7.4474, "bern mittelland", "zollikofen", "koniz"],
-  ["Basel, Switzerland", 47.5596, 7.5886, "basel", "liestal"],
+  ["Basel, Switzerland", 47.5596, 7.5886, "basel", "basel city", "basel landschaft", "liestal"],
   ["Geneva, Switzerland", 46.2044, 6.1432, "geneva", "genf"],
   ["Lausanne, Switzerland", 46.5197, 6.6323, "lausanne"],
   ["St. Gallen, Switzerland", 47.4245, 9.3767, "st gallen", "sankt gallen", "teufen"],
@@ -253,10 +255,10 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Perth, Australia", -31.9523, 115.8613, "perth wa australia", "perth western australia"],
   ["Adelaide, Australia", -34.9285, 138.6007, "adelaide", "south australia"],
   ["Canberra, Australia", -35.2809, 149.13, "canberra", "australian capital territory"],
-  ["Australia", -25.2744, 133.7751, "australia", "australian remote"],
+  ["Australia", -25.2744, 133.7751, "australia", "australian remote", "remote australia"],
   ["Hyderabad, India", 17.385, 78.4867, "hyderabad"],
   ["Bengaluru, India", 12.9716, 77.5946, "bengaluru", "bangalore"],
-  ["Mumbai, India", 19.076, 72.8777, "mumbai"],
+  ["Mumbai, India", 19.076, 72.8777, "mumbai", "navi mumbai"],
   ["Pune, India", 18.5204, 73.8567, "pune"],
   ["Chennai, India", 13.0827, 80.2707, "chennai"],
   ["Gurugram, India", 28.4595, 77.0266, "gurugram", "gurgaon"],
@@ -273,7 +275,9 @@ const locationCoordinates: readonly Coordinate[] = [
   ["Seoul, South Korea", 37.5665, 126.978, "seoul"],
   ["Tel Aviv, Israel", 32.0853, 34.7818, "tel aviv"],
   ["Japan", 36.2048, 138.2529, "japan remote"]
-];
+] as const satisfies readonly Coordinate[];
+
+type PinLabel = (typeof locationCoordinates)[number][0];
 
 export const mapLocationLabels = locationCoordinates.map(([label]) => label);
 
@@ -294,7 +298,7 @@ const searchableLocationCoordinates = locationCoordinates.map(([label, latitude,
   };
 });
 
-const unitedStates = searchableLocationCoordinates.find(({ country }) => country?.code === "US")?.pin;
+const unitedStates = searchableLocationCoordinates.find(({ country }) => country?.code === "US");
 
 type SearchableCoordinate = (typeof searchableLocationCoordinates)[number];
 
@@ -310,7 +314,7 @@ const germanLocationKeys = [
 
 export function hasGermanLocationEvidence(location: string, mapLocation?: JobMapLocation) {
   const normalized = normalizeLocation(location);
-  return (mapLocation !== undefined && countryOfLabel(mapLocation.label)?.code === "DE")
+  return /(?:^|, )Germany$/.test(mapLocation?.label ?? "")
     || germanLocationKeys.some((key) => containsKey(normalized, key));
 }
 
@@ -319,16 +323,16 @@ export function resolveJobMapLocation(location: string): JobMapLocation | undefi
   const parts = location.split(";").map(normalizeLocation);
 
   for (const [index, part] of parts.entries()) {
-    if (/^(?:us|usa|united states)$/.test(part)) return unitedStates;
     // "Paris; TX" lists a city and its state apart.
     const next = parts[index + 1] ?? "";
     const context = isUsStateOnly(next) ? `${part} ${next}` : part;
-    const match = searchableLocationCoordinates.find((coordinate) =>
-      matchesCoordinate(coordinate, part, fullLocation)
-      && !isNamesake(coordinate, context, fullLocation)
-      && !isInUsState(coordinate, context)
-    );
-    if (match) return match.pin;
+    const match = countryNamed(part)?.code === "US"
+      ? unitedStates
+      : searchableLocationCoordinates.find((coordinate) =>
+        matchesCoordinate(coordinate, part, fullLocation)
+        && !isNamesake(coordinate, context, fullLocation)
+        && !isInUsState(coordinate, context));
+    if (match) return { ...match.pin };
   }
   return undefined;
 }
@@ -340,13 +344,19 @@ function matchesCoordinate(coordinate: SearchableCoordinate, part: string, fullL
       containsKey(part, key) || (containsKey(fullLocation, key) && containsKey(key, part)));
 }
 
-/** Other places that share a pin's name, by pin label or country code. */
-const namesakes: Partial<Record<string, (context: string, fullLocation: string) => boolean>> = {
+type NamesakeTest = (context: string, fullLocation: string) => boolean;
+
+/** Other places that share the name of one pin. */
+const pinNamesakes: Partial<Record<PinLabel, NamesakeTest>> = {
   "San Jose, CA": (context, fullLocation) =>
     (containsKey(fullLocation, "costa rica") || containsKey(fullLocation, "san jose cr"))
     && !(getUsStateSuffix(context) === "ca" || containsKey(context, "california")),
   "London, UK": (context) => containsKey(context, "south africa"),
-  Canada: isLaCanadaUsCity,
+  Canada: isLaCanadaUsCity
+};
+
+/** Other places that share the name of a country, for all of its pins. */
+const countryNamesakes: Partial<Record<CountryCode, NamesakeTest>> = {
   IE: (context) => containsKey(context, "northern ireland"),
   JM: isJamaicaUsNeighborhood,
   MX: isNewMexicoUsLocation,
@@ -354,7 +364,7 @@ const namesakes: Partial<Record<string, (context: string, fullLocation: string) 
 };
 
 function isNamesake({ country, pin }: SearchableCoordinate, context: string, fullLocation: string) {
-  const matches = namesakes[pin.label] ?? namesakes[country?.code ?? ""];
+  const matches = pinNamesakes[pin.label] ?? (country && countryNamesakes[country.code]);
   return matches?.(context, fullLocation) ?? false;
 }
 

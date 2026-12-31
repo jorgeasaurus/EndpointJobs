@@ -6,6 +6,8 @@ type Country = {
   names: readonly string[];
   /** Folded names that only count as the country part of an address. */
   addressNames?: readonly string[];
+  /** Folded names that count inside a listing text, but do not spell out the country. */
+  textNames?: readonly string[];
   /**
    * Where a US state after the name wins, as in "Peru, IL" or "Poland, OH":
    * `everywhere`, on map pins, on the pins of its cities, or never.
@@ -13,9 +15,11 @@ type Country = {
   usStateWins: "everywhere" | "pins" | "city-pins" | "never";
 };
 
+export const unitedStatesNames = ["united states", "usa", "us", "united states of america"] as const;
+
 // The first row found in a text wins, so the order matters.
-const countries: readonly Country[] = [
-  { code: "US", names: ["united states", "usa", "us", "united states of america"], usStateWins: "never" },
+const countryRows = [
+  { code: "US", names: unitedStatesNames, usStateWins: "never" },
   {
     code: "GB",
     names: ["united kingdom", "great britain", "northern ireland", "england", "scotland", "wales", "uk"],
@@ -49,6 +53,7 @@ const countries: readonly Country[] = [
   { code: "CL", names: ["chile"], usStateWins: "everywhere" },
   { code: "CO", names: ["colombia"], usStateWins: "everywhere" },
   { code: "PE", names: ["peru"], usStateWins: "everywhere" },
+  { code: "US", names: [], textNames: ["new mexico"], usStateWins: "never" },
   { code: "MX", names: ["mexico"], usStateWins: "everywhere" },
   { code: "GT", names: ["guatemala"], usStateWins: "everywhere" },
   { code: "BZ", names: ["belize"], usStateWins: "everywhere" },
@@ -64,16 +69,30 @@ const countries: readonly Country[] = [
   { code: "DO", names: ["dominican republic", "republica dominicana"], usStateWins: "everywhere" },
   { code: "JM", names: ["jamaica"], usStateWins: "everywhere" },
   { code: "PR", names: ["puerto rico", "pr"], usStateWins: "everywhere" }
-];
+] as const satisfies readonly Country[];
 
-const patterns = countries.map((country) => ({
-  country,
-  pattern: new RegExp(`\\b(?:${country.names.join("|")})\\b`, "i")
-}));
+export type CountryCode = (typeof countryRows)[number]["code"];
+
+const countries: readonly (Country & { code: CountryCode })[] = countryRows;
+
+/** The word that makes a name another place, as in "New England" and "Northern Ireland". */
+const lookalikePrefixes: ReadonlyMap<string, string> = new Map<(typeof countryRows)[number]["names"][number], string>([
+  ["england", "new"],
+  ["wales", "new south"],
+  ["ireland", "northern"]
+]);
+
+const patterns = countries.map((country) => {
+  const names = [...country.names, ...(country.textNames ?? [])].map((name) => {
+    const prefix = lookalikePrefixes.get(name);
+    return prefix ? `(?<!${prefix} )${name}` : name;
+  });
+  return { country, pattern: new RegExp(`\\b(?:${names.join("|")})\\b`, "i") };
+});
 
 /** The countries named in a text, best match first. */
 export function countriesNamedIn(value: string) {
-  const text = foldDiacritics(value).replace(/new (?:england|south wales)/gi, "");
+  const text = foldDiacritics(value);
   return patterns.filter(({ pattern }) => pattern.test(text)).map(({ country }) => country);
 }
 
