@@ -1,838 +1,301 @@
+import { z } from "zod";
+
 import type { Job } from "../../../src/types/job";
+import { collectJobs, type SourceCandidate } from "../collect";
+import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import { defaultEndpointSearchQueries } from "../search-config";
 import {
-  toEndpointJob,
   cleanText,
   cleanUrl,
-  formatProviderError,
   getCsvConfig,
   getPositiveInteger,
-  inferEmploymentType,
   inferWorkplace,
   normalizeSalary,
   normalizeSearchText,
-  stripHtml,
+  stripHtml
 } from "../shared";
+import { amount, flag, names, nested, required, rows, text, texts } from "../wire";
 
-type RemoteOkJob = {
-  id?: string | number;
-  position?: string;
-  company?: string;
-  location?: string;
-  date?: string;
-  epoch?: number;
-  tags?: string[];
-  description?: string;
-  apply_url?: string;
-  url?: string;
-  salary_min?: number;
-  salary_max?: number;
+/** A board that publishes everything in one response. */
+function singleRequestBoard<const Id extends string>(
+  id: Id,
+  displayName: string,
+  defaultUrl: string,
+  schema: z.ZodType<SourceCandidate[]>
+) {
+  return {
+    id,
+    displayName,
+    defaultUrl,
+    fetchJobs: ({ url, fetchedAt }) => collectJobs({
+      label: displayName,
+      fetchedAt,
+      targets: [url],
+      describe: () => "feed",
+      onFailure: { kind: "abort" },
+      load: (target) => fetchJson(displayName, target, schema)
+    })
+  } satisfies ProviderAdapter<Id>;
+}
+
+const fromSeconds = (seconds: number | undefined) =>
+  seconds && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+
+const remoteOkJob = z.object({
+  id: required, position: required, company: required, url: text, apply_url: text, location: text,
+  date: text, epoch: amount, tags: texts, description: text, salary_min: amount, salary_max: amount
+}).transform((raw): SourceCandidate => ({
+  id: `remoteok-${raw.id}`,
+  title: raw.position,
+  company: raw.company,
+  location: cleanText(raw.location) || "Remote",
+  workplace: inferWorkplace(raw.location, normalizeSearchText(
+    [raw.position, raw.company, raw.location, raw.tags.join(" "), stripHtml(raw.description ?? "")].join(" ")
+  )),
+  postedAt: raw.date ?? fromSeconds(raw.epoch),
+  source: "Remote OK",
+  sourceUrl: raw.url,
+  applyUrl: raw.apply_url,
+  attributionLabel: "Remote OK",
+  termsProfile: "attribution-required",
+  description: raw.description,
+  sourceTags: raw.tags,
+  salary: normalizeSalary(raw.salary_min, raw.salary_max)
+}));
+
+const remotiveJob = z.object({
+  id: required, title: required, company_name: required, url: required, category: text, job_type: text,
+  publication_date: text, candidate_required_location: text, salary: text, description: text
+}).transform((raw): SourceCandidate => ({
+  id: `remotive-${raw.id}`,
+  title: raw.title,
+  company: raw.company_name,
+  location: cleanText(raw.candidate_required_location) || "Remote",
+  workplace: "Remote",
+  postedAt: raw.publication_date,
+  source: "Remotive",
+  sourceUrl: raw.url,
+  attributionLabel: "Remotive",
+  termsProfile: "attribution-required",
+  description: raw.description,
+  sourceTags: [raw.category, raw.job_type],
+  haystackParts: [raw.salary],
+  employmentType: remotiveEmploymentType(raw.job_type),
+  salary: raw.salary ? { currency: "USD", label: cleanText(raw.salary) } : undefined
+}));
+
+function remotiveEmploymentType(jobType = "") {
+  const types = { contract: "Contract", part: "Part-time", freelance: "Freelance", intern: "Internship" };
+  return Object.entries(types).find(([key]) => normalizeSearchText(jobType).includes(key))?.[1] ?? "Full-time";
+}
+
+const arbeitnowJob = z.object({
+  slug: required, title: required, company_name: required, url: required, description: text, remote: flag,
+  tags: texts, job_types: texts, location: text, created_at: amount
+}).transform((raw): SourceCandidate => ({
+  id: `arbeitnow-${raw.slug}`,
+  title: raw.title,
+  company: raw.company_name,
+  location: cleanText(raw.location) || (raw.remote ? "Remote" : undefined),
+  workplace: raw.remote ? "Remote" : undefined,
+  postedAt: fromSeconds(raw.created_at),
+  source: "Arbeitnow",
+  sourceUrl: raw.url,
+  attributionLabel: "Arbeitnow",
+  termsProfile: "attribution-required",
+  description: raw.description,
+  sourceTags: [...raw.tags, ...raw.job_types]
+}));
+
+const jobicyJob = z.object({
+  id: required, jobTitle: required, companyName: required, url: required, jobIndustry: texts, jobType: texts,
+  jobGeo: text, jobLevel: text, jobExcerpt: text, jobDescription: text, pubDate: text
+}).transform((raw): SourceCandidate => ({
+  id: `jobicy-${raw.id}`,
+  title: raw.jobTitle,
+  company: raw.companyName,
+  location: cleanText(raw.jobGeo) || "Remote",
+  workplace: "Remote",
+  postedAt: raw.pubDate,
+  source: "Jobicy",
+  sourceUrl: raw.url,
+  attributionLabel: "Jobicy",
+  termsProfile: "attribution-required",
+  description: raw.jobDescription ?? raw.jobExcerpt,
+  sourceTags: [...raw.jobIndustry, ...raw.jobType],
+  haystackParts: [raw.jobLevel],
+  employmentType: raw.jobType[0]
+}));
+
+const museJob = z.object({
+  id: required, name: required, publication_date: text, contents: text, type: text,
+  refs: z.object({ landing_page: required }), company: z.object({ name: required }),
+  locations: names, categories: names, levels: names
+}).transform((raw): SourceCandidate => ({
+  id: `muse-${raw.id}`,
+  title: raw.name,
+  company: raw.company.name,
+  location: raw.locations.join("; "),
+  postedAt: raw.publication_date,
+  source: "The Muse",
+  sourceUrl: raw.refs.landing_page,
+  attributionLabel: "The Muse",
+  termsProfile: "public-api",
+  description: raw.contents,
+  sourceTags: [...raw.categories, ...raw.levels, raw.type],
+  employmentType: raw.type
+}));
+
+type AdzunaMarket = { currency: string; qualifier?: { label: string; pattern: RegExp } };
+
+const adzunaMarkets: Record<string, AdzunaMarket | undefined> = {
+  at: { currency: "EUR", qualifier: { label: "Austria", pattern: /\b(?:austria|[oö]sterreich)\b/i } },
+  au: { currency: "AUD", qualifier: { label: "Australia", pattern: /\baustralia\b/i } },
+  be: { currency: "EUR", qualifier: { label: "Belgium", pattern: /\b(?:belgium|belgi[eë]|belgique)\b/i } },
+  br: { currency: "BRL" },
+  ca: { currency: "CAD", qualifier: { label: "Canada", pattern: /\bcanada\b/i } },
+  ch: { currency: "CHF" },
+  de: { currency: "EUR" },
+  es: { currency: "EUR" },
+  fr: { currency: "EUR" },
+  gb: {
+    currency: "GBP",
+    qualifier: {
+      label: "UK",
+      pattern: /\b(?:united kingdom|great britain|uk|england|scotland|wales|northern ireland)\b/i
+    }
+  },
+  in: { currency: "INR", qualifier: { label: "India", pattern: /\bindia\b/i } },
+  it: { currency: "EUR" },
+  mx: { currency: "MXN" },
+  nl: { currency: "EUR", qualifier: { label: "Netherlands", pattern: /\b(?:netherlands|nederland)\b/i } },
+  nz: { currency: "NZD", qualifier: { label: "New Zealand", pattern: /\bnew zealand\b/i } },
+  pl: { currency: "PLN", qualifier: { label: "Poland", pattern: /\b(?:poland|polska)\b/i } },
+  sg: { currency: "SGD", qualifier: { label: "Singapore", pattern: /\bsingapore\b/i } },
+  us: { currency: "USD" },
+  za: { currency: "ZAR", qualifier: { label: "South Africa", pattern: /\bsouth africa\b/i } }
 };
 
-type RemotiveJob = {
-  id?: string | number;
-  url?: string;
-  title?: string;
-  company_name?: string;
-  category?: string;
-  job_type?: string;
-  publication_date?: string;
-  candidate_required_location?: string;
-  salary?: string;
-  description?: string;
-};
+const adzunaJob = z.object({
+  id: required, title: required, description: text, created: text, redirect_url: required,
+  company: z.object({ display_name: required }), location: nested({ display_name: text, area: texts }),
+  category: nested({ label: text, tag: text }), contract_type: text, contract_time: text,
+  salary_min: amount, salary_max: amount
+});
 
-type ArbeitnowJob = {
-  slug?: string;
-  company_name?: string;
-  title?: string;
-  description?: string;
-  remote?: boolean;
-  url?: string;
-  tags?: string[];
-  job_types?: string[];
-  location?: string;
-  created_at?: number;
-};
+function adzunaCandidate(raw: z.output<typeof adzunaJob>, country: string): SourceCandidate {
+  const { currency, qualifier } = adzunaMarkets[country.toLowerCase()] ?? { currency: "USD" };
+  const place = cleanText(raw.location.display_name ?? raw.location.area.join(", "));
+  const location = !qualifier || qualifier.pattern.test(place)
+    ? place
+    : [place, qualifier.label].filter(Boolean).join(", ");
+  const sourceTags = [raw.category.label, raw.category.tag, raw.contract_type, raw.contract_time]
+    .map(cleanText).filter(Boolean);
 
-type JobicyJob = {
-  id?: string | number;
-  url?: string;
-  jobTitle?: string;
-  companyName?: string;
-  jobIndustry?: string[];
-  jobType?: string[];
-  jobGeo?: string;
-  jobLevel?: string;
-  jobExcerpt?: string;
-  jobDescription?: string;
-  pubDate?: string;
-};
-
-type MuseJob = {
-  id?: string | number;
-  name?: string;
-  publication_date?: string;
-  contents?: string;
-  refs?: {
-    landing_page?: string;
+  return {
+    id: `adzuna-${raw.id}`,
+    title: raw.title,
+    company: raw.company.display_name,
+    location,
+    postedAt: raw.created,
+    source: "Adzuna",
+    sourceUrl: withoutTracking(raw.redirect_url),
+    attributionLabel: "Adzuna",
+    termsProfile: "attribution-required",
+    description: raw.description,
+    sourceTags,
+    employmentType: raw.contract_type ?? raw.contract_time,
+    salary: normalizeSalary(raw.salary_min, raw.salary_max, currency),
+    // Adzuna supplies a snippet; use it for classification but never publish it.
+    finish: (job) => ({ ...job, summary: summarizeAdzunaListing(job, location, sourceTags), description: undefined })
   };
-  company?: {
-    name?: string;
-  };
-  locations?: Array<{ name?: string }>;
-  categories?: Array<{ name?: string }>;
-  levels?: Array<{ name?: string }>;
-  type?: string;
-};
+}
 
-type AdzunaJob = {
-  id?: string | number;
-  title?: string;
-  description?: string;
-  created?: string;
-  redirect_url?: string;
-  company?: {
-    display_name?: string;
-  };
-  location?: {
-    display_name?: string;
-    area?: string[];
-  };
-  category?: {
-    label?: string;
-    tag?: string;
-  };
-  contract_type?: string;
-  contract_time?: string;
-  salary_min?: number;
-  salary_max?: number;
-};
+function withoutTracking(value: string) {
+  const href = cleanUrl(value);
+  if (!href) return undefined;
+  const url = new URL(href);
+  url.searchParams.delete("utm_medium");
+  url.searchParams.delete("utm_source");
+  return url.toString();
+}
+
+function summarizeAdzunaListing(job: Job, location: string, sourceTags: string[]) {
+  const labels = sourceTags.map(contextLabel);
+  const keys = labels.map(normalizeSearchText);
+  const context = [
+    location,
+    ...labels.filter((_, index) => keys.indexOf(keys[index]) === index).slice(0, 2),
+    ...job.platforms.map((platform) => `${platform} platform`).slice(0, 2),
+    ...job.tools.slice(0, 2)
+  ].filter(Boolean);
+  const detail = context.length > 0 ? `: ${[...new Set(context)].join(" · ")}.` : ".";
+  return `Adzuna listing preview for ${job.company.replace(/\.+$/, "")}${detail} Full description is available on the source posting.`;
+}
+
+function contextLabel(tag: string) {
+  const label = cleanText(tag.replace(/[_-]+/g, " "));
+  return label === label.toLowerCase() ? label.replace(/\b[a-z]/g, (letter) => letter.toUpperCase()) : label;
+}
+
+function adzunaSearches(url: string) {
+  const { ADZUNA_APP_ID: appId, ADZUNA_APP_KEY: appKey } = process.env;
+  if (!appId || !appKey) throw new Error("ADZUNA_APP_ID and ADZUNA_APP_KEY are required");
+
+  const queries = getCsvConfig("JOB_ADZUNA_QUERIES", defaultEndpointSearchQueries);
+  return getCsvConfig("JOB_ADZUNA_COUNTRIES", ["us"]).flatMap((country) => {
+    const key = `JOB_ADZUNA_${country.toUpperCase()}`;
+    return getCsvConfig(`${key}_QUERIES`, queries).map((query) => ({
+      country,
+      query,
+      url: buildUrl(url.replace("{country}", encodeURIComponent(country)).replace("{page}", "1"), {
+        app_id: appId,
+        app_key: appKey,
+        results_per_page: 25,
+        what: query,
+        where: process.env[`${key}_WHERE`]?.trim(),
+        "content-type": "application/json"
+      })
+    }));
+  });
+}
 
 export const publicJobBoardProviders = [
-  {
-    id: "remoteok",
-    displayName: "Remote OK",
-    defaultUrl: "https://remoteok.com/api",
-    fetchJobs: async ({ url, fetchedAt }) => {
-      const payload = await fetchRemoteOk(url);
-      return payload.map((job) => normalizeRemoteOkJob(job, fetchedAt));
-    }
-  },
-  {
-    id: "remotive",
-    displayName: "Remotive",
-    defaultUrl: "https://remotive.com/api/remote-jobs",
-    fetchJobs: async ({ url, fetchedAt }) => {
-      const payload = await fetchRemotive(url);
-      return payload.map((job) => normalizeRemotiveJob(job, fetchedAt));
-    }
-  },
-  {
-    id: "arbeitnow",
-    displayName: "Arbeitnow",
-    defaultUrl: "https://www.arbeitnow.com/api/job-board-api",
-    fetchJobs: async ({ url, fetchedAt }) => {
-      const payload = await fetchArbeitnow(url);
-      return payload.map((job) => normalizeArbeitnowJob(job, fetchedAt));
-    }
-  },
-  {
-    id: "jobicy",
-    displayName: "Jobicy",
-    defaultUrl: "https://jobicy.com/api/v2/remote-jobs?count=50&industry=engineering",
-    fetchJobs: async ({ url, fetchedAt }) => {
-      const payload = await fetchJobicy(url);
-      return payload.map((job) => normalizeJobicyJob(job, fetchedAt));
-    }
-  },
+  singleRequestBoard("remoteok", "Remote OK", "https://remoteok.com/api", rows(remoteOkJob)),
+  singleRequestBoard("remotive", "Remotive", "https://remotive.com/api/remote-jobs",
+    z.object({ jobs: rows(remotiveJob) }).transform(({ jobs }) => jobs)),
+  singleRequestBoard("arbeitnow", "Arbeitnow", "https://www.arbeitnow.com/api/job-board-api",
+    z.object({ data: rows(arbeitnowJob) }).transform(({ data }) => data)),
+  singleRequestBoard("jobicy", "Jobicy", "https://jobicy.com/api/v2/remote-jobs?count=50&industry=engineering",
+    z.object({ jobs: rows(jobicyJob) }).transform(({ jobs }) => jobs)),
   {
     id: "muse",
     displayName: "The Muse",
     defaultUrl: "https://www.themuse.com/api/public/jobs?category=Computer%20and%20IT&page={page}",
-    fetchJobs: ({ url, fetchedAt }) => fetchMuseJobs(url, fetchedAt)
+    fetchJobs: ({ url, fetchedAt }) => collectJobs({
+      label: "The Muse",
+      fetchedAt,
+      targets: Array.from({ length: getPositiveInteger(process.env.JOB_MUSE_PAGES, 5) }, (_, index) => index + 1),
+      describe: (page) => `page ${page}`,
+      onFailure: { kind: "abort" },
+      load: async (page) => (await fetchJson(
+        "The Muse", url.replace("{page}", String(page)), z.object({ results: rows(museJob) })
+      )).results
+    })
   },
   {
     id: "adzuna",
     displayName: "Adzuna",
     defaultUrl: "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}",
-    fetchJobs: ({ url, fetchedAt }) => fetchAdzunaJobs(url, fetchedAt)
+    fetchJobs: async ({ url, fetchedAt }) => collectJobs({
+      label: "Adzuna",
+      fetchedAt,
+      targets: adzunaSearches(url),
+      describe: ({ country, query }) => `${country} query ${query}`,
+      onFailure: { kind: "skip" },
+      load: async (search) => (await fetchJson("Adzuna", search.url, z.object({ results: rows(adzunaJob) })))
+        .results.map((raw) => adzunaCandidate(raw, search.country))
+    })
   }
 ] as const satisfies readonly ProviderAdapter[];
-
-async function fetchMuseJobs(url: string, fetchedAt: Date) {
-  const pages = getPositiveInteger(process.env.JOB_MUSE_PAGES, 5);
-  const jobs: Array<Job | null> = [];
-  let successfulPages = 0;
-
-  for (let page = 1; page <= pages; page += 1) {
-    const pageUrl = buildMusePageUrl(url, page);
-    const payload = await fetchMusePage(pageUrl);
-    successfulPages += 1;
-    jobs.push(...payload.map((job) => normalizeMuseJob(job, fetchedAt)));
-    console.log(`Fetched ${payload.length} raw jobs from The Muse page ${page}`);
-  }
-
-  if (successfulPages === 0) {
-    throw new Error("No Muse pages returned jobs");
-  }
-
-  return jobs;
-}
-
-async function fetchAdzunaJobs(url: string, fetchedAt: Date) {
-  const appId = process.env.ADZUNA_APP_ID;
-  const appKey = process.env.ADZUNA_APP_KEY;
-
-  if (!appId || !appKey) {
-    throw new Error("ADZUNA_APP_ID and ADZUNA_APP_KEY are required");
-  }
-
-  const queries = getCsvConfig("JOB_ADZUNA_QUERIES", defaultEndpointSearchQueries);
-  const countries = getCsvConfig("JOB_ADZUNA_COUNTRIES", [process.env.JOB_ADZUNA_COUNTRY ?? "us"]);
-  const jobs: Array<Job | null> = [];
-  let successfulSearches = 0;
-  const failures: string[] = [];
-
-  for (const country of countries) {
-    const countryKey = country.trim().toUpperCase();
-    const countryQueries = getCsvConfig(`JOB_ADZUNA_${countryKey}_QUERIES`, queries);
-    const where = process.env[`JOB_ADZUNA_${countryKey}_WHERE`]?.trim();
-
-    for (const query of countryQueries) {
-      const queryUrl = buildAdzunaSearchUrl(url, query, country, appId, appKey, where);
-      try {
-        const payload = await fetchAdzunaSearch(queryUrl);
-        successfulSearches += 1;
-        jobs.push(...payload.map((job) => normalizeAdzunaJob(job, fetchedAt, country)));
-        console.log(`Fetched ${payload.length} raw jobs from Adzuna/${country} query ${query}`);
-      } catch (error) {
-        const detail = formatProviderError(error);
-        failures.push(`Adzuna/${country} query ${query}: ${detail}`);
-        console.warn(`Skipping Adzuna/${country} query ${query}: ${detail}`);
-      }
-    }
-  }
-
-  if (successfulSearches === 0 && failures.length > 0) {
-    throw new Error(`All Adzuna searches failed: ${failures.join("; ")}`);
-  }
-
-  return jobs;
-}
-
-async function fetchAdzunaSearch(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Adzuna request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { results?: unknown }).results)) {
-    throw new Error("Adzuna response did not include a results array");
-  }
-
-  return (json as { results: unknown[] }).results.filter(isAdzunaJob);
-}
-
-async function fetchMusePage(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`The Muse request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { results?: unknown }).results)) {
-    throw new Error("The Muse response did not include a results array");
-  }
-
-  return (json as { results: unknown[] }).results.filter(isMuseJob);
-}
-
-async function fetchRemoteOk(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Remote OK request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!Array.isArray(json)) {
-    throw new Error("Remote OK response was not an array");
-  }
-
-  return json.filter(isRemoteOkJob);
-}
-
-async function fetchRemotive(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Remotive request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { jobs?: unknown }).jobs)) {
-    throw new Error("Remotive response did not include a jobs array");
-  }
-
-  return (json as { jobs: unknown[] }).jobs.filter(isRemotiveJob);
-}
-
-async function fetchArbeitnow(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Arbeitnow request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { data?: unknown }).data)) {
-    throw new Error("Arbeitnow response did not include a data array");
-  }
-
-  return (json as { data: unknown[] }).data.filter(isArbeitnowJob);
-}
-
-async function fetchJobicy(url: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Jobicy request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { jobs?: unknown }).jobs)) {
-    throw new Error("Jobicy response did not include a jobs array");
-  }
-
-  return (json as { jobs: unknown[] }).jobs.filter(isJobicyJob);
-}
-
-function normalizeRemoteOkJob(raw: RemoteOkJob, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.position);
-  const company = cleanText(raw.company);
-  const sourceJobUrl = cleanUrl(raw.url);
-  const applyUrl = cleanUrl(raw.apply_url) ?? sourceJobUrl;
-
-  if (!title || !company || !sourceJobUrl || !applyUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.description ?? "");
-  const tags = Array.isArray(raw.tags) ? raw.tags.map(cleanText).filter(Boolean) : [];
-  const haystack = normalizeSearchText(
-    [title, company, raw.location, tags.join(" "), description].join(" ")
-  );
-
-  const postedAt = getPostedAt(raw, fetchedAt);
-  const salary = normalizeSalary(raw.salary_min, raw.salary_max);
-  const workplace = inferWorkplace(raw.location, haystack);
-
-  return toEndpointJob({
-    id: `remoteok-${raw.id}`,
-    title,
-    company,
-    location: cleanText(raw.location) || "Remote",
-    workplace,
-    postedAt,
-    fetchedAt,
-    source: "Remote OK",
-    sourceUrl: sourceJobUrl,
-    applyUrl,
-    attributionLabel: "Remote OK",
-    termsProfile: "attribution-required",
-    description,
-    descriptionFormat: "text",
-    sourceTags: tags,
-    employmentType: inferEmploymentType(haystack),
-    ...(salary ? { salary } : {})
-  });
-}
-
-function normalizeRemotiveJob(raw: RemotiveJob, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.title);
-  const company = cleanText(raw.company_name);
-  const sourceJobUrl = cleanUrl(raw.url);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.description ?? "");
-  const sourceTags = [raw.category, raw.job_type].map(cleanText).filter(Boolean);
-
-  const postedAt =
-    raw.publication_date && !Number.isNaN(new Date(raw.publication_date).getTime())
-      ? new Date(raw.publication_date).toISOString()
-      : fetchedAt.toISOString();
-
-  return toEndpointJob({
-    id: `remotive-${raw.id}`,
-    title,
-    company,
-    location: cleanText(raw.candidate_required_location) || "Remote",
-    workplace: "Remote",
-    postedAt,
-    fetchedAt,
-    source: "Remotive",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "Remotive",
-    termsProfile: "attribution-required",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    haystackParts: [raw.salary],
-    employmentType: normalizeRemotiveJobType(raw.job_type),
-    ...(raw.salary ? { salary: { currency: "USD", label: cleanText(raw.salary) } } : {})
-  });
-}
-
-function normalizeArbeitnowJob(raw: ArbeitnowJob, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.title);
-  const company = cleanText(raw.company_name);
-  const sourceJobUrl = cleanUrl(raw.url);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.description ?? "");
-  const tags = Array.isArray(raw.tags) ? raw.tags.map(cleanText).filter(Boolean) : [];
-  const jobTypes = Array.isArray(raw.job_types) ? raw.job_types.map(cleanText).filter(Boolean) : [];
-
-  const postedAt =
-    raw.created_at && raw.created_at > 0
-      ? new Date(raw.created_at * 1000).toISOString()
-      : fetchedAt.toISOString();
-
-  return toEndpointJob({
-    id: `arbeitnow-${raw.slug}`,
-    title,
-    company,
-    location: cleanText(raw.location) || (raw.remote ? "Remote" : undefined),
-    workplace: raw.remote ? "Remote" : undefined,
-    postedAt,
-    fetchedAt,
-    source: "Arbeitnow",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "Arbeitnow",
-    termsProfile: "attribution-required",
-    description,
-    descriptionFormat: "text",
-    sourceTags: [...tags, ...jobTypes],
-  });
-}
-
-function normalizeJobicyJob(raw: JobicyJob, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.jobTitle);
-  const company = cleanText(raw.companyName);
-  const sourceJobUrl = cleanUrl(raw.url);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.jobDescription ?? raw.jobExcerpt ?? "");
-  const industry = Array.isArray(raw.jobIndustry) ? raw.jobIndustry.map(cleanText).filter(Boolean) : [];
-  const jobType = Array.isArray(raw.jobType) ? raw.jobType.map(cleanText).filter(Boolean) : [];
-
-  const postedAt =
-    raw.pubDate && !Number.isNaN(new Date(raw.pubDate).getTime())
-      ? new Date(raw.pubDate).toISOString()
-      : fetchedAt.toISOString();
-
-  return toEndpointJob({
-    id: `jobicy-${raw.id}`,
-    title,
-    company,
-    location: cleanText(raw.jobGeo) || "Remote",
-    workplace: "Remote",
-    postedAt,
-    fetchedAt,
-    source: "Jobicy",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "Jobicy",
-    termsProfile: "attribution-required",
-    description,
-    descriptionFormat: "text",
-    sourceTags: [...industry, ...jobType],
-    haystackParts: [raw.jobLevel],
-    employmentType: jobType[0]
-  });
-}
-
-function normalizeMuseJob(raw: MuseJob, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.name);
-  const company = cleanText(raw.company?.name);
-  const sourceJobUrl = cleanUrl(raw.refs?.landing_page);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.contents ?? "");
-  const locations = Array.isArray(raw.locations)
-    ? raw.locations.map((location) => cleanText(location.name)).filter(Boolean)
-    : [];
-  const categories = Array.isArray(raw.categories)
-    ? raw.categories.map((category) => cleanText(category.name)).filter(Boolean)
-    : [];
-  const levels = Array.isArray(raw.levels)
-    ? raw.levels.map((level) => cleanText(level.name)).filter(Boolean)
-    : [];
-  const sourceTags = [...categories, ...levels, cleanText(raw.type)].filter(Boolean);
-  const location = locations.join("; ");
-
-  const postedAt =
-    raw.publication_date && !Number.isNaN(new Date(raw.publication_date).getTime())
-      ? new Date(raw.publication_date).toISOString()
-      : fetchedAt.toISOString();
-
-  return toEndpointJob({
-    id: `muse-${raw.id}`,
-    title,
-    company,
-    location,
-    postedAt,
-    fetchedAt,
-    source: "The Muse",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "The Muse",
-    termsProfile: "public-api",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    employmentType: cleanText(raw.type)
-  });
-}
-
-const adzunaCurrencies: Record<string, string> = {
-  at: "EUR",
-  au: "AUD",
-  be: "EUR",
-  br: "BRL",
-  ca: "CAD",
-  ch: "CHF",
-  de: "EUR",
-  es: "EUR",
-  fr: "EUR",
-  gb: "GBP",
-  in: "INR",
-  it: "EUR",
-  mx: "MXN",
-  nl: "EUR",
-  nz: "NZD",
-  pl: "PLN",
-  sg: "SGD",
-  us: "USD",
-  za: "ZAR"
-};
-
-const adzunaCountryQualifiers: Record<string, { label: string; pattern: RegExp }> = {
-  at: { label: "Austria", pattern: /\b(?:austria|[oö]sterreich)\b/i },
-  au: { label: "Australia", pattern: /\baustralia\b/i },
-  be: { label: "Belgium", pattern: /\b(?:belgium|belgi[eë]|belgique)\b/i },
-  ca: { label: "Canada", pattern: /\bcanada\b/i },
-  gb: {
-    label: "UK",
-    pattern: /\b(?:united kingdom|great britain|uk|england|scotland|wales|northern ireland)\b/i
-  },
-  in: { label: "India", pattern: /\bindia\b/i },
-  nl: { label: "Netherlands", pattern: /\b(?:netherlands|nederland)\b/i },
-  nz: { label: "New Zealand", pattern: /\bnew zealand\b/i },
-  pl: { label: "Poland", pattern: /\b(?:poland|polska)\b/i },
-  sg: { label: "Singapore", pattern: /\bsingapore\b/i },
-  za: { label: "South Africa", pattern: /\bsouth africa\b/i }
-};
-
-function formatAdzunaLocation(raw: AdzunaJob, country: string) {
-  const base = cleanText(raw.location?.display_name ?? raw.location?.area?.join(", "));
-  const qualifier = adzunaCountryQualifiers[country.trim().toLowerCase()];
-
-  if (!qualifier) {
-    return base;
-  }
-
-  if (!base) {
-    return qualifier.label;
-  }
-
-  return qualifier.pattern.test(base) ? base : `${base}, ${qualifier.label}`;
-}
-
-function normalizeAdzunaJob(raw: AdzunaJob, fetchedAt: Date, country = "us"): Job | null {
-  const title = cleanText(raw.title);
-  const company = cleanText(raw.company?.display_name);
-  const sourceJobUrl = cleanAdzunaJobUrl(raw.redirect_url);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.description ?? "");
-  const location = formatAdzunaLocation(raw, country);
-  const sourceTags = [raw.category?.label, raw.category?.tag, raw.contract_type, raw.contract_time]
-    .map(cleanText)
-    .filter(Boolean);
-
-  const postedAt =
-    raw.created && !Number.isNaN(new Date(raw.created).getTime())
-      ? new Date(raw.created).toISOString()
-      : fetchedAt.toISOString();
-  const salary = normalizeSalary(
-    raw.salary_min,
-    raw.salary_max,
-    adzunaCurrencies[country.trim().toLowerCase()] ?? "USD"
-  );
-
-  const job = toEndpointJob({
-    id: `adzuna-${raw.id}`,
-    title,
-    company,
-    location,
-    postedAt,
-    fetchedAt,
-    source: "Adzuna",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "Adzuna",
-    termsProfile: "attribution-required",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    employmentType: cleanText(raw.contract_type ?? raw.contract_time),
-    ...(salary ? { salary } : {})
-  });
-
-  // Adzuna supplies a snippet; use it for classification but never publish it.
-  return job ? {
-    ...job,
-    summary: summarizeAdzunaListing(company, location, sourceTags, job.tools, job.platforms),
-    description: undefined
-  } : null;
-}
-
-function summarizeAdzunaListing(
-  company: string,
-  location: string,
-  sourceTags: string[],
-  tools: string[],
-  platforms: string[]
-) {
-  const displayCompany = cleanText(company).replace(/\.+$/, "");
-  const context = [
-    location,
-    ...getAdzunaContextTags(sourceTags).slice(0, 2),
-    ...platforms.map((platform) => `${platform} platform`).slice(0, 2),
-    ...tools.slice(0, 2)
-  ]
-    .map(cleanText)
-    .filter(Boolean);
-  const detail =
-    context.length > 0 ? `: ${Array.from(new Set(context)).join(" · ")}.` : ".";
-
-  return `Adzuna listing preview for ${displayCompany}${detail} Full description is available on the source posting.`;
-}
-
-function getAdzunaContextTags(sourceTags: string[]) {
-  const seen = new Set<string>();
-  const tags: string[] = [];
-
-  for (const tag of sourceTags) {
-    const formatted = formatAdzunaContextTag(tag);
-    const key = normalizeSearchText(formatted);
-
-    if (!formatted || seen.has(key)) {
-      continue;
-    }
-
-    seen.add(key);
-    tags.push(formatted);
-  }
-
-  return tags;
-}
-
-function formatAdzunaContextTag(value: string) {
-  const formatted = cleanText(value.replace(/[_-]+/g, " "));
-
-  if (formatted === formatted.toLowerCase()) {
-    return formatted.replace(/\b[a-z]/g, (char) => char.toUpperCase());
-  }
-
-  return formatted;
-}
-
-function normalizeRemotiveJobType(value: string | undefined) {
-  const jobType = normalizeSearchText(value ?? "");
-
-  if (jobType.includes("contract")) return "Contract";
-  if (jobType.includes("part")) return "Part-time";
-  if (jobType.includes("freelance")) return "Freelance";
-  if (jobType.includes("intern")) return "Internship";
-  return "Full-time";
-}
-
-function getPostedAt(raw: RemoteOkJob, fetchedAt: Date) {
-  if (raw.date && !Number.isNaN(new Date(raw.date).getTime())) {
-    return new Date(raw.date).toISOString();
-  }
-
-  if (raw.epoch) {
-    return new Date(raw.epoch * 1000).toISOString();
-  }
-
-  return fetchedAt.toISOString();
-}
-
-function buildMusePageUrl(baseUrl: string, page: number) {
-  const template = baseUrl.includes("{page}")
-    ? baseUrl.replace("{page}", page.toString())
-    : baseUrl;
-  const url = new URL(template);
-
-  if (!url.searchParams.has("page")) {
-    url.searchParams.set("page", page.toString());
-  }
-
-  return url.toString();
-}
-
-function cleanAdzunaJobUrl(value: string | undefined) {
-  const sourceUrl = cleanUrl(value);
-
-  if (!sourceUrl) {
-    return undefined;
-  }
-
-  const url = new URL(sourceUrl);
-  url.searchParams.delete("utm_medium");
-  url.searchParams.delete("utm_source");
-
-  return url.toString();
-}
-
-function buildAdzunaSearchUrl(
-  baseUrl: string,
-  query: string,
-  country: string,
-  appId: string,
-  appKey: string,
-  where?: string
-) {
-  const page = process.env.JOB_ADZUNA_PAGE ?? "1";
-  const resultsPerPage = process.env.JOB_ADZUNA_RESULTS_PER_PAGE ?? "25";
-  const template = baseUrl
-    .replace("{country}", encodeURIComponent(country))
-    .replace("{page}", encodeURIComponent(page));
-  const url = new URL(template);
-
-  url.searchParams.set("app_id", appId);
-  url.searchParams.set("app_key", appKey);
-  url.searchParams.set("results_per_page", resultsPerPage);
-  url.searchParams.set("what", query);
-  if (where) {
-    url.searchParams.set("where", where);
-  }
-  url.searchParams.set("content-type", "application/json");
-
-  return url.toString();
-}
-
-function isRemoteOkJob(value: unknown): value is RemoteOkJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as RemoteOkJob;
-  return Boolean(candidate.id && candidate.position && candidate.company);
-}
-
-function isRemotiveJob(value: unknown): value is RemotiveJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as RemotiveJob;
-  return Boolean(candidate.id && candidate.title && candidate.company_name && candidate.url);
-}
-
-function isArbeitnowJob(value: unknown): value is ArbeitnowJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as ArbeitnowJob;
-  return Boolean(candidate.slug && candidate.title && candidate.company_name && candidate.url);
-}
-
-function isJobicyJob(value: unknown): value is JobicyJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as JobicyJob;
-  return Boolean(candidate.id && candidate.jobTitle && candidate.companyName && candidate.url);
-}
-
-function isMuseJob(value: unknown): value is MuseJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as MuseJob;
-  return Boolean(candidate.id && candidate.name && candidate.company?.name && candidate.refs?.landing_page);
-}
-
-function isAdzunaJob(value: unknown): value is AdzunaJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as AdzunaJob;
-  return Boolean(candidate.id && candidate.title && candidate.company?.display_name && candidate.redirect_url);
-}

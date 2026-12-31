@@ -41,24 +41,36 @@ const descriptionMinLength =
 const sponsorshipDescription = Symbol("sponsorshipDescription");
 type JobWithSponsorshipDescription = Job & { [sponsorshipDescription]?: string };
 
+/** When a listing stops being current. `at` is the source's own closing date. */
+export type Lifetime =
+  /** Stale a fixed period after publication. */
+  | { kind: "posted" }
+  /** The source only lists open roles, so each refresh renews it. */
+  | { kind: "fetched" }
+  /** The source's closing date wins; without one this is `posted`. */
+  | { kind: "closes"; at: string | undefined }
+  /** Whichever comes first: the closing date or the `posted` period. */
+  | { kind: "capped"; at: string | undefined };
+
 export type JobCandidate = {
   id: string;
   title: string;
   company: string;
   location?: string;
   workplace?: Workplace;
-  postedAt: string;
+  postedAt?: string;
   fetchedAt: Date;
+  lifetime?: Lifetime;
   staleAfter?: string;
   source: string;
-  sourceUrl: string;
+  sourceUrl: string | undefined;
   applyUrl?: string;
   attributionLabel: string;
   termsProfile: TermsProfile;
   description?: string;
   // Already-decoded provider text must not be parsed as HTML again.
   descriptionFormat?: "html" | "text";
-  sourceTags?: string[];
+  sourceTags?: Array<string | undefined>;
   postedAtEvidence?: string;
   haystackParts?: unknown[];
   // Provider search evidence can admit a listing but must not supply published metadata.
@@ -114,7 +126,13 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
     ...sourceTags
   ]);
   const postedAt = parseDateLike(candidate.postedAt) ?? candidate.fetchedAt.toISOString();
-  const staleAfter = candidate.staleAfter ?? addDays(new Date(postedAt), staleDays).toISOString();
+  const lifetime: Lifetime = candidate.lifetime ?? { kind: "posted" };
+  const staleAfter = candidate.staleAfter ?? endOfLifetime(lifetime, postedAt, candidate.fetchedAt);
+
+  // The source says this listing has already closed.
+  if ("at" in lifetime && staleAfter <= candidate.fetchedAt.toISOString()) {
+    return null;
+  }
 
   const job: JobWithSponsorshipDescription = {
     id: candidate.id,
@@ -149,6 +167,16 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
     [sponsorshipDescription]: description
   };
   return job;
+}
+
+function endOfLifetime(lifetime: Lifetime, postedAt: string, fetchedAt: Date) {
+  const periodEnd = addDays(new Date(postedAt), staleDays).toISOString();
+  switch (lifetime.kind) {
+    case "posted": return periodEnd;
+    case "fetched": return addDays(fetchedAt, staleDays).toISOString();
+    case "closes": return lifetime.at ?? periodEnd;
+    case "capped": return lifetime.at && lifetime.at < periodEnd ? lifetime.at : periodEnd;
+  }
 }
 
 export function getSponsorshipClassificationDescription(job: Job) {
