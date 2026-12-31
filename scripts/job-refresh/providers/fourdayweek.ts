@@ -1,30 +1,39 @@
 import { z } from "zod";
 
-import { clean, positive, requiredClean } from "../board-wire";
+import type { Workplace } from "../../../src/types/job";
+import { clean, isTrue, positive, present, requiredClean } from "../board-wire";
 import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { collectSearchPages, remoteBoardQueries } from "../search-pages";
+import { clampDigits, collectSearchPages, openAfter, remoteBoardQueries } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
   formatSlugLabel,
   fullAmountSalary,
-  getBoundedInteger,
   getCsvConfig,
   normalizeEmploymentTypeLabel,
   normalizeSalary,
-  parseDateLike,
-  parseWorkplace
+  parseDateLike
 } from "../shared";
-import { flag, lenientList, names, required, rows, text } from "../wire";
+import { lenientList, required, rows, text } from "../wire";
 
-const pageSize = 25;
+const workplaces = new Map<string, Workplace>([
+  ["remote", "Remote"],
+  ["hybrid", "Hybrid"],
+  ["onsite", "On-site"],
+  ["on-site", "On-site"],
+  ["on_site", "On-site"]
+]);
+
+/** What a row needs to count towards the page size, whether or not it can be published. */
+const listedRow = z.looseObject({ title: present, url: present, company: z.looseObject({ name: present }) });
 
 const place = z.object({ city: text, state: text, country: text })
   .transform(({ city, state, country }) => cleanText([city, state, country].filter(Boolean).join(", ")));
 
+const names = lenientList(z.object({ name: requiredClean }).transform(({ name }) => name));
 const cents = positive.transform((value) => value && value / 100);
 
 const fourDayWeekJob = z.object({
@@ -35,14 +44,15 @@ const fourDayWeekJob = z.object({
 }).transform((raw): SourceCandidate => {
   const sourceUrl = cleanUrl(raw.url) ?? "";
   const places = [...new Set(raw.locations.filter(Boolean))].slice(0, 3);
+  const location = places.join("; ") || formatSlugLabel(raw.work_arrangement) || "Unknown";
   return {
     id: buildStableJobId("fourdayweek", raw.company.name, raw.title, raw.id ?? sourceUrl),
     title: raw.title,
     company: raw.company.name,
-    location: places.join("; ") || formatSlugLabel(raw.work_arrangement) || "Unknown",
-    workplace: parseWorkplace(raw.work_arrangement),
+    location,
+    workplace: workplaces.get(cleanText(raw.work_arrangement).toLowerCase()),
     postedAt: parseDateLike(raw.posted_at),
-    lifetime: { kind: "closes", at: parseDateLike(raw.expires_at) },
+    staleAfter: parseDateLike(raw.expires_at),
     source: "4 Day Week",
     sourceUrl,
     attributionLabel: "4dayweek.io",
@@ -59,6 +69,17 @@ const fourDayWeekJob = z.object({
       ...raw.skills,
       ...raw.stack
     ].map(cleanText),
+    // Relevance phrases can span neighbouring fields, so this order decides which jobs match.
+    haystackParts: [
+      ...raw.tools,
+      ...raw.skills,
+      ...raw.stack,
+      raw.category,
+      raw.role,
+      raw.level,
+      raw.schedule_type,
+      location
+    ],
     salary: annualSalary(raw),
     employmentType: normalizeEmploymentTypeLabel(raw.contract_type)
   };
@@ -81,19 +102,23 @@ export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
   id: "fourdayweek",
   displayName: "4 Day Week",
   defaultUrl: "https://4dayweek.io/api/v2/jobs",
-  fetchJobs: ({ url, fetchedAt }) => collectSearchPages({
-    label: "4 Day Week",
-    fetchedAt,
-    queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
-    maxPages: getBoundedInteger(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2),
-    onFailure: { kind: "skip-until-throttled" },
-    load: async ({ query, page }) => {
-      const { data, has_more: more } = await fetchJson(
-        "4 Day Week",
-        buildUrl(url, { q: query, limit: pageSize, page }),
-        z.object({ data: rows(fourDayWeekJob), has_more: flag })
-      );
-      return { candidates: data, hasMore: more && data.length >= pageSize };
-    }
-  })
+  fetchJobs: ({ url, fetchedAt }) => {
+    const limit = clampDigits(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
+    return collectSearchPages({
+      label: "4 Day Week",
+      fetchedAt,
+      queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
+      maxPages: clampDigits(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2),
+      onFailure: { kind: "skip-until-throttled" },
+      load: async ({ query, page }) => {
+        const { data, has_more: more } = await fetchJson(
+          "4 Day Week",
+          buildUrl(url, { q: query, limit, page }),
+          z.object({ data: rows(listedRow), has_more: isTrue })
+        );
+        const candidates = openAfter(rows(fourDayWeekJob).parse(data), fetchedAt);
+        return { candidates, hasMore: more && data.length >= limit };
+      }
+    });
+  }
 };

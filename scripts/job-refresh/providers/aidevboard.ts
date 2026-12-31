@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import type { Seniority } from "../../../src/types/job";
-import { requiredClean } from "../board-wire";
+import type { Seniority, Workplace } from "../../../src/types/job";
+import { isTrue, present, requiredClean } from "../board-wire";
 import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
@@ -14,10 +14,9 @@ import {
   getPositiveInteger,
   normalizeEmploymentTypeLabel,
   normalizeSalary,
-  parseDateLike,
-  parseWorkplace
+  parseDateLike
 } from "../shared";
-import { amount, flag, required, rows, text, texts } from "../wire";
+import { amount, required, rows, text, texts } from "../wire";
 
 const defaultQueries = [
   "client platform",
@@ -32,19 +31,29 @@ const defaultQueries = [
   "IT systems"
 ];
 
-const seniorities: Record<string, Seniority | undefined> = {
-  junior: "Associate",
-  mid: "Mid",
-  senior: "Senior",
-  lead: "Lead",
-  principal: "Staff"
-};
+const seniorities = new Map<string | undefined, Seniority>([
+  ["junior", "Associate"],
+  ["mid", "Mid"],
+  ["senior", "Senior"],
+  ["lead", "Lead"],
+  ["principal", "Staff"]
+]);
+
+const workplaces = new Map<string | undefined, Workplace>([
+  ["remote", "Remote"],
+  ["hybrid", "Hybrid"],
+  ["onsite", "On-site"]
+]);
+
+/** What a row needs to count towards the page size, whether or not it can be published. */
+const listedRow = z.looseObject({ id: present, title: present, company_name: present })
+  .refine((raw) => raw.apply_url || raw.url);
 
 const aiDevBoardJob = z.object({
   id: required, title: requiredClean, company_name: requiredClean, description: text, requirements: text,
   location: text, workplace: text, job_type: text, experience_level: text, salary_min: amount, salary_max: amount,
   tags: texts, apply_url: text, url: text, created_at: text, published_at: text, expires_at: text
-}).refine((raw) => raw.apply_url || raw.url);
+});
 
 function toCandidate(raw: z.output<typeof aiDevBoardJob>, query: string): SourceCandidate {
   const sourceUrl = cleanUrl(raw.url) ?? `https://aidevboard.com/job/${raw.id}`;
@@ -53,9 +62,9 @@ function toCandidate(raw: z.output<typeof aiDevBoardJob>, query: string): Source
     title: raw.title,
     company: raw.company_name,
     location: raw.location,
-    workplace: parseWorkplace(raw.workplace),
+    workplace: workplaces.get(raw.workplace),
     postedAt: parseDateLike(raw.published_at ?? raw.created_at),
-    lifetime: { kind: "closes", at: parseDateLike(raw.expires_at) },
+    staleAfter: parseDateLike(raw.expires_at),
     source: "AI Dev Board",
     sourceUrl,
     applyUrl: raw.apply_url,
@@ -65,8 +74,28 @@ function toCandidate(raw: z.output<typeof aiDevBoardJob>, query: string): Source
     sourceTags: [raw.job_type, raw.experience_level, raw.workplace, ...raw.tags].map(cleanText),
     relevanceOnlyParts: [query],
     salary: normalizeSalary(raw.salary_min, raw.salary_max),
-    seniority: seniorities[raw.experience_level ?? ""],
+    seniority: seniorities.get(raw.experience_level),
     employmentType: normalizeEmploymentTypeLabel(raw.job_type)
+  };
+}
+
+function getHeaders(): Record<string, string> {
+  const { env } = process;
+  const apiKey = env.AIDEVBOARD_API_KEY ?? env.JOB_AIDEVBOARD_API_KEY;
+  if (apiKey) return { "X-API-Key": apiKey };
+  if (env.JOB_AIDEVBOARD_REQUIRE_API_KEY === "true") throw new Error("AIDEVBOARD_API_KEY is required");
+  return {};
+}
+
+function getFilters() {
+  const { env } = process;
+  return {
+    tags: env.JOB_AIDEVBOARD_TAGS,
+    location: env.JOB_AIDEVBOARD_LOCATION,
+    workplace: env.JOB_AIDEVBOARD_WORKPLACE,
+    type: env.JOB_AIDEVBOARD_TYPE,
+    level: env.JOB_AIDEVBOARD_LEVEL,
+    posted_within_days: env.JOB_AIDEVBOARD_POSTED_WITHIN_DAYS
   };
 }
 
@@ -74,8 +103,9 @@ export const aiDevBoardProvider: ProviderAdapter<"aidevboard"> = {
   id: "aidevboard",
   displayName: "AI Dev Board",
   defaultUrl: "https://aidevboard.com/api/v1/jobs",
-  fetchJobs: ({ url, fetchedAt }) => {
-    const apiKey = process.env.AIDEVBOARD_API_KEY;
+  fetchJobs: async ({ url, fetchedAt }) => {
+    const headers = getHeaders();
+    const filters = getFilters();
     const limit = Math.min(50, getPositiveInteger(process.env.JOB_AIDEVBOARD_LIMIT, 20));
     return collectSearchPages({
       label: "AI Dev Board",
@@ -86,11 +116,12 @@ export const aiDevBoardProvider: ProviderAdapter<"aidevboard"> = {
       load: async ({ query, page }) => {
         const { jobs, has_next: more } = await fetchJson(
           "AI Dev Board",
-          buildUrl(url, { q: query, limit, page }),
-          z.object({ jobs: rows(aiDevBoardJob), has_next: flag }),
-          apiKey ? { headers: { "X-API-Key": apiKey } } : {}
+          buildUrl(url, { q: query, limit, page, ...filters }),
+          z.object({ jobs: rows(listedRow), has_next: isTrue }),
+          { headers }
         );
-        return { candidates: jobs.map((raw) => toCandidate(raw, query)), hasMore: more && jobs.length >= limit };
+        const candidates = rows(aiDevBoardJob).parse(jobs).map((raw) => toCandidate(raw, query));
+        return { candidates, hasMore: more && jobs.length >= limit };
       }
     });
   }

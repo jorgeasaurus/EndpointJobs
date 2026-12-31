@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { oneOrMany } from "../board-wire";
+import { oneOrMany, section } from "../board-wire";
 import { collectJobs, type SourceCandidate } from "../collect";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -11,7 +11,6 @@ import {
   parseDateLike,
   stripHtml
 } from "../shared";
-import { nested } from "../wire";
 import { fetchXml, xmlText } from "../xml";
 
 const xmlLabel = xmlText.transform(cleanText);
@@ -23,7 +22,7 @@ const schoolJob = z.object({
   "joblisting:jobId": xmlLabel, "joblisting:jobType": xmlLabel, "joblisting:location": xmlLabel,
   "joblisting:advertiseFromDateUTC": utcDate, "joblisting:advertiseToDateTimeUTC": utcDate,
   "joblisting:department": xmlLabel, "joblisting:division": xmlLabel,
-  "joblisting:categories": nested({ "joblisting:category": oneOrMany(z.object({ Category: xmlLabel })) }),
+  "joblisting:categories": section({ "joblisting:category": oneOrMany(z.object({ Category: xmlLabel })) }),
   "joblisting:examplesofduties": xmlText, "joblisting:qualifications": xmlText,
   "joblisting:supplementalinformation": xmlText
 });
@@ -43,7 +42,7 @@ function toCandidate(raw: z.output<typeof schoolJob>, company: string): SourceCa
     company,
     location: raw["joblisting:location"],
     postedAt: raw["joblisting:advertiseFromDateUTC"] ?? raw.pubDate,
-    lifetime: { kind: "closes", at: closesAt },
+    staleAfter: closesAt,
     source: "SchoolJobs",
     sourceUrl,
     attributionLabel: `SchoolJobs / ${company}`,
@@ -63,8 +62,11 @@ function toCandidate(raw: z.output<typeof schoolJob>, company: string): SourceCa
   };
 }
 
+const channel = z.object({ title: xmlLabel, item: oneOrMany(schoolJob) });
+
 const feed = z.object({
-  rss: z.object({ channel: z.object({ title: xmlLabel, item: oneOrMany(schoolJob) }) })
+  // Repeated channels name no single agency, so they read as an empty feed; a missing one is an error.
+  rss: z.object({ channel: z.unknown().transform((value) => Array.isArray(value) ? {} : value).pipe(channel) })
 }).transform(({ rss: { channel } }) => {
   // "Tacoma Public Schools (WA), WA"
   const company = channel.title.replace(/\s*\([A-Z]{2}\),\s*[A-Z]{2}$/i, "") || "Tacoma Public Schools";

@@ -1,23 +1,21 @@
 import { z } from "zod";
 
-import { clean, oneOrMany } from "../board-wire";
+import { clean, oneOrMany, positive, section } from "../board-wire";
 import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { collectSearchPages } from "../search-pages";
+import { clampDigits, collectSearchPages, openAfter } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
-  getBoundedInteger,
   getCsvConfig,
-  getPositiveInteger,
   inferWorkplace,
   normalizeFirstEmploymentType,
   normalizeSalary,
   parseDateLike
 } from "../shared";
-import { nested, rows, text } from "../wire";
+import { rows, text } from "../wire";
 
 const defaultQueries = [
   "endpoint management",
@@ -30,8 +28,10 @@ const defaultQueries = [
 ];
 
 const labels = oneOrMany(z.object({ Name: text, Code: text }));
-const remote = z.union([z.boolean(), z.stringbool({ truthy: ["true"], falsy: ["false"] })]).optional().catch(undefined);
-const pay = z.unknown().optional().transform((value) => Number.parseFloat(String(value)));
+const remote = z.union([z.boolean(), z.string().transform((value) => value.trim().toLowerCase() === "true")])
+  .optional().catch(undefined);
+const pay = z.unknown().optional().transform((value) => positive.parse(Number.parseFloat(String(value))));
+const grade = z.union([z.string(), z.number()]).optional().catch(undefined);
 
 const place = z.object({ LocationName: text, CityName: text, CountrySubDivisionCode: text, CountryCode: text })
   .transform((raw) => cleanText(
@@ -40,9 +40,9 @@ const place = z.object({ LocationName: text, CityName: text, CountrySubDivisionC
 
 const payRange = z.object({ MinimumRange: pay, MaximumRange: pay, RateIntervalCode: clean, Description: clean });
 
-const details = nested({
+const details = section({
   JobSummary: clean, MajorDuties: clean, Requirements: clean, KeyRequirements: oneOrMany(clean), Education: clean,
-  Evaluations: clean, OtherInformation: clean, WhoMayApply: nested({ Name: text }), LowGrade: text, HighGrade: text,
+  Evaluations: clean, OtherInformation: clean, WhoMayApply: section({ Name: text }), LowGrade: grade, HighGrade: grade,
   RemoteIndicator: remote
 });
 
@@ -52,7 +52,7 @@ const posting = z.object({
   JobCategory: labels, JobGrade: labels, PositionSchedule: labels, PositionOfferingType: labels,
   QualificationSummary: clean, PositionRemuneration: oneOrMany(payRange), RemoteIndicator: remote,
   PublicationStartDate: text, PositionStartDate: text, ApplicationCloseDate: text, PositionEndDate: text,
-  PositionFormattedDescription: oneOrMany(z.object({ Content: clean })), UserArea: nested({ Details: details })
+  PositionFormattedDescription: oneOrMany(z.object({ Content: clean })), UserArea: section({ Details: details })
 });
 
 type Posting = z.output<typeof posting>;
@@ -64,6 +64,7 @@ const searchItem = z.object({ MatchedObjectId: text, MatchedObjectDescriptor: po
     const location = raw.PositionLocationDisplay
       || [...new Set(raw.PositionLocation.filter(Boolean))].slice(0, 3).join("; ");
     const description = describePosting(raw);
+    const sourceTags = tagPosting(raw);
     return {
       id: buildStableJobId(
         "usajobs",
@@ -76,14 +77,16 @@ const searchItem = z.object({ MatchedObjectId: text, MatchedObjectDescriptor: po
       location,
       workplace: isRemote(raw) ? "Remote" : inferWorkplace(location, description),
       postedAt: parseDateLike(raw.PublicationStartDate ?? raw.PositionStartDate),
-      lifetime: { kind: "closes", at: parseDateLike(raw.ApplicationCloseDate ?? raw.PositionEndDate) },
+      staleAfter: parseDateLike(raw.ApplicationCloseDate ?? raw.PositionEndDate),
       source: "USAJOBS",
       sourceUrl,
       applyUrl: raw.ApplyURI.map(cleanUrl).find(Boolean),
       attributionLabel: "USAJOBS",
       termsProfile: "public-api",
       description,
-      sourceTags: tagPosting(raw),
+      sourceTags,
+      // Relevance phrases can span neighbouring fields, so this order decides which jobs match.
+      haystackParts: sourceTags,
       salary: annualSalary(raw),
       employmentType: normalizeFirstEmploymentType(raw.PositionSchedule.map(({ Name }) => Name))
     };
@@ -109,13 +112,12 @@ function describePosting({ QualificationSummary, PositionFormattedDescription, U
 
 function tagPosting(raw: Posting) {
   const { WhoMayApply, LowGrade, HighGrade } = raw.UserArea.Details;
-  const low = LowGrade ?? HighGrade;
   return [
     raw.DepartmentName,
     ...[raw.JobCategory, raw.JobGrade, raw.PositionSchedule, raw.PositionOfferingType]
       .flat().flatMap(({ Name, Code }) => [Name, Code]),
     WhoMayApply.Name,
-    low && `Grade ${low}-${HighGrade ?? low}`
+    LowGrade || HighGrade ? `Grade ${LowGrade ?? HighGrade}-${HighGrade ?? LowGrade}` : undefined
   ].map(cleanText);
 }
 
@@ -126,7 +128,7 @@ function annualSalary({ PositionRemuneration }: Posting) {
 }
 
 const searchPage = z.object({
-  SearchResult: z.object({ SearchResultItems: rows(searchItem), UserArea: nested({ NumberOfPages: text }) })
+  SearchResult: z.object({ SearchResultItems: rows(searchItem), UserArea: section({ NumberOfPages: text }) })
 });
 
 function getCredentials() {
@@ -148,14 +150,15 @@ export const usaJobsProvider: ProviderAdapter<"usajobs"> = {
     const headers = getCredentials();
     const filters = {
       JobCategoryCode: "2210",
-      DatePosted: getBoundedInteger(process.env.JOB_USAJOBS_DATE_POSTED_DAYS, 30, 0, 60),
-      ResultsPerPage: getBoundedInteger(process.env.JOB_USAJOBS_RESULTS_PER_PAGE, 100, 1, 500)
+      DatePosted: clampDigits(process.env.JOB_USAJOBS_DATE_POSTED_DAYS, 30, 0, 60),
+      ResultsPerPage: clampDigits(process.env.JOB_USAJOBS_RESULTS_PER_PAGE, 100, 1, 500)
     };
+    const maxPages = clampDigits(process.env.JOB_USAJOBS_MAX_PAGES, 3, 1, 100);
     return collectSearchPages({
       label: "USAJOBS",
       fetchedAt,
       queries: getCsvConfig("JOB_USAJOBS_QUERIES", defaultQueries),
-      maxPages: getBoundedInteger(process.env.JOB_USAJOBS_MAX_PAGES, 3, 1, 100),
+      maxPages,
       onFailure: { kind: "abort" },
       load: async ({ query, page }) => {
         const { SearchResult: { SearchResultItems, UserArea } } = await fetchJson(
@@ -166,7 +169,10 @@ export const usaJobsProvider: ProviderAdapter<"usajobs"> = {
           searchPage,
           { headers }
         );
-        return { candidates: SearchResultItems, hasMore: page < getPositiveInteger(UserArea.NumberOfPages, 1) };
+        return {
+          candidates: openAfter(SearchResultItems, fetchedAt),
+          hasMore: page < clampDigits(UserArea.NumberOfPages, 1, 1, maxPages)
+        };
       }
     });
   }

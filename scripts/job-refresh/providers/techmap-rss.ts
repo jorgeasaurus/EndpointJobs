@@ -1,26 +1,25 @@
 import { z } from "zod";
 
-import { oneOrMany } from "../board-wire";
+import { oneOrMany, section } from "../board-wire";
 import { collectJobs, type SourceCandidate } from "../collect";
 import type { ProviderAdapter } from "../provider";
 import { buildProviderJobId, cleanText, cleanUrl, getCsvConfig, parseDateLike } from "../shared";
-import { nested } from "../wire";
-import { fetchXml, xmlText } from "../xml";
+import { fetchXml, xmlTextOrAddress as field } from "../xml";
 
-const placeholderUrl = "https://techmap.example/rss";
+const placeholderHost = "techmap.example";
 const anything = z.unknown().optional();
 
 const entry = z.object({
-  title: xmlText, link: xmlText, guid: xmlText, id: xmlText, pubDate: xmlText, published: xmlText, updated: xmlText,
-  description: xmlText, summary: xmlText, content: xmlText, "content:encoded": xmlText, category: oneOrMany(xmlText),
-  company: xmlText, author: xmlText, "dc:creator": xmlText, source: xmlText, location: xmlText
+  title: field, link: field, guid: field, id: field, pubDate: field, published: field, updated: field,
+  description: field, summary: field, content: field, "content:encoded": field, category: oneOrMany(field),
+  company: field, author: field, "dc:creator": field, source: field, location: field
 });
 
 /** RSS 2.0, Atom, or a bare channel. */
-const entries = nested({
-  rss: nested({ channel: nested({ item: anything }) }),
-  feed: nested({ entry: anything }),
-  channel: nested({ item: anything })
+const entries = section({
+  rss: section({ channel: section({ item: anything }) }),
+  feed: section({ entry: anything }),
+  channel: section({ item: anything })
 }).transform(({ rss, feed, channel }) => rss.channel.item ?? feed.entry ?? channel.item).pipe(oneOrMany(entry));
 
 type Feed = { name: string; url: string };
@@ -62,9 +61,9 @@ function getAuthHeaders(): Record<string, string> {
 export const techmapRssProvider: ProviderAdapter<"techmaprss"> = {
   id: "techmaprss",
   displayName: "Techmap RSS",
-  defaultUrl: getFeeds([])[0]?.url ?? placeholderUrl,
+  defaultUrl: getFeeds([])[0]?.url ?? `https://${placeholderHost}/rss`,
   fetchJobs: async ({ url, fetchedAt }) => {
-    const feeds = getFeeds(url === placeholderUrl ? [] : [url]);
+    const feeds = getFeeds(url.includes(placeholderHost) ? [] : [url]);
     if (feeds.length === 0) throw new Error("JOB_TECHMAP_RSS_FEEDS is required for the Techmap RSS provider");
     return collectJobs({
       label: "Techmap RSS",
