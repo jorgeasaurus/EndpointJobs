@@ -21,15 +21,16 @@ export async function resolveRetentionFeedPath(outputPath: string, env: Retentio
   if (!downloadPath) return outputPath;
 
   const downloadedAt = await readUpdatedAt(downloadPath);
-  if (Number.isNaN(downloadedAt)) return outputPath;
-  if (!(await readUpdatedAt(outputPath) > downloadedAt)) return downloadPath;
+  if (downloadedAt === undefined) return outputPath;
+  const committedAt = await readUpdatedAt(outputPath);
+  if (committedAt === undefined || committedAt <= downloadedAt) return downloadPath;
   console.log("Committed jobs feed is newer than the published blob. Retention will use the committed snapshot.");
   return outputPath;
 }
 
-/** NaN, which is neither older nor newer than anything, when the feed is missing or unreadable. */
 async function readUpdatedAt(path: string) {
-  return Date.parse((await readFeed(path))?.updatedAt ?? "");
+  const updatedAt = Date.parse((await readFeed(path))?.updatedAt ?? "");
+  return Number.isNaN(updatedAt) ? undefined : updatedAt;
 }
 
 async function readFeed(path: string) {

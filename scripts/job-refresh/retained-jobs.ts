@@ -7,6 +7,10 @@ export function getValidatedPreviousSourceJobs(feed: JobsFeed, source: string) {
   // A feed read from disk is only checked as far as its job list, so an entry can still be null.
   const jobs = feed.jobs.filter((job) => job?.source === source);
   validateFeed({ ...feed, jobs });
+  // validateFeed only checks that a URL is present. Workday matches its text.
+  for (const { id, sourceUrl } of jobs) {
+    if (typeof sourceUrl !== "string") throw new Error(`Job ${id} has a malformed sourceUrl`);
+  }
   return jobs;
 }
 
