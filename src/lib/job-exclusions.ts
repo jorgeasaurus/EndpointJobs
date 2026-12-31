@@ -47,11 +47,21 @@ export function isSourceFreshnessExpired(job: Job, now = new Date()) {
     || (maxPostedAgeDays !== undefined && isOlderThanDays(job.postedAt, maxPostedAgeDays, now));
 }
 
-export function isExcludedJobSourceUrl(sourceUrl: string | undefined, additionalSourceUrls: Iterable<string> = []) {
+export function isExcludedJobSourceUrl(sourceUrl: string | undefined, additionalSourceUrls?: Iterable<string>) {
   const url = normalizeJobSourceUrl(sourceUrl);
   if (!url) return false;
   return excludedJobSourceUrls.has(url)
-    || [...additionalSourceUrls].some((additional) => normalizeJobSourceUrl(additional) === url);
+    || (additionalSourceUrls !== undefined && normalizedUrls(additionalSourceUrls).has(url));
+}
+
+let lastAdditional: { source: Iterable<string>; urls: ReadonlySet<string | undefined> } | undefined;
+
+/** Read once per list: a refresh checks every listing against the same one, which may be a one-time iterator. */
+function normalizedUrls(source: Iterable<string>) {
+  if (lastAdditional?.source !== source) {
+    lastAdditional = { source, urls: new Set([...source].map(normalizeJobSourceUrl)) };
+  }
+  return lastAdditional.urls;
 }
 
 export function normalizeJobSourceUrl(value: string | undefined) {
@@ -69,5 +79,5 @@ export function normalizeJobSourceUrl(value: string | undefined) {
 
 /** A date that cannot be read counts as too old. */
 function isOlderThanDays(value: string, days: number, now: Date) {
-  return !(now.getTime() - Date.parse(value) <= days * 24 * 60 * 60 * 1000);
+  return !(now.getTime() - new Date(value).getTime() <= days * 24 * 60 * 60 * 1000);
 }

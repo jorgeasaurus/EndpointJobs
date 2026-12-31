@@ -26,6 +26,27 @@ test("exclusion checks do not consume a single-use iterator before reading it", 
   assert.equal(isExcludedJobSourceUrl("https://example.com/set-only", new Set(["https://example.com/set-only"]).values()), true);
 });
 
+test("a list of extra URLs is read once for all the listings checked against it", () => {
+  let reads = 0;
+  const extra: Iterable<string> = {
+    * [Symbol.iterator]() {
+      reads += 1;
+      yield "https://example.com/first";
+      yield "https://example.com/second?utm_source=test";
+    }
+  };
+  for (let index = 0; index < 50; index += 1) {
+    assert.equal(isExcludedJobSourceUrl(`https://example.com/open/${index}`, extra), false);
+    assert.equal(isExcludedJobSourceUrl("https://example.com/open"), false);
+  }
+  assert.equal(isExcludedJobSourceUrl("https://example.com/second", extra), true);
+  assert.equal(reads, 1);
+
+  const iterator = ["https://example.com/first", "https://example.com/second"].values();
+  assert.equal(isExcludedJobSourceUrl("https://example.com/second", iterator), true);
+  assert.equal(isExcludedJobSourceUrl("https://example.com/first", iterator), true);
+});
+
 test("querying the published feed stays cheap with the exclusion list", () => {
   const feed = feedData as JobsFeed;
   queryJobs(feed, new URLSearchParams());
