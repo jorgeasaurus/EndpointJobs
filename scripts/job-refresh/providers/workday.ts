@@ -1,5 +1,5 @@
 import { isPostedDateKnown } from "../../../src/lib/jobs";
-import type { Job } from "../../../src/types/job";
+import type { Job, Workplace } from "../../../src/types/job";
 import { timeLeft } from "../http";
 import { IncompleteSnapshotError, type ProviderAdapter, type ProviderFetchContext } from "../provider";
 import {
@@ -10,7 +10,6 @@ import {
   normalizeEmploymentTypeLabel,
   normalizeSearchText,
   parseRelativeAgeDate,
-  parseWorkplace,
   toEndpointJob
 } from "../shared";
 import {
@@ -246,6 +245,10 @@ function takeUnseen(postings: Posting[], seenPaths: Set<string>) {
   });
 }
 
+const workplaceLabels = new Map<string, Workplace>([
+  ["remote", "Remote"], ["hybrid", "Hybrid"], ["on-site", "On-site"], ["onsite", "On-site"], ["on site", "On-site"]
+]);
+
 const noDetail = {
   title: "", jobDescription: "", location: "", additionalLocations: [], startDate: "", remoteType: "", timeType: ""
 };
@@ -262,7 +265,7 @@ function describePosting({ site, fetchedAt }: SiteRun, posting: Posting, detail:
     title,
     company: site.name,
     location,
-    workplace: parseWorkplace(remoteType) ?? inferWorkdayWorkplace(location, evidence),
+    workplace: workplaceLabels.get(normalizeSearchText(remoteType)) ?? inferWorkdayWorkplace(location, evidence),
     // A start date in the future is not a publication date.
     postedAt: startDate && new Date(startDate) <= fetchedAt
       ? startDate
