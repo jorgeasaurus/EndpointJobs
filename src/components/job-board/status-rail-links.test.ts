@@ -15,6 +15,7 @@ import {
   boardStatFilterHref,
   type BoardStatFilter
 } from "./status-rail-links";
+import { defined } from "../../../scripts/audits/defined";
 
 const router = {
   bfcacheId: "audit",
@@ -171,8 +172,7 @@ test("status rail links the filterable figures and leaves the others static", ()
     const button = open.match(
       new RegExp(`<button\\b([^>]*)>\\s*<span>${label}</span><span class="sr-only"> breakdown</span>`)
     );
-    assert.ok(button, label);
-    assert.match(button[1], /aria-expanded="true"/);
+    assert.match(defined(button?.[1], label), /aria-expanded="true"/);
   }
   assert.equal(open.includes("status-section-panel\" hidden"), false);
 });
@@ -190,10 +190,10 @@ function assertBreakdownsCollapsed(html: string) {
     const button = html.match(
       new RegExp(`<button\\b([^>]*)>\\s*<span>${label}</span><span class="sr-only"> breakdown</span>`)
     );
-    assert.ok(button, label);
-    assert.match(button[1], /type="button"/);
-    assert.match(button[1], /aria-expanded="false"/);
-    assert.match(button[1], /aria-controls="[^"]+"/);
+    const attributes = defined(button?.[1], label);
+    assert.match(attributes, /type="button"/);
+    assert.match(attributes, /aria-expanded="false"/);
+    assert.match(attributes, /aria-controls="[^"]+"/);
   }
   assert.equal(html.match(/class="status-section-panel" hidden=""/g)?.length, 4);
 }

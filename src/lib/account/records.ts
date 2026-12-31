@@ -4,11 +4,7 @@ export function deletionConfirmed(value: unknown) {
   return value === deleteAccountConfirmation;
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export type SavedJobSnapshot = {
+type SavedJobSnapshot = {
   title: string;
   company: string;
   location: string;

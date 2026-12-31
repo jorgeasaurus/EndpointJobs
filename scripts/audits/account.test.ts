@@ -6,7 +6,6 @@ import { initialFilterState } from "../../src/components/job-board/filter-model"
 import {
   decodePreferences,
   encodePreferences,
-  filtersForPreferenceSave,
   preferenceRow,
   shouldRestoreSavedFilters
 } from "../../src/lib/account/preferences";
@@ -37,35 +36,6 @@ test("saved board filters restore only on a clean board URL", () => {
   assert.equal(shouldRestoreSavedFilters("/intune", ""), false);
   assert.equal(decodePreferences(null), null);
   assert.equal(decodePreferences([]), null);
-});
-
-test("hide viewed on a shared board keeps the saved search", () => {
-  const saved = { ...initialFilterState, query: "Intune" };
-  const shared = { ...initialFilterState, query: "Jamf" };
-  const kept = filtersForPreferenceSave({
-    pageFilters: shared,
-    savedFilters: saved,
-    pageFiltersOwned: false
-  });
-  assert.equal(kept.query, "Intune");
-  const keptRecord = encodePreferences({ filters: kept, hideViewed: true, savedOnly: false });
-  assert.equal(keptRecord.q, "Intune");
-  assert.equal(keptRecord.hideViewed, true);
-
-  const edited = filtersForPreferenceSave({
-    pageFilters: shared,
-    savedFilters: saved,
-    pageFiltersOwned: true
-  });
-  assert.equal(edited.query, "Jamf");
-  assert.equal(
-    filtersForPreferenceSave({
-      pageFilters: shared,
-      savedFilters: null,
-      pageFiltersOwned: false
-    }).query,
-    "Jamf"
-  );
 });
 
 test("deleting an account signs out before the next page load", () => {

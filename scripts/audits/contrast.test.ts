@@ -26,7 +26,9 @@ export function contrastRatio(foreground: Rgb, background: Rgb) {
 }
 
 function blend(foreground: Rgb, background: Rgb, alpha: number): Rgb {
-  return foreground.map((component, index) => Math.round(component * alpha + background[index] * (1 - alpha))) as Rgb;
+  const mix = (channelIndex: 0 | 1 | 2) =>
+    Math.round(foreground[channelIndex] * alpha + background[channelIndex] * (1 - alpha));
+  return [mix(0), mix(1), mix(2)];
 }
 
 test("small monospace labels meet WCAG AA contrast", () => {

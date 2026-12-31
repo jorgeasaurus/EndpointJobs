@@ -14,7 +14,7 @@ export function ToggleButton({
 }: {
   activeClassName: string;
   children: ReactNode;
-  href?: Route;
+  href?: Route<`/${string}`>;
   inactiveClassName: string;
   isActive: boolean;
   onClick: () => void;

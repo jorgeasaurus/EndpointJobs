@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { buildContentSecurityPolicy, buildSecurityHeaders } from "../../src/lib/security-headers";
+import { defined } from "./defined";
 
 test("security headers include HSTS, framing, sniffing, referrer, permissions, and CSP", () => {
   const headers = new Map(buildSecurityHeaders().map((entry) => [entry.key, entry.value]));
@@ -40,7 +41,7 @@ test("next.config.ts applies security headers and workflows are pinned with scop
 
   for (const workflow of ["ci.yml", "refresh-jobs.yml", "react-doctor.yml"]) {
     const content = readFileSync(new URL(`../../.github/workflows/${workflow}`, import.meta.url), "utf8");
-    const usesMatches = [...content.matchAll(/^\s*-?\s*uses:\s*([^\s#]+)/gm)].map((match) => match[1]);
+    const usesMatches = [...content.matchAll(/^\s*-?\s*uses:\s*([^\s#]+)/gm)].map((match) => defined(match[1]));
     assert.ok(usesMatches.length > 0, `${workflow} should declare actions`);
     for (const ref of usesMatches) {
       assert.match(ref, /@[0-9a-f]{40}$/, `${workflow} action ${ref} must be pinned to a full commit SHA`);

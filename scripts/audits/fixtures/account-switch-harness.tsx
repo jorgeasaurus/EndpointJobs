@@ -25,6 +25,7 @@ function Harness() {
     signIn: (userId: string) => flushSync(() => signIn(userId)),
     signOut: () => flushSync(signOut),
     toggleBoardJob: (id: string) => flushSync(() => void board.toggleSaved({ id } as BoardListing)),
+    toggleHideViewed: () => flushSync(board.toggleHideViewed),
     toggleOpenJob: () => flushSync(() => void job.toggle())
   };
   const state = {

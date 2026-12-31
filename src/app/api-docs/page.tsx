@@ -5,7 +5,7 @@ import { ScrollRegion } from "@/components/scroll-region";
 import { ApiCodeBlock } from "@/components/api-code-block";
 import { getOpenApiPath, getMcpDocsPath, getRssFeedPath, rssFeedAlternates, siteUrl } from "@/app/site-metadata";
 import { SitePage } from "@/app/site-page";
-import feedData from "@/data/jobs.json";
+import { bundledFeed } from "@/lib/bundled-feed";
 import { jobsApiQueryContract, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
 import type { JobsApiCollection } from "@/lib/jobs-api";
 import type { Job } from "@/types/job";
@@ -56,7 +56,7 @@ const responseExample = JSON.stringify({
     limit: 5,
     total: 42,
     totalPages: 9,
-    updatedAt: feedData.updatedAt
+    updatedAt: bundledFeed.updatedAt
   }
 } satisfies JobsApiCollectionExample, null, 2);
 
@@ -64,7 +64,7 @@ const queryParameters: [string, JobsApiQueryDefinition][] = Object.entries(jobsA
 
 export default function ApiDocsPage() {
   return (
-    <SitePage className="site-frame api-docs-frame" topbarUpdatedAt={feedData.updatedAt} updatedAt={feedData.updatedAt}>
+    <SitePage className="site-frame api-docs-frame">
       <article className="api-docs-page">
         <header className="api-docs-hero">
           <span className="section-kicker">Public, read-only API</span>

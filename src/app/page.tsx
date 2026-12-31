@@ -35,6 +35,7 @@ export default async function Home() {
   return (
     <SitePage
       className="site-frame landing-frame"
+      hidesTopbarDate
       jsonLd={serializeJsonLd(getLandingJsonLd())}
       updatedAt={activeFeed.updatedAt}
     >

@@ -1,8 +1,7 @@
 import type { FilterState } from "@/components/job-board/filter-model";
 import { filterStateFromSearchParams, filterStateToBoardSearchParams } from "@/components/job-board/filter-url";
 import { filterSearchParamKeys } from "@/lib/board-search-params";
-
-import { isRecord } from "./records";
+import { fieldsOf } from "@/lib/json";
 
 export const preferenceSchemaVersion = 1;
 
@@ -19,25 +18,18 @@ export function encodePreferences({ filters, hideViewed, savedOnly }: SavedPrefe
 }
 
 export function decodePreferences(value: unknown): SavedPreferences | null {
-  if (!isRecord(value)) return null;
+  const stored = fieldsOf(value);
+  if (!stored) return null;
   const params = new URLSearchParams();
   for (const key of filterSearchParamKeys) {
-    const item = value[key];
+    const item = stored[key];
     if (typeof item === "string") params.set(key, item);
   }
   return {
     filters: filterStateFromSearchParams(params),
-    hideViewed: value.hideViewed === true,
-    savedOnly: value.savedOnly === true
+    hideViewed: stored.hideViewed === true,
+    savedOnly: stored.savedOnly === true
   };
-}
-
-export function filtersForPreferenceSave(input: {
-  pageFilters: FilterState;
-  savedFilters: FilterState | null;
-  pageFiltersOwned: boolean;
-}) {
-  return input.pageFiltersOwned ? input.pageFilters : input.savedFilters ?? input.pageFilters;
 }
 
 /** Only a board URL without filters of its own takes the saved ones. */

@@ -16,6 +16,7 @@ export function devAuthFixture(search: string, enabled: boolean): SignInSession 
       return { configured: true, account: noAccount };
     case "off":
       return { configured: false, account: noAccount };
+    case null:
     default:
       return null;
   }

@@ -13,6 +13,7 @@ import {
   boardStatPercent,
   measureBoardStats
 } from "../../src/lib/board-stats";
+import { defined } from "./defined";
 
 function statJob(id: string, overrides: Partial<Job> = {}): Job {
   return makeJob({
@@ -59,8 +60,8 @@ test("board stats count leadership from the existing title classifier", () => {
 
   assert.equal(stats.leadershipJobsCount, jobs.filter(isLeadershipJob).length);
   assert.equal(stats.leadershipJobsCount, 3);
-  assert.equal(isLeadershipJob(jobs[3]), false);
-  assert.equal(isLeadershipJob(jobs[4]), false);
+  assert.equal(isLeadershipJob(defined(jobs[3])), false);
+  assert.equal(isLeadershipJob(defined(jobs[4])), false);
 });
 
 test("board stats bucket every job into the existing seniority ladder", () => {

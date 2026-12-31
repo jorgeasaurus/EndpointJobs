@@ -23,14 +23,13 @@ const filterKeys = [
   "sort"
 ] as const satisfies readonly FilterKey[];
 
-export function getBoardPathnameForFilters({ selectedTools: [tool, ...others] }: FilterState) {
+export function getBoardPathnameForFilters({ selectedTools: [tool, ...others] }: FilterState): `/${string}` {
   return tool && others.length === 0 ? `/${getEndpointToolSlug(tool)}` : "/board";
 }
 
-/** Next's typed routes cannot check a path that is built at run time, and its docs call for this cast. */
-export function boardHref(pathname: string, searchParams: URLSearchParams, hash = "") {
+export function boardHref(pathname: `/${string}`, searchParams: URLSearchParams, hash = ""): Route<`/${string}`> {
   const query = searchParams.toString();
-  return `${pathname}${query && `?${query}`}${hash}` as Route;
+  return `${pathname}${query && `?${query}`}${hash}`;
 }
 
 /**
@@ -49,7 +48,7 @@ export function boardLocationForFilters(
     return { pathname, searchParams };
   }
   searchParams.delete(filterSearchParams.workplace);
-  return { pathname: currentPathname, searchParams };
+  return { pathname: "/remote" as const, searchParams };
 }
 
 export function filterStateFromLocation(pathname: string, searchParams: URLSearchParams): FilterState {

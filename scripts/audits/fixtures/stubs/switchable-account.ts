@@ -19,7 +19,19 @@ const accounts: Record<string, Record<string, unknown>> = {
     job_views: [{ job_id: "job-2" }],
     saved_jobs: [savedRow("job-1")]
   },
-  "user-b": { user_preferences: null, job_views: [], saved_jobs: [savedRow("job-3")] }
+  "user-b": { user_preferences: null, job_views: [], saved_jobs: [savedRow("job-3")] },
+  "user-with-search": {
+    user_preferences: {
+      schema_version: 1,
+      filters: encodePreferences({
+        filters: { ...initialFilterState, query: "Intune" },
+        hideViewed: false,
+        savedOnly: false
+      })
+    },
+    job_views: [],
+    saved_jobs: [savedRow("job-4")]
+  }
 };
 
 let session: SignInSession = { configured: true, account: noAccount };

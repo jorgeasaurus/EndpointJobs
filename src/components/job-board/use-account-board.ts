@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSignInSession } from "@/components/auth/sign-in-session";
 import { encodePreferences, shouldRestoreSavedFilters } from "@/lib/account/preferences";
 import { recordJobView, savePreferences, setJobSaved } from "@/lib/account/requests";
-import { listSavedIds, listViewedIds, readPreferences, type AccountClient } from "@/lib/account/store";
+import { accountClient, listSavedIds, listViewedIds, readPreferences } from "@/lib/account/store";
 import type { AccountSource } from "@/lib/auth/session";
 import type { BoardListing } from "@/lib/board-page";
 import { createClient } from "@/lib/supabase/client";
@@ -168,7 +168,7 @@ export function useSavedJob(jobId: string) {
   useEffect(() => {
     if (source.kind !== "account") return undefined;
     let cancelled = false;
-    void listSavedIds(browserAccountClient(), source.userId).then((ids) => {
+    void listSavedIds(accountClient(createClient()), source.userId).then((ids) => {
       if (!cancelled) update(() => ids.includes(jobId));
     });
     return () => {
@@ -189,18 +189,13 @@ export function useSavedJob(jobId: string) {
 const noPreferences = { filters: null, hideViewed: false, savedOnly: false };
 
 async function readAccount(userId: string) {
-  const client = browserAccountClient();
+  const client = accountClient(createClient());
   const [preferences, viewedIds, savedIds] = await Promise.all([
     readPreferences(client, userId),
     listViewedIds(client, userId),
     listSavedIds(client, userId)
   ]);
   return { ...(preferences ?? noPreferences), savedIds, viewedIds };
-}
-
-/** Supabase types each table's query builder; the account store asks for less than that. */
-function browserAccountClient() {
-  return createClient() as unknown as AccountClient;
 }
 
 function toggleId(ids: ReadonlySet<string>, id: string) {

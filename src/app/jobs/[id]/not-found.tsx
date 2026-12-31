@@ -20,7 +20,7 @@ export default async function JobNotFound() {
   const openRoles = getMemoizedFallbackOpenRoles(feed, { limit: 4, now });
 
   return (
-    <SitePage className="site-frame job-detail-frame" topbarUpdatedAt={feed.updatedAt} updatedAt={feed.updatedAt}>
+    <SitePage className="site-frame job-detail-frame" updatedAt={feed.updatedAt}>
       <article className="job-detail">
         <header className="job-detail-header">
           <h1>Job not found</h1>

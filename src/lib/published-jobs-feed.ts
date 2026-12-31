@@ -1,8 +1,7 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { z } from "zod";
 
-import { bundledFeed } from "@/lib/bundled-feed";
+import { bundledFeed, feedSnapshot } from "@/lib/bundled-feed";
 import {
   jobsFeedCacheTag,
   jobsFeedMemoryTtlMs,
@@ -36,7 +35,7 @@ type FeedSource = {
   sharedVersion: (feedUrl: string) => Promise<string | undefined>;
 };
 
-export type FeedEnv = {
+type FeedEnv = {
   BLOB_READ_WRITE_TOKEN?: string;
   JOBS_FEED_MEMORY_MS?: string;
   JOBS_FEED_URL?: string;
@@ -83,12 +82,12 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
 /** Concurrent readers of the same version share one request. */
 async function joinFlight(key: string, read: () => Promise<JobsFeed>) {
   if (flight?.key === key) return flight.promise;
-  const promise = read();
-  flight = { key, promise };
+  const started = { key, promise: read() };
+  flight = started;
   try {
-    return await promise;
+    return await started.promise;
   } finally {
-    if (flight?.promise === promise) flight = undefined;
+    if (flight === started) flight = undefined;
   }
 }
 
@@ -182,14 +181,9 @@ async function waitForSnapshot(url: string, updatedAt: string | undefined, { att
   return undefined;
 }
 
-const feedEnvelope = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
-
 export function parsePublishedJobsFeed(body: string): JobsFeed | undefined {
   try {
-    const value: unknown = JSON.parse(body);
-    // Our own refresh job writes the feed. Rejecting a whole snapshot over one field would leave the old
-    // one up, so only the envelope is checked: `source` and the listing fields are asserted, not proven.
-    return feedEnvelope.safeParse(value).success ? value as JobsFeed : undefined;
+    return feedSnapshot.safeParse(JSON.parse(body)).data;
   } catch {
     return undefined;
   }

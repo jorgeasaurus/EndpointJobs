@@ -60,18 +60,16 @@ export function absoluteUrl(path: string) {
   return new URL(path, siteUrl).toString();
 }
 
-// Next's `Route` type admits only links it can check at build time, so a path
-// with a runtime segment has to be asserted into it.
-export function getJobPath(jobId: string) {
-  return `/jobs/${encodeURIComponent(jobId)}` as Route;
+export function getJobPath(jobId: string): Route<`/jobs/${string}`> {
+  return `/jobs/${encodeURIComponent(jobId)}`;
 }
 
-export function getJobsDirectoryPath(page = 1) {
-  return (page > 1 ? `/jobs?page=${page}` : "/jobs") as Route;
+export function getJobsDirectoryPath(page = 1): Route {
+  return page > 1 ? `/jobs?page=${page}` : "/jobs";
 }
 
-export function getEndpointToolPath(tool: EndpointTool) {
-  return `/${getEndpointToolSlug(tool)}` as Route;
+export function getEndpointToolPath(tool: EndpointTool): Route<`/${string}`> {
+  return `/${getEndpointToolSlug(tool)}`;
 }
 
 export function getJobUrl(jobId: string) {
@@ -99,9 +97,8 @@ export function getMcpDocsPath(): Route {
   return "/mcp";
 }
 
-/** A file in `public`, which `Route` does not list. */
-export function getOpenApiPath() {
-  return "/openapi.json" as Route;
+export function getOpenApiPath(): Route<"/openapi.json"> {
+  return "/openapi.json";
 }
 
 export function getRssFeedPath(): Route {

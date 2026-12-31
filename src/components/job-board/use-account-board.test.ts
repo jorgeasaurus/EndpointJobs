@@ -104,6 +104,26 @@ test("opening another job does not show the previous job as saved", { timeout: 6
   });
 });
 
+test("hiding viewed jobs on a shared link keeps the stored search until the visitor changes it", {
+  timeout: 60_000
+}, async () => {
+  await withBrowser(async (browser) => {
+    const { page, requests } = await openSwitchHarness(browser);
+    await page.evaluate(() => {
+      window.history.replaceState(null, "", "?q=Jamf");
+      window.account.search("Jamf");
+      window.account.signIn("user-with-search");
+    });
+    await page.waitForFunction(() => window.account.read().savedIds.includes("job-4"));
+
+    await page.evaluate(() => window.account.toggleHideViewed());
+    await page.waitForTimeout(pastSaveDelayMs);
+    await page.evaluate(() => window.account.search("Defender"));
+    await page.waitForTimeout(pastSaveDelayMs);
+    assert.deepEqual(requests.map(({ body }) => [body.q, body.hideViewed]), [["Intune", true], ["Defender", true]]);
+  });
+});
+
 type AccountView = {
   hideViewed: boolean;
   savedOnly: boolean;
@@ -122,6 +142,7 @@ declare global {
       signIn: (userId: string) => void;
       signOut: () => void;
       toggleBoardJob: (jobId: string) => void;
+      toggleHideViewed: () => void;
       toggleOpenJob: () => void;
     };
     release: () => void;

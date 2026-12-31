@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { accountClient, listSavedJobs } from "@/lib/account/store";
-import feedData from "@/data/jobs.json";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { getJobPath, rssFeedAlternates, unlisted } from "@/app/site-metadata";
@@ -22,11 +21,7 @@ export default async function AccountPage() {
   const session = await loadAccount();
 
   return (
-    <SitePage
-      className="site-frame job-detail-frame"
-      topbarUpdatedAt={feedData.updatedAt}
-      updatedAt={feedData.updatedAt}
-    >
+    <SitePage className="site-frame job-detail-frame">
       <article className="account-page">
         <header>
           <h1>Account</h1>

@@ -6,7 +6,7 @@ test("salary currency symbols preserve country qualifiers", () => {
   for (const [currency, symbol] of [
     ["USD", "$"], ["EUR", "€"], ["GBP", "£"],
     ["CAD", "CA$"], ["AUD", "A$"], ["JPY", "¥"]
-  ]) {
+  ] as const) {
     assert.equal(getCurrencySymbol(currency), symbol);
     assert.equal(getCurrencySymbol(currency), symbol);
   }

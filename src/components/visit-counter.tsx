@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import { fieldsOf } from "@/lib/json";
+
 const sessionKey = "endpoint-jobs-visit-counted";
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -23,7 +25,7 @@ async function loadVisitCount() {
   const counted = storage?.getItem(sessionKey) === "1";
   try {
     const response = await fetch("/api/visits", { method: counted ? "GET" : "POST" });
-    const { count }: { count?: unknown } = response.ok ? await response.json() : {};
+    const count = response.ok ? fieldsOf(await response.json())?.count : undefined;
     if (typeof count !== "number") return;
     visitCount = count;
     storage?.setItem(sessionKey, "1");

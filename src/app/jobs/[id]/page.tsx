@@ -91,7 +91,6 @@ export default async function JobPage(props: JobPageProps) {
     <SitePage
       className="site-frame job-detail-frame"
       jsonLd={serializeJsonLd(getJobJsonLd(job))}
-      topbarUpdatedAt={feed.updatedAt}
       updatedAt={feed.updatedAt}
     >
       <nav aria-label="Breadcrumb" className="job-detail-breadcrumbs">

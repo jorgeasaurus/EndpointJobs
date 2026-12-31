@@ -1,5 +1,15 @@
+import { z } from "zod";
+
 import feedData from "@/data/jobs.json";
 import type { JobsFeed } from "@/types/job";
 
-/** The snapshot shipped with the build. A JSON import types every literal as a plain string, hence the assertion. */
-export const bundledFeed = feedData as JobsFeed;
+const feedEnvelope = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
+
+/**
+ * Our own refresh job writes and validates every snapshot. Rejecting a whole one over one field would
+ * leave the old one up, so only the envelope is checked here and the listings are trusted.
+ */
+export const feedSnapshot = z.custom<JobsFeed>((value) => feedEnvelope.safeParse(value).success);
+
+/** The snapshot shipped with the build. */
+export const bundledFeed = feedSnapshot.parse(feedData);

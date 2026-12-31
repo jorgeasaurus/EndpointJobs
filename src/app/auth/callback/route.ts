@@ -28,7 +28,7 @@ export async function GET(request: Request) {
         },
         updateEmail: async (id, email) => {
           const { data, error } = await supabase.from("profiles").update({ email }).eq("id", id).select("id");
-          return { error: error ?? (data?.length ? null : new Error("profile email was not updated")) };
+          return { error: error ?? (data.length ? null : new Error("profile email was not updated")) };
         }
       }),
     signOutLocal: () => supabase.auth.signOut({ scope: "local" })

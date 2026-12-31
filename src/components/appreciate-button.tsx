@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { siteUrl } from "@/app/site-metadata";
+import { fieldsOf } from "@/lib/json";
 
 /** Stays hidden until the widget reports a count, so a blocked or failed widget never leaves a dead control. */
 export function AppreciateButton() {
@@ -15,7 +16,7 @@ export function AppreciateButton() {
     const listeners = new AbortController();
     const { signal } = listeners;
     const onCounts = (event: Event) => {
-      const count: unknown = event instanceof CustomEvent ? event.detail?.totalCount : undefined;
+      const count = event instanceof CustomEvent ? fieldsOf(event.detail)?.totalCount : undefined;
       if (typeof count === "number" && Number.isFinite(count)) setTotal(count);
     };
 

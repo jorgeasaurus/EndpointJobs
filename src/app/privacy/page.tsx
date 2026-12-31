@@ -3,7 +3,6 @@ import Link from "next/link";
 
 import { rssFeedAlternates } from "@/app/site-metadata";
 import { SitePage } from "@/app/site-page";
-import feedData from "@/data/jobs.json";
 
 import { PRIVACY_POLICY_VERSION } from "./version";
 import "./privacy.css";
@@ -19,11 +18,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <SitePage
-      className="site-frame job-detail-frame"
-      topbarUpdatedAt={feedData.updatedAt}
-      updatedAt={feedData.updatedAt}
-    >
+    <SitePage className="site-frame job-detail-frame">
       <article className="privacy-policy">
         <PolicyHeader />
         <CollectedData />

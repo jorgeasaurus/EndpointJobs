@@ -54,7 +54,7 @@ export default async function JobsDirectory({ searchParams }: DirectoryPageProps
   const pageJobs = activeJobs.slice((page - 1) * jobsPerPage, page * jobsPerPage);
 
   return (
-    <SitePage className="site-frame" topbarUpdatedAt={updatedAt} updatedAt={updatedAt}>
+    <SitePage className="site-frame" updatedAt={updatedAt}>
       <section className="job-directory">
         <header className="job-directory-header">
           <span className="section-kicker">Endpoint roles directory</span>

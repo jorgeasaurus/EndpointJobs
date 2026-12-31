@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { defined } from "./defined";
 
 function ruleBody(css: string, selector: string) {
   const match = css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`));
   assert.ok(match, `${selector} rule`);
-  return match[1];
+  return defined(match[1], selector);
 }
 
 test("the shared page frame fills the viewport and keeps its side padding", () => {
@@ -37,7 +38,7 @@ test("home, board, and directory share the full-width frame", () => {
     new URL("../../src/app/jobs/page.tsx", import.meta.url)
   ].map((url) => readFileSync(url, "utf8"));
 
-  assert.match(sources[0], /className="site-frame landing-frame"/);
+  assert.match(defined(sources[0]), /className="site-frame landing-frame"/);
   for (const source of sources) {
     assert.doesNotMatch(source, /job-detail-frame/);
   }

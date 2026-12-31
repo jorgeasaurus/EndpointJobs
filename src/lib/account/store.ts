@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { fieldsOf } from "@/lib/json";
+
 import { decodePreferences, preferenceSchemaVersion, type SavedPreferences } from "./preferences";
-import { isRecord } from "./records";
 
 /** Supabase answers `data: null` with every error, so a failed read is an empty one. */
 type Result = PromiseLike<{ data: unknown }>;
@@ -36,8 +37,7 @@ export async function readPreferences(client: AccountClient, userId: string): Pr
     .select("filters, schema_version")
     .eq("user_id", userId)
     .maybeSingle();
-  if (!isRecord(data)) return null;
-  const { filters, schema_version: version = preferenceSchemaVersion } = data;
+  const { filters, schema_version: version = preferenceSchemaVersion } = fieldsOf(data) ?? {};
   return version === preferenceSchemaVersion ? decodePreferences(filters) : null;
 }
 
@@ -57,7 +57,7 @@ export async function listSavedJobs(client: AccountClient, userId: string) {
     .eq("user_id", userId)
     .order("saved_at", { ascending: false });
   return jobRows(data).map(({ jobId, row }) => {
-    const { title, company, location, sourceUrl } = isRecord(row.job_snapshot) ? row.job_snapshot : {};
+    const { title, company, location, sourceUrl } = fieldsOf(row.job_snapshot) ?? {};
     return {
       jobId,
       snapshot: {
@@ -77,7 +77,10 @@ export async function listSavedIds(client: AccountClient, userId: string) {
 
 function jobRows(data: unknown) {
   if (!Array.isArray(data)) return [];
-  return data.filter(isRecord).flatMap((row) => typeof row.job_id === "string" ? [{ jobId: row.job_id, row }] : []);
+  return data.flatMap((item) => {
+    const row = fieldsOf(item);
+    return typeof row?.job_id === "string" ? [{ jobId: row.job_id, row }] : [];
+  });
 }
 
 function textOr(value: unknown, fallback: string) {
