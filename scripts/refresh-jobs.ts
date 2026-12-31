@@ -21,7 +21,7 @@ import { withResolvedWorkplace } from "../src/lib/workplace";
 import type { Job, JobsFeed } from "../src/types/job";
 
 type Provider = ProviderAdapter<ProviderId>;
-type ProviderRun = { provider: Provider; url: string; jobs: Job[] };
+type ProviderRun = { provider: Provider; jobs: Job[] };
 
 const { env } = process;
 const outputPath = resolve(env.JOB_OUTPUT_PATH ?? "src/data/jobs.json");
@@ -85,7 +85,7 @@ async function runProviders(providers: Provider[], fetchedAt: Date, previousFeed
 
     try {
       const jobs = await provider.fetchJobs({ url, fetchedAt, previousJobs });
-      runs.push({ provider, url, jobs: jobs.filter((job) => job !== null) });
+      runs.push({ provider, jobs: jobs.filter((job) => job !== null) });
       console.log(`Fetched ${jobs.length} raw jobs from ${provider.displayName}`);
     } catch (error) {
       // Publishing without a strict company's jobs would look like the company closed them.
@@ -104,7 +104,7 @@ function describeFeedSource(runs: ProviderRun[]): JobsFeed["source"] {
   const name = runs.map(({ provider }) => provider.displayName).join(" + ");
   const [only, ...others] = runs;
   return only && others.length === 0
-    ? { name, url: only.url }
+    ? { name, url: providerUrl(only.provider, env, true) }
     : { name, url: env.JOB_FEED_SOURCE_URL ?? "https://github.com/jorgeasaurus/EndpointJobs" };
 }
 

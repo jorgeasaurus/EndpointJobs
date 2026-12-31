@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanText, parseStrictIsoDate, stripHtml, toEndpointJob } from "../job-refresh/shared";
+import { formatProviderError, cleanText, parseStrictIsoDate, stripHtml, toEndpointJob } from "../job-refresh/shared";
 
 test("Strict ISO dates reject host-dependent timestamps", () => {
   assert.equal(parseStrictIsoDate("2026-09-12"), "2026-09-12T00:00:00.000Z");
@@ -48,4 +48,26 @@ test("Job normalization retains numeric angle placeholders in summaries and full
     assert.ok(job?.description?.includes("<device> and <policy>"));
     assert.ok(!job?.description?.includes("<p>"));
   }
+});
+
+test("a provider error always becomes text, whatever was thrown", () => {
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  const unnamed = new Error("");
+  unnamed.name = "";
+  const cases: Array<[unknown, string]> = [
+    [new Error(" HTTP 429 "), "HTTP 429"],
+    [unnamed, "Error"],
+    ["plain", "plain"],
+    [undefined, "undefined"],
+    [null, "null"],
+    [{ message: "HTTP 429" }, "HTTP 429"],
+    [{ code: 429 }, '{"code":429}'],
+    [{}, "[object Object]"],
+    [circular, "[object Object]"],
+    [{ size: BigInt(12) }, "[object Object]"],
+    [{ toJSON: () => undefined }, "[object Object]"],
+    [{ toJSON: () => { throw new Error("no"); } }, "[object Object]"]
+  ];
+  for (const [error, text] of cases) assert.equal(formatProviderError(error), text);
 });

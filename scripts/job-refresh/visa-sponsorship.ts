@@ -77,6 +77,8 @@ function areConflicting(claims: ReadonlyArray<{ status: StatedStatus }>) {
   return refusals > 0 && refusals < claims.length;
 }
 
-function isQualifyingContinuation(text: string) {
+function isQualifyingContinuation(matchText: string) {
+  // Removing a marker can leave spaces or uncover another marker, which would hide the restriction.
+  const text = sponsorshipMatchText(matchText.replace(/\s+/g, " ").trim());
   return qualifyingContinuations.some((pattern) => pattern.test(text)) && !classifySponsorshipStatement(text);
 }

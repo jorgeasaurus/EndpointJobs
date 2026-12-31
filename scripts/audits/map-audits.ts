@@ -7,12 +7,14 @@ import { JobMapCanvas } from "../../src/components/job-board/job-map-canvas";
 import { darkRasterStyle } from "../../src/components/job-board/job-map-config";
 import { JobMapPopupContent } from "../../src/components/job-board/job-map-popup";
 import { buildJobMapPoints } from "../../src/lib/job-map";
+import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import { isActiveJob } from "../../src/lib/jobs";
 import {
   buildFeatureCollection,
   readJobPreview
 } from "../../src/components/job-board/job-map-features";
 import { hasGermanLocationEvidence, resolveJobMapLocation } from "../../src/lib/map-location";
+import { toEndpointJob } from "../job-refresh/shared";
 
 import {
   assertEqual,
@@ -23,7 +25,7 @@ import {
   makeJob,
   type AuditContext
 } from "./shared";
-import { runRefresh } from "./refresh-run";
+import { greenhousePosting, runRefresh } from "./refresh-run";
 
 export async function auditMaps({ feed, run, sources }: AuditContext) {
   await run("FEAT-061", "Mapped count and ratio come from active job map points", async () => {
@@ -79,6 +81,23 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
       }
     });
     assertEqual(refreshed.jobs[0]?.mapLocation?.label, "Chicago, IL", "refresh should persist Workday path locations");
+
+    const retained = makeJob({
+      id: "retained-without-pin",
+      source: serpApiJobSourceName,
+      location: "Denver, CO",
+      mapLocation: undefined,
+      fetchedAt: new Date().toISOString(),
+      postedAt: new Date().toISOString(),
+      staleAfter: new Date(Date.now() + 86_400_000).toISOString()
+    });
+    const { feed: merged } = await runRefresh({
+      env: { JOB_PROVIDERS: "greenhouse,serpapi", JOB_GREENHOUSE_BOARDS: "example" },
+      responses: { "https://boards-api.greenhouse.io/": { jobs: [greenhousePosting(1, "Endpoint Engineer", 1)] } },
+      previousFeed: { ...feed, jobs: [retained] }
+    });
+    const retainedPin = merged.jobs.find((job) => job.id === retained.id)?.mapLocation;
+    assertEqual(retainedPin?.label, "Denver, CO", "refresh should map a retained job that has no pin");
   });
 
   await run("FEAT-062", "Per-job map points preserve duplicate-coordinate jobs", () => {
@@ -182,6 +201,19 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
   });
 
   await run("FEAT-069", "Map location resolver maps known places and skips ambiguous rows", () => {
+    const posting = toEndpointJob({
+      id: "posting",
+      title: "Endpoint Engineer",
+      company: "Example",
+      location: "Austin, TX",
+      fetchedAt: fixedAuditNow,
+      source: "Audit",
+      sourceUrl: "https://example.com/jobs/posting",
+      attributionLabel: "Audit",
+      termsProfile: "public-api",
+      description: "Manage Windows endpoints with Intune."
+    });
+    assertEqual(posting?.mapLocation?.label, "Austin, TX", "a normalized posting carries its map location");
     assertEqual(resolveJobMapLocation("San Francisco, CA")?.label, "San Francisco, CA");
     assertEqual(resolveJobMapLocation("Mooresville, NC")?.label, "Mooresville, NC");
     const irving = resolveJobMapLocation("Irving, TX; Atlanta, GA; Charlotte, NC; Chicago, IL");

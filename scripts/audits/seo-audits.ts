@@ -1,5 +1,6 @@
 import { Analytics } from "@vercel/analytics/next";
 import { existsSync } from "node:fs";
+import { isValidElement, type ComponentProps } from "react";
 
 import * as jobPage from "../../src/app/jobs/[id]/page";
 import JobsDirectory from "../../src/app/jobs/page";
@@ -553,10 +554,12 @@ export async function auditSeo({ feed, jobCardMarkup, run, sources }: AuditConte
 
   await run("FEAT-054", "Vercel Analytics is installed globally", () => {
     assertIncludes(sources.layout, "<SiteAnalytics />");
-    const analytics = SiteAnalytics();
-    assertEqual(analytics.type, Analytics);
+    // JSX elements have untyped props.
+    const analytics: unknown = SiteAnalytics();
+    if (!isValidElement<ComponentProps<typeof Analytics>>(analytics)) throw new Error("SiteAnalytics renders nothing");
+    assertEqual<unknown>(analytics.type, Analytics);
     const event = { type: "pageview", url: "https://endpointjobs.dev" } as const;
-    const { beforeSend } = analytics.props as Parameters<typeof Analytics>[0];
+    const { beforeSend } = analytics.props;
     const sentAs = (userAgent: string) => {
       const { userAgent: original } = navigator;
       Object.defineProperty(navigator, "userAgent", { configurable: true, value: userAgent });

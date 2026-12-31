@@ -1,8 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import { z } from "zod";
+
 import { isExcludedJobSourceUrl } from "../../src/lib/job-exclusions";
-import type { Job, JobMapLocation, JobsFeed } from "../../src/types/job";
+import type { Job, JobsFeed } from "../../src/types/job";
 
 const requiredFields = [
   "source",
@@ -14,6 +16,8 @@ const requiredFields = [
   "attributionLabel",
   "termsProfile"
 ] as const;
+
+const coordinates = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 
 type WriteOptions = {
   path: string;
@@ -31,6 +35,7 @@ export async function writeFeed(feed: JobsFeed, { path, allowEmpty, excludedSour
   return true;
 }
 
+/** Also checks the previous feed, whose jobs come from a file and need not match their type. */
 export function validateFeed(feed: JobsFeed, additionalExcludedSourceUrls: Iterable<string> = []) {
   const seenIds = new Set<string>();
 
@@ -46,14 +51,12 @@ function assertComplete(job: Job) {
   const missing = requiredFields.find((field) =>
     !job[field] && !(field === "applyUrl" && job.termsProfile === "seed"));
   if (missing) throw new Error(`Job ${job.id} is missing ${missing}`);
-  if (job.matchReasons.length === 0) throw new Error(`Job ${job.id} is missing matchReasons`);
-  if (job.mapLocation && !isOnEarth(job.mapLocation)) {
+  if (!Array.isArray(job.matchReasons) || job.matchReasons.length === 0) {
+    throw new Error(`Job ${job.id} is missing matchReasons`);
+  }
+  if (job.mapLocation && !coordinates.safeParse(job.mapLocation).success) {
     throw new Error(`Job ${job.id} has invalid mapLocation coordinates`);
   }
-}
-
-function isOnEarth({ latitude, longitude }: JobMapLocation) {
-  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
 }
 
 function assertAdzunaTerms(job: Job, additionalExcludedSourceUrls: Iterable<string>) {

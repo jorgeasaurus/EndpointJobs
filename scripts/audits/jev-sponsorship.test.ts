@@ -255,3 +255,32 @@ test("provider clones retain the hidden sponsorship description without serializ
   assert.equal(getSponsorshipClassificationDescription(cloned), rawDescription);
   assert.ok(!JSON.stringify(cloned).includes(rawDescription));
 });
+
+test("an unusable request cap falls back to the default and a large one is limited", async () => {
+  const job = toEndpointJob({
+    id: "unknown", title: "Endpoint Engineer", company: "Example", fetchedAt: new Date("2026-09-20"),
+    source: "Test", sourceUrl, attributionLabel: "Test", termsProfile: "public-api",
+    description: "Manage Intune. Immigration sponsorship depends on legal review."
+  });
+  assert.ok(job);
+  const jobs = Array.from({ length: 501 }, () => job);
+  for (const [maxRequests, attempted] of [[-1, 50], [2.5, 50], [Number.NaN, 50], [501, 500], [0, 0], [3, 3]] as const) {
+    const result = await enrichVisaSponsorshipWithJev(jobs, {
+      maxRequests,
+      evaluator: evaluator({ choice: "not_stated", confidence: 0.95 })
+    });
+    assert.equal(result.attempted, attempted, String(maxRequests));
+    assert.equal(result.skipped, jobs.length - attempted, String(maxRequests));
+  }
+});
+
+test("JEV answers are read by passage number and need a finite confidence", async () => {
+  const input = { description: "Immigration sponsorship depends on legal review.", sourceUrl };
+  const method = async (choice: string, confidence: number) =>
+    (await classifyVisaSponsorshipWithJev(input, { evaluator: evaluator({ choice, confidence }) })).method;
+  assert.equal(await method("available:0", 0.95), "jev");
+  assert.equal(await method("available:00", 0.95), "jev");
+  assert.equal(await method("available:01", 0.95), "not-stated");
+  assert.equal(await method("available:0", Number.POSITIVE_INFINITY), "not-stated");
+  assert.equal(await method("available:0", Number.NaN), "not-stated");
+});

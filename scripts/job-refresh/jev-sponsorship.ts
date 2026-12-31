@@ -112,8 +112,8 @@ async function askJev(
     },
     model: settings.JOB_JEV_MODEL
   });
-  const selected = options.find((option) => option.key === key);
-  return selected && confidence >= settings.JOB_JEV_MIN_CONFIDENCE
+  const selected = options.find((option) => option.key === key.replace(/:0+(?=\d)/, ":"));
+  return selected && Number.isFinite(confidence) && confidence >= settings.JOB_JEV_MIN_CONFIDENCE
     ? { method: "jev", sponsorship: { ...selected.claim, sourceUrl }, confidence, model }
     : notStated;
 }
@@ -132,12 +132,13 @@ export async function enrichVisaSponsorshipWithJev(
   jobs: Job[],
   { evaluator = createEvaluator(), maxRequests }: JevOptions & { maxRequests?: number } = {}
 ) {
-  const settings = settingsSchema.parse(process.env);
+  const requestLimit = maxRequests ?? process.env.JOB_JEV_MAX_REQUESTS;
+  const settings = settingsSchema.parse({ ...process.env, JOB_JEV_MAX_REQUESTS: requestLimit });
   const output = jobs.map(withStatedSponsorship);
   const undecided = [...output.entries()].filter(([, job]) => isWorthAsking(job));
   if (!evaluator) return { jobs: output, classified: 0, attempted: 0, skipped: 0, failed: 0 };
 
-  const candidates = undecided.slice(0, maxRequests ?? settings.JOB_JEV_MAX_REQUESTS);
+  const candidates = undecided.slice(0, settings.JOB_JEV_MAX_REQUESTS);
   const queue = candidates.values();
   const methods: Array<JevSponsorshipResult["method"]> = [];
   const work = async () => {

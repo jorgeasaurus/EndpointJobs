@@ -3,9 +3,8 @@ import { mock } from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import feedData from "../../src/data/jobs.json";
 import type { Job } from "../../src/types/job";
-import { fixedAuditNow } from "./shared";
+import { feed, fixedAuditNow } from "./shared";
 
 const auditAppRouter = {
   bfcacheId: "audit",
@@ -23,8 +22,8 @@ export function renderPage(page: ReactNode) {
 
 /** Runs `action` as if `jobs` were the published feed at the audit's fixed time. */
 export async function withPublishedJobs(jobs: Job[], action: () => Promise<void>) {
-  // The JSON module types enum fields as plain strings.
-  const published = feedData.jobs as Job[];
+  // The app imports the same array, so replacing its jobs here changes what the pages read.
+  const published = feed.jobs;
   const original = published.splice(0, published.length, ...jobs);
   mock.timers.enable({ apis: ["Date"], now: fixedAuditNow });
   try {

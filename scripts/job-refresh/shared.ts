@@ -82,11 +82,8 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
   const { location, sourceTags, description, haystack, relevanceHaystack } = readPosting(candidate);
   if (!isEndpointRelevant(relevanceHaystack, title, deriveTools(relevanceHaystack))) return null;
 
-  const fetchedAt = candidate.fetchedAt.toISOString();
-  const postedAt = parseDateLike(candidate.postedAt) ?? fetchedAt;
-  const staleAfter = candidate.staleAfter ?? endOfLifetime(candidate.lifetime, postedAt, candidate.fetchedAt);
-  const sourceSaysClosed = candidate.lifetime && "at" in candidate.lifetime && staleAfter <= fetchedAt;
-  if (sourceSaysClosed) return null;
+  const { fetchedAt, postedAt, staleAfter, isClosed } = readDates(candidate);
+  if (isClosed) return null;
 
   const role = describeRole(candidate, haystack);
   const mapLocation = resolveJobMapLocation(location);
@@ -163,7 +160,14 @@ function describeRole(candidate: JobCandidate, haystack: string) {
   };
 }
 
-function endOfLifetime(lifetime: Lifetime = { kind: "posted" }, postedAt: string, fetchedAt: Date) {
+function readDates({ lifetime = { kind: "posted" }, ...candidate }: JobCandidate) {
+  const fetchedAt = candidate.fetchedAt.toISOString();
+  const postedAt = parseDateLike(candidate.postedAt) ?? fetchedAt;
+  const staleAfter = candidate.staleAfter ?? endOfLifetime(lifetime, postedAt, candidate.fetchedAt);
+  return { fetchedAt, postedAt, staleAfter, isClosed: "at" in lifetime && staleAfter <= fetchedAt };
+}
+
+function endOfLifetime(lifetime: Lifetime, postedAt: string, fetchedAt: Date) {
   const periodEnd = addDays(new Date(postedAt), staleDays).toISOString();
   switch (lifetime.kind) {
     case "posted": return periodEnd;
@@ -180,10 +184,22 @@ export function getSponsorshipClassificationDescription(job: Job) {
 
 const thrownMessage = z.object({ message: z.string().regex(/\S/) }).transform(({ message }) => message);
 
-export function formatProviderError(error: unknown) {
-  if (error instanceof Error) return error.message.trim() || error.name;
+/** Runs in the catch blocks that skip a failed provider, so it always returns text and never throws. */
+export function formatProviderError(error: unknown): string {
+  if (error instanceof Error) return error.message.trim() || error.name || "Error";
   if (typeof error !== "object") return String(error);
-  return thrownMessage.safeParse(error).data ?? JSON.stringify(error);
+  return thrownMessage.safeParse(error).data ?? describeObject(error);
+}
+
+function describeObject(value: object | null) {
+  const typeName = Object.prototype.toString.call(value);
+  try {
+    // A `toJSON` method can return undefined, whatever the library type says.
+    const json: string | undefined = JSON.stringify(value);
+    return json && json !== "{}" ? json : typeName;
+  } catch {
+    return typeName;
+  }
 }
 
 export function toArray<T>(value: T | T[] | undefined | null): T[] {

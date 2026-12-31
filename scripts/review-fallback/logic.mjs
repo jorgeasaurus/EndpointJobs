@@ -121,7 +121,7 @@ async function reviewHead({ now = Date.now, ...options }, notes) {
 async function isBugbotRequested({ github, prNumber, headSha, action, headPushedAt, requestedAtMs, ...options }) {
   const issueComments = await listAll(github, `/issues/${prNumber}/comments`);
   const headPushedAtMs = actionsWithoutPush.includes(action)
-    ? await findPushTime(options, headSha)
+    ? await findPushTime(connectContents(options), options.headRef, headSha)
     : Date.parse(headPushedAt) || requestedAtMs;
   const { known, requested } = bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs });
   if (!known) throw new Error(`GET /activity did not include a push timestamp for ${headSha}`);
@@ -155,7 +155,8 @@ async function waitForCopilot(options, notes) {
 
     const remaining = deadline - now();
     if (remaining <= 0) {
-      return [`no Copilot review for this head after ${Math.round(pollTimeoutSeconds)}s`, ...notes.slice(-1)].join(". ");
+      const timeout = `no Copilot review for this head after ${Math.round(pollTimeoutSeconds)}s`;
+      return [timeout, ...notes.slice(-1)].join(". ");
     }
     await sleep(Math.min(pollIntervalSeconds * 1000, remaining));
   }
@@ -212,11 +213,15 @@ export function isExactBugbotBody(body) {
   return body?.trim() === BUGBOT_COMMENT_BODY;
 }
 
+function connectContents({ contentsGithub, contentsToken, repo }) {
+  if (contentsGithub) return contentsGithub;
+  if (!contentsToken?.trim()) throw new Error("CONTENTS_TOKEN is not set");
+  return createGithubClient({ token: contentsToken, repo });
+}
+
 /** The committer date can be earlier than the push, so the push time comes from repository activity. */
-async function findPushTime({ contentsToken, contentsGithub, repo, headRef }, headSha) {
-  if (!contentsGithub && !contentsToken?.trim()) throw new Error("CONTENTS_TOKEN is not set");
+async function findPushTime(github, headRef, headSha) {
   if (!headRef?.trim()) throw new Error("HEAD_REF is required");
-  const github = contentsGithub ?? createGithubClient({ token: contentsToken, repo });
   const query = new URLSearchParams({ ref: headRef.trim(), per_page: "100", direction: "desc" });
   for (let page = 0; page < 10; page += 1) {
     const { items, headers } = await getList(github, `/activity?${query}`);

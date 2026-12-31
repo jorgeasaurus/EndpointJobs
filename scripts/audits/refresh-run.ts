@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { parsePublishedJobsFeed } from "../../src/lib/published-jobs-feed";
 import type { JobsFeed } from "../../src/types/job";
 import type { ProviderAdapter } from "../job-refresh/provider";
 import { formatProviderError } from "../job-refresh/shared";
@@ -11,6 +12,8 @@ type RefreshOptions = {
   env: Record<string, string>;
   /** Response bodies by URL prefix. Any other request gets HTTP 500. */
   responses: Record<string, unknown>;
+  /** What the last refresh wrote. */
+  previousFeed?: JobsFeed;
 };
 
 const stubFetch = `
@@ -23,10 +26,11 @@ const stubFetch = `
 `;
 
 /** Runs the real refresh script against canned provider responses. */
-export async function runRefresh({ env, responses }: RefreshOptions) {
+export async function runRefresh({ env, responses, previousFeed }: RefreshOptions) {
   const directory = await mkdtemp(join(tmpdir(), "audit-refresh-"));
   const output = join(directory, "jobs.json");
   try {
+    if (previousFeed) await writeFile(output, JSON.stringify(previousFeed));
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
       ["--import", "tsx", "--input-type=module", "-e", stubFetch],
@@ -43,7 +47,8 @@ export async function runRefresh({ env, responses }: RefreshOptions) {
       }
     );
     if (status !== 0) throw new Error(`refresh exited with ${status}: ${stderr}`);
-    const feed: JobsFeed = JSON.parse(await readFile(output, "utf8"));
+    const feed = parsePublishedJobsFeed(await readFile(output, "utf8"));
+    if (!feed) throw new Error("refresh wrote something other than a jobs feed");
     return { feed, log: stdout + stderr };
   } finally {
     await rm(directory, { recursive: true, force: true });
