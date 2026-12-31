@@ -65,7 +65,7 @@ function flatListEntries(paragraph: string) {
   const rootDepth = Math.min(...lines.filter((line) => listMarker.test(line)).map(indentation));
   const isNested = lines.some((line) => indentation(line) > rootDepth);
   const [preamble = "", ...entries] = paragraph.split(listMarker);
-  return isNested || sponsorshipMention.test(preamble) ? undefined : [preamble, ...entries];
+  return isNested || sponsorshipMention.test(sponsorshipMatchText(preamble)) ? undefined : [preamble, ...entries];
 }
 
 function indentation(line: string) {

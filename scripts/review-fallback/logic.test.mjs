@@ -177,31 +177,28 @@ test("bugbot dedup follows push time when commit order and push order differ", (
   const commentIndex = timelineByCommitDate.findIndex((event) => event.created_at === "2026-10-27T11:00:00Z");
   assert.ok(commitIndex < commentIndex);
 
-  assert.deepEqual(
+  assert.equal(
     bugbotAlreadyRequestedForHead({
       issueComments: [{ id: 1, body: "bugbot run\n", created_at: "2026-10-27T11:00:00Z" }],
       headPushedAtMs,
     }),
-    { known: true, requested: false },
+    false,
   );
-  assert.deepEqual(
+  assert.equal(
     bugbotAlreadyRequestedForHead({
       issueComments: [{ id: 2, body: "please bugbot run", created_at: "2026-10-27T12:30:00Z" }],
       headPushedAtMs,
     }),
-    { known: true, requested: false },
+    false,
   );
-  assert.deepEqual(
+  assert.equal(
     bugbotAlreadyRequestedForHead({
       issueComments: [{ id: 3, body: BUGBOT_COMMENT_BODY, created_at: "2026-10-27T12:00:00Z" }],
       headPushedAtMs,
     }),
-    { known: true, requested: true },
+    true,
   );
-  assert.deepEqual(bugbotAlreadyRequestedForHead({ issueComments: [], headPushedAtMs: "not-a-time" }), {
-    known: false,
-    requested: false,
-  });
+  assert.equal(bugbotAlreadyRequestedForHead({ issueComments: [], headPushedAtMs }), false);
   assert.equal(isExactBugbotBody("bugbot run"), true);
   assert.equal(isExactBugbotBody("bugbot run\r\n"), true);
   assert.equal(isExactBugbotBody("bugbot run please"), false);
@@ -598,7 +595,6 @@ test("GitHub client uses the documented review request", async () => {
     token: fixtureReviewCredential,
     repo: "jorgeasaurus/EndpointJobs",
     fetchImpl,
-    apiBase: "https://api.github.com/",
   });
   const response = await client.request("POST", "/pulls/12/requested_reviewers", {
     reviewers: [COPILOT_REVIEWER],
