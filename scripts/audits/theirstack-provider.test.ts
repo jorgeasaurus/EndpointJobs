@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { qualifyLocationForCountry } from "../job-refresh/country-location";
 import { partitionJobCountryCodes } from "../job-refresh/high-volume-countries";
 import { theirStackProvider } from "../job-refresh/providers/theirstack";
 
@@ -369,4 +370,80 @@ test("TheirStack uses a non-negative integer maximum age or the default", async 
     globalThis.fetch = originalFetch;
     restoreProcessEnv(originalEnv);
   }
+});
+
+/** The jobs published from one country batch that returns `rows`. */
+async function publishedFrom(rows: object[]) {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+  Object.assign(process.env, {
+    THEIRSTACK_API_KEY: "test-key",
+    JOB_THEIRSTACK_COMPANY_NAMES: " ",
+    JOB_THEIRSTACK_COUNTRY_CODES: "US"
+  });
+  globalThis.fetch = async () => Response.json({
+    data: rows.map((row, index) => ({
+      id: index + 1,
+      job_title: "Endpoint Engineer",
+      company: "Acme",
+      final_url: `https://example.com/jobs/${index + 1}`,
+      description: "Manage Intune endpoints across Windows devices.",
+      ...row
+    }))
+  });
+  try {
+    const jobs = await theirStackProvider.fetchJobs({
+      url: theirStackProvider.defaultUrl,
+      fetchedAt: new Date("2026-08-30T12:00:00.000Z")
+    });
+    return jobs.filter((job) => job !== null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreProcessEnv(originalEnv);
+  }
+}
+
+test("TheirStack reads epoch milliseconds in closed_at", async () => {
+  const closed = ["2026-08-30T12:00:00.000Z", "2026-08-01", Date.parse("2026-08-01")];
+  const open = ["2026-09-01", Date.parse("2026-09-01"), 0, "", null, "tomorrow", 8.64e15 + 1];
+  const jobs = await publishedFrom([...closed, ...open].map((closed_at) => ({ closed_at })));
+  assert.deepEqual(jobs.map(({ id }) => id), open.map((_, index) => `theirstack-${closed.length + index + 1}`));
+});
+
+test("TheirStack skips an empty publication date and reads epoch milliseconds", async () => {
+  const jobs = await publishedFrom([
+    { date_posted: 0, date_reposted: "2026-08-20" },
+    { date_posted: Date.parse("2026-08-10"), date_reposted: "2026-08-20" },
+    { date_posted: "junk", date_reposted: 0, discovered_at: "2026-08-21T10:00:00Z" }
+  ]);
+  assert.deepEqual(jobs.map(({ postedAt }) => postedAt), [
+    "2026-08-20T00:00:00.000Z",
+    "2026-08-10T00:00:00.000Z",
+    "2026-08-21T10:00:00.000Z"
+  ]);
+});
+
+test("TheirStack matches a country name to its code for India and Singapore, but not for Canada", async () => {
+  const places = [["India", "IN", "Pune"], ["Singapore", "SG", "Central Region"], ["Canada", "CA", "Toronto"]] as const;
+  const jobs = await publishedFrom(places.map(([country, country_code, display_name]) => ({
+    country,
+    long_location: "Head Office",
+    locations: [{ display_name, country_code }]
+  })));
+  assert.deepEqual(jobs.map(({ location }) => location), [
+    "Head Office, India",
+    "Head Office, Singapore",
+    "Toronto, Canada"
+  ]);
+});
+
+test("Only the ASCII country code on its own reads as the country", () => {
+  assert.equal(qualifyLocationForCountry("in", "IN"), "India");
+  assert.equal(qualifyLocationForCountry("Sg", "SG"), "Singapore");
+  assert.equal(qualifyLocationForCountry("\u0131n", "IN"), "\u0131n, India");
+  assert.equal(qualifyLocationForCountry("\u017Fg", "SG"), "\u017Fg, Singapore");
+});
+
+test("TheirStack keeps a job when a list stands in for its company object", async () => {
+  assert.equal((await publishedFrom([{ company_object: [] }])).length, 1);
 });

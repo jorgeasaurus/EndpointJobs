@@ -1,24 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { Job } from "../../src/types/job";
 import {
-  defaultRapidApiDailyTitleTerms,
-  getRapidApiDailyJobsDateRange,
-  getRapidApiDailyJobsHasSalary,
-  getRapidApiDailyJobsLookbackDays,
-  getRapidApiDailyJobsMaxPages,
-  getRapidApiDailyJobsMaxRequestsPerRun,
-  getRapidApiDailyJobsMonthlyRequestBudget,
-  getRapidApiDailyJobsQueries,
-  getRapidApiDailyJobsQueryParam,
-  getRapidApiDailyJobsRequestDelayMs,
-  getRapidApiDailyJobsRetryDelayMs,
-  getRapidApiDailyJobsSearchQueries,
   isRapidApiDailyJobsRateLimitError,
-  joinRapidApiDailyTitleTerms,
   prioritizeRapidApiCountryCodes,
   rapidApiDailyJobsProvider
 } from "../job-refresh/providers/rapidapi-daily-jobs";
+
+const defaultTitle = "intune,jamf,mdm,uem,endpoint";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   for (const key of Object.keys(process.env)) {
@@ -91,157 +81,152 @@ async function withRapidApiEnv(
   }
 }
 
-test("RapidAPI Daily keeps salary-required empty queries for US/EU and relaxes Spain and LATAM", () => {
-  const originalEnv = { ...process.env };
-  delete process.env.JOB_RAPIDAPI_QUERIES;
-  delete process.env.JOB_RAPIDAPI_LATAM_QUERIES;
-  delete process.env.JOB_RAPIDAPI_SPAIN_QUERIES;
-  delete process.env.JOB_RAPIDAPI_HAS_SALARY;
-  delete process.env.JOB_RAPIDAPI_LATAM_HAS_SALARY;
-  delete process.env.JOB_RAPIDAPI_QUERY_PARAM;
-  delete process.env.JOB_RAPIDAPI_LOOKBACK_DAYS;
-  delete process.env.JOB_RAPIDAPI_DATE_CREATED;
+const scheduledSettings = [
+  "QUERIES", "LATAM_QUERIES", "SPAIN_QUERIES", "HAS_SALARY", "LATAM_HAS_SALARY", "QUERY_PARAM", "LOOKBACK_DAYS",
+  "DATE_CREATED", "MAX_PAGES", "LATAM_MAX_PAGES", "SPAIN_MAX_PAGES", "MONTHLY_REQUEST_BUDGET", "MAX_REQUESTS_PER_RUN"
+];
+const unsetEnv = Object.fromEntries(scheduledSettings.map((name) => [`JOB_RAPIDAPI_${name}`, undefined]));
 
-  try {
-    assert.deepEqual(getRapidApiDailyJobsQueries("us"), [""]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("de"), [""]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("ch"), [""]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("es"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("ar"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("ec"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("pr"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("sg"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsQueries("in"), [...defaultRapidApiDailyTitleTerms]);
-    assert.deepEqual(getRapidApiDailyJobsSearchQueries("es"), [
-      joinRapidApiDailyTitleTerms([...defaultRapidApiDailyTitleTerms])
-    ]);
-    assert.deepEqual(getRapidApiDailyJobsSearchQueries("us"), [""]);
-    assert.equal(getRapidApiDailyJobsQueryParam(), "title");
-    assert.equal(getRapidApiDailyJobsLookbackDays(), 30);
-    assert.deepEqual(
-      getRapidApiDailyJobsDateRange(new Date("2026-08-30T12:00:00.000Z")),
-      { dateCreatedMin: "2026-07-31", dateCreatedMax: "2026-08-30" }
-    );
-    assert.equal(getRapidApiDailyJobsHasSalary("us"), "true");
-    assert.equal(getRapidApiDailyJobsHasSalary("it"), "true");
-    assert.equal(getRapidApiDailyJobsHasSalary("fr"), "true");
-    assert.equal(getRapidApiDailyJobsHasSalary("es"), "false");
-    assert.equal(getRapidApiDailyJobsHasSalary("mx"), "false");
-    assert.equal(getRapidApiDailyJobsHasSalary("do"), "false");
-    assert.equal(getRapidApiDailyJobsHasSalary("sg"), "false");
-    assert.equal(getRapidApiDailyJobsHasSalary("in"), "false");
-  } finally {
-    restoreProcessEnv(originalEnv);
+/** The search URLs a run sends, and the jobs it keeps, when only `env` is configured. */
+async function runWith(env: Record<string, string | undefined>, respond: () => Response = emptyPage) {
+  const urls: URL[] = [];
+  const jobs: Job[] = [];
+  await withRapidApiEnv({ ...unsetEnv, ...env }, async (input) => {
+    urls.push(new URL(String(input)));
+    return respond();
+  }, async () => {
+    const fetched = await rapidApiDailyJobsProvider.fetchJobs({
+      url: rapidApiDailyJobsProvider.defaultUrl,
+      fetchedAt: new Date("2026-08-30T12:00:00.000Z")
+    });
+    jobs.push(...fetched.filter((job) => job !== null));
+  });
+  return { urls, jobs };
+}
+
+async function requestsWith(env: Record<string, string | undefined>, respond?: () => Response) {
+  return (await runWith(env, respond)).urls;
+}
+
+function paramByCountry(urls: URL[], name: string) {
+  return Object.fromEntries(urls.map(({ searchParams }) => [searchParams.get("countryCode"), searchParams.get(name)]));
+}
+
+function pagesByCountry(urls: URL[]) {
+  const pages: Record<string, number> = {};
+  for (const { searchParams } of urls) {
+    const country = searchParams.get("countryCode") ?? "";
+    pages[country] = (pages[country] ?? 0) + 1;
+  }
+  return pages;
+}
+
+test("RapidAPI Daily keeps salary-required empty queries for US/EU and relaxes Spain and LATAM", async () => {
+  const urls = await requestsWith({ JOB_RAPIDAPI_COUNTRY_CODES: "us,de,ch,it,fr,es,ar,ec,pr,mx,do,sg,in" });
+
+  assert.equal(urls.length, 13, "title terms stay one request per country");
+  assert.deepEqual(paramByCountry(urls, "title"), {
+    us: null, de: null, ch: null, it: null, fr: null,
+    es: defaultTitle, ar: defaultTitle, ec: defaultTitle, pr: defaultTitle,
+    mx: defaultTitle, do: defaultTitle, sg: defaultTitle, in: defaultTitle
+  });
+  assert.deepEqual(paramByCountry(urls, "hasSalary"), {
+    us: "true", de: "true", ch: "true", it: "true", fr: "true",
+    es: "false", ar: "false", ec: "false", pr: "false",
+    mx: "false", do: "false", sg: "false", in: "false"
+  });
+  for (const { searchParams } of urls) {
+    assert.equal(searchParams.get("dateCreatedMin"), "2026-07-31");
+    assert.equal(searchParams.get("dateCreatedMax"), "2026-08-30");
   }
 });
 
-test("RapidAPI Daily query param trims whitespace and falls back to title when empty", () => {
-  const originalEnv = { ...process.env };
-
-  try {
-    delete process.env.JOB_RAPIDAPI_QUERY_PARAM;
-    assert.equal(getRapidApiDailyJobsQueryParam(), "title");
-
-    process.env.JOB_RAPIDAPI_QUERY_PARAM = "  title  ";
-    assert.equal(getRapidApiDailyJobsQueryParam(), "title");
-
-    process.env.JOB_RAPIDAPI_QUERY_PARAM = "   ";
-    assert.equal(getRapidApiDailyJobsQueryParam(), "title");
-
-    process.env.JOB_RAPIDAPI_QUERY_PARAM = "";
-    assert.equal(getRapidApiDailyJobsQueryParam(), "title");
-
-    process.env.JOB_RAPIDAPI_QUERY_PARAM = "  skills  ";
-    assert.equal(getRapidApiDailyJobsQueryParam(), "skills");
-  } finally {
-    restoreProcessEnv(originalEnv);
+test("RapidAPI Daily query param trims whitespace and falls back to title when empty", async () => {
+  for (const [configured, expected] of [
+    [undefined, "title"],
+    ["  title  ", "title"],
+    ["   ", "title"],
+    ["", "title"],
+    ["  skills  ", "skills"]
+  ] as const) {
+    const [url] = await requestsWith({
+      JOB_RAPIDAPI_COUNTRY_CODES: "es",
+      JOB_RAPIDAPI_QUERY_PARAM: configured
+    });
+    assert.equal(url?.searchParams.get(expected), defaultTitle);
+    assert.equal(url?.searchParams.has("title"), expected === "title");
   }
 });
 
-test("RapidAPI Daily Spain queries fall back to the LATAM list unless JOB_RAPIDAPI_SPAIN_QUERIES is set", () => {
-  const originalEnv = { ...process.env };
-  delete process.env.JOB_RAPIDAPI_QUERIES;
-  process.env.JOB_RAPIDAPI_LATAM_QUERIES = "intune,jamf,mdm,uem,endpoint";
-  delete process.env.JOB_RAPIDAPI_SPAIN_QUERIES;
+test("RapidAPI Daily Spain queries fall back to the LATAM list unless JOB_RAPIDAPI_SPAIN_QUERIES is set", async () => {
+  const env = { JOB_RAPIDAPI_COUNTRY_CODES: "es,mx", JOB_RAPIDAPI_LATAM_QUERIES: "intune, jamf,mdm" };
 
-  try {
-    assert.deepEqual(getRapidApiDailyJobsQueries("es"), [
-      "intune",
-      "jamf",
-      "mdm",
-      "uem",
-      "endpoint"
-    ]);
-    assert.deepEqual(getRapidApiDailyJobsSearchQueries("es"), [
-      "intune,jamf,mdm,uem,endpoint"
-    ]);
-    process.env.JOB_RAPIDAPI_SPAIN_QUERIES = "intune,ingeniero endpoint";
-    assert.deepEqual(getRapidApiDailyJobsQueries("es"), ["intune", "ingeniero endpoint"]);
-    assert.deepEqual(getRapidApiDailyJobsSearchQueries("es"), ["intune,ingeniero endpoint"]);
-    assert.deepEqual(getRapidApiDailyJobsSearchQueries("mx"), [
-      "intune,jamf,mdm,uem,endpoint"
-    ]);
-  } finally {
-    restoreProcessEnv(originalEnv);
-  }
+  assert.deepEqual(paramByCountry(await requestsWith(env), "title"), {
+    es: "intune,jamf,mdm",
+    mx: "intune,jamf,mdm"
+  });
+  assert.deepEqual(
+    paramByCountry(await requestsWith({ ...env, JOB_RAPIDAPI_SPAIN_QUERIES: "intune,ingeniero endpoint" }), "title"),
+    { es: "intune,ingeniero endpoint", mx: "intune,jamf,mdm" }
+  );
 });
 
-test("RapidAPI Daily pagination helpers keep US/EU conservative and raise Spain/LATAM", () => {
-  const originalEnv = { ...process.env };
-  delete process.env.JOB_RAPIDAPI_MAX_PAGES;
-  delete process.env.JOB_RAPIDAPI_LATAM_MAX_PAGES;
-  delete process.env.JOB_RAPIDAPI_SPAIN_MAX_PAGES;
+test("RapidAPI Daily pagination settings keep US/EU conservative and raise Spain/LATAM", async () => {
+  const JOB_RAPIDAPI_COUNTRY_CODES = "us,de,es,ar,mx,sg,in";
 
-  try {
-    assert.equal(getRapidApiDailyJobsMaxPages("us"), 1);
-    assert.equal(getRapidApiDailyJobsMaxPages("es"), 1);
-    assert.equal(getRapidApiDailyJobsMaxPages("ar"), 1);
-
-    process.env.JOB_RAPIDAPI_MAX_PAGES = "1";
-    process.env.JOB_RAPIDAPI_LATAM_MAX_PAGES = "3";
-    process.env.JOB_RAPIDAPI_SPAIN_MAX_PAGES = "5";
-
-    assert.equal(getRapidApiDailyJobsMaxPages("us"), 1);
-    assert.equal(getRapidApiDailyJobsMaxPages("de"), 1);
-    assert.equal(getRapidApiDailyJobsMaxPages("es"), 5);
-    assert.equal(getRapidApiDailyJobsMaxPages("mx"), 3);
-    assert.equal(getRapidApiDailyJobsMaxPages("sg"), 3);
-    assert.equal(getRapidApiDailyJobsMaxPages("in"), 3);
-  } finally {
-    restoreProcessEnv(originalEnv);
-  }
+  assert.deepEqual(pagesByCountry(await requestsWith({ JOB_RAPIDAPI_COUNTRY_CODES }, jobPage)), {
+    us: 1, de: 1, es: 1, ar: 1, mx: 1, sg: 1, in: 1
+  });
+  assert.deepEqual(pagesByCountry(await requestsWith({
+    JOB_RAPIDAPI_COUNTRY_CODES,
+    JOB_RAPIDAPI_MAX_PAGES: "1",
+    JOB_RAPIDAPI_LATAM_MAX_PAGES: "3",
+    JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5"
+  }, jobPage)), { us: 1, de: 1, es: 5, ar: 3, mx: 3, sg: 3, in: 3 });
 });
 
-test("RapidAPI Daily budget helpers leave Pro headroom and derive a per-run cap", () => {
-  const originalEnv = { ...process.env };
-  delete process.env.JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET;
-  delete process.env.JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN;
-  delete process.env.JOB_RAPIDAPI_REQUEST_DELAY_MS;
-  delete process.env.JOB_RAPIDAPI_RETRY_DELAY_MS;
+test("RapidAPI Daily budget leaves Pro headroom and derives a per-run cap", async () => {
+  const everyPage = { JOB_RAPIDAPI_COUNTRY_CODES: "es", JOB_RAPIDAPI_SPAIN_MAX_PAGES: "500" };
+  const requestCount = async (env: Record<string, string>) =>
+    (await requestsWith({ ...everyPage, ...env }, jobPage)).length;
 
-  try {
-    assert.equal(getRapidApiDailyJobsMonthlyRequestBudget(), 2700);
-    assert.equal(getRapidApiDailyJobsMaxRequestsPerRun(), 87);
-    assert.equal(getRapidApiDailyJobsRequestDelayMs(), 650);
-    assert.equal(getRapidApiDailyJobsRetryDelayMs(), 1500);
+  assert.equal(await requestCount({}), 87);
+  assert.equal(await requestCount({ JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET: "2700" }), 87);
+  assert.equal(await requestCount({ JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET: "310" }), 10);
+  assert.equal(await requestCount({
+    JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET: "2700",
+    JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN: "80"
+  }), 80);
 
-    process.env.JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET = "2700";
-    process.env.JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN = "80";
-    process.env.JOB_RAPIDAPI_REQUEST_DELAY_MS = "0";
-    process.env.JOB_RAPIDAPI_RETRY_DELAY_MS = "0";
+  assert.deepEqual(
+    prioritizeRapidApiCountryCodes(["us", "ch", "es", "ar", "mx"]),
+    ["es", "ar", "mx", "us", "ch"]
+  );
+  assert.equal(isRapidApiDailyJobsRateLimitError(new Error("429 Too Many Requests")), true);
+  assert.equal(isRapidApiDailyJobsRateLimitError(new Error("500 Internal Server Error")), false);
+});
 
-    assert.equal(getRapidApiDailyJobsMaxRequestsPerRun(), 80);
-    assert.equal(getRapidApiDailyJobsRequestDelayMs(), 0);
-    assert.equal(getRapidApiDailyJobsRetryDelayMs(), 0);
-    assert.deepEqual(
-      prioritizeRapidApiCountryCodes(["us", "ch", "es", "ar", "mx"]),
-      ["es", "ar", "mx", "us", "ch"]
-    );
-    assert.equal(isRapidApiDailyJobsRateLimitError(new Error("429 Too Many Requests")), true);
-    assert.equal(isRapidApiDailyJobsRateLimitError(new Error("500 Internal Server Error")), false);
-  } finally {
-    restoreProcessEnv(originalEnv);
-  }
+test("RapidAPI Daily waits 650 ms between requests and 1500 ms before a retry unless configured", async (t) => {
+  const waits: Array<number | undefined> = [];
+  const runImmediately = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback: () => void, ms?: number) => {
+    waits.push(ms);
+    return runImmediately(callback, 0);
+  });
+  const waitsWith = async (delays: Record<string, string | undefined>) => {
+    waits.length = 0;
+    let requests = 0;
+    await requestsWith({ JOB_RAPIDAPI_COUNTRY_CODES: "es,ar", ...delays }, () => {
+      requests += 1;
+      return requests === 2 ? rateLimitedResponse(() => undefined) : emptyPage();
+    });
+    return [...waits];
+  };
+
+  const JOB_RAPIDAPI_REQUEST_DELAY_MS = undefined;
+  const JOB_RAPIDAPI_RETRY_DELAY_MS = undefined;
+  assert.deepEqual(await waitsWith({ JOB_RAPIDAPI_REQUEST_DELAY_MS, JOB_RAPIDAPI_RETRY_DELAY_MS }), [650, 1500]);
+  assert.deepEqual(await waitsWith({}), []);
 });
 
 test("RapidAPI Daily requests set hasSalary=false for LATAM and send a title OR", async () => {
@@ -282,16 +267,15 @@ test("RapidAPI Daily requests set hasSalary=false for LATAM and send a title OR"
   const byCountry = Object.fromEntries(
     urls.map((url) => [url.searchParams.get("countryCode"), url])
   );
-  const expectedTitle = joinRapidApiDailyTitleTerms([...defaultRapidApiDailyTitleTerms]);
   assert.equal(byCountry.us?.searchParams.get("hasSalary"), "true");
   assert.equal(byCountry.us?.searchParams.get("query"), null);
   assert.equal(byCountry.us?.searchParams.get("title"), null);
   assert.equal(byCountry.es?.searchParams.get("hasSalary"), "false");
   assert.equal(byCountry.es?.searchParams.get("query"), null);
-  assert.equal(byCountry.es?.searchParams.get("title"), expectedTitle);
+  assert.equal(byCountry.es?.searchParams.get("title"), defaultTitle);
   assert.equal(byCountry.ar?.searchParams.get("hasSalary"), "false");
   assert.equal(byCountry.ar?.searchParams.get("query"), null);
-  assert.equal(byCountry.ar?.searchParams.get("title"), expectedTitle);
+  assert.equal(byCountry.ar?.searchParams.get("title"), defaultTitle);
   assert.equal(byCountry.es?.searchParams.get("dateCreatedMin"), "2026-07-31");
   assert.equal(byCountry.es?.searchParams.get("dateCreatedMax"), "2026-08-30");
   assert.equal(byCountry.us?.searchParams.get("dateCreatedMin"), "2026-07-31");
@@ -670,4 +654,108 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
       );
     }
   );
+});
+
+test("RapidAPI Daily shared title terms replace the regional ones in every country", async () => {
+  const env = { JOB_RAPIDAPI_COUNTRY_CODES: "us,es,mx", JOB_RAPIDAPI_SPAIN_QUERIES: "ingeniero endpoint" };
+
+  assert.deepEqual(
+    paramByCountry(await requestsWith({ ...env, JOB_RAPIDAPI_QUERIES: "sccm, autopilot" }), "title"),
+    { us: "sccm,autopilot", es: "sccm,autopilot", mx: "sccm,autopilot" }
+  );
+  for (const blank of ["", " , "]) {
+    assert.deepEqual(
+      paramByCountry(await requestsWith({ ...env, JOB_RAPIDAPI_QUERIES: blank }), "title"),
+      { us: null, es: "ingeniero endpoint", mx: defaultTitle }
+    );
+  }
+});
+
+test("RapidAPI Daily keeps a parameter named by JOB_RAPIDAPI_QUERY_PARAM when a country has no title terms", async () => {
+  for (const [name, expected] of [["page", "1"], ["countryCode", "us"], ["pageSize", "5"]] as const) {
+    const [url] = await requestsWith({
+      JOB_RAPIDAPI_COUNTRY_CODES: "us",
+      JOB_RAPIDAPI_PAGE_SIZE: "5",
+      JOB_RAPIDAPI_QUERY_PARAM: name
+    });
+    assert.equal(url?.searchParams.get(name), expected);
+  }
+});
+
+const endpointRow = {
+  title: "Endpoint Engineer",
+  company: "Acme",
+  url: "https://example.com/jobs/1",
+  dateCreated: "2026-08-20"
+};
+
+test("RapidAPI Daily drops a job once its closing date has passed, whatever the year or format", async () => {
+  const publishes = async (row: object) => {
+    const { jobs } = await runWith(
+      { JOB_RAPIDAPI_COUNTRY_CODES: "es" },
+      () => Response.json({ result: [{ ...endpointRow, ...row }] })
+    );
+    return jobs.length === 1;
+  };
+  const epoch = (date: string) => Date.parse(date);
+
+  for (const open of ["2026-08-30T12:00:00.001Z", "9999-12-31", "+010000-01-01T00:00:00.000Z", "120000"]) {
+    assert.equal(await publishes({ dateExpired: open }), true, open);
+    assert.equal(await publishes({ jsonLD: { validThrough: open } }), true, open);
+  }
+  for (const closed of ["2026-08-30T12:00:00.000Z", "2026-08-01", epoch("2026-08-01")]) {
+    assert.equal(await publishes({ dateExpired: closed }), false, String(closed));
+  }
+  assert.equal(await publishes({ dateExpired: epoch("2026-10-01") }), true);
+  // An unreadable closing date is no closing date, and it still hides the structured one.
+  for (const unreadable of [0, "junk", 8.64e15 + 1]) {
+    assert.equal(await publishes({ dateExpired: unreadable, jsonLD: { validThrough: "2026-08-01" } }), true);
+  }
+});
+
+test("RapidAPI Daily reads epoch milliseconds as the publication date", async () => {
+  const { jobs } = await runWith({ JOB_RAPIDAPI_COUNTRY_CODES: "es" }, () => Response.json({
+    result: [{ ...endpointRow, jsonLD: { datePosted: Date.parse("2026-08-10") } }]
+  }));
+  assert.equal(jobs[0]?.postedAt, "2026-08-10T00:00:00.000Z");
+});
+
+test("RapidAPI Daily asks for another page only while the raw rows name a title, company and URL", async () => {
+  const run = (row: object) => runWith(
+    { JOB_RAPIDAPI_COUNTRY_CODES: "es", JOB_RAPIDAPI_SPAIN_MAX_PAGES: "3" },
+    () => Response.json({ result: [{ ...endpointRow, ...row }] })
+  );
+
+  for (const field of ["title", "company", "url"]) {
+    for (const falsy of [0, "", false, null]) {
+      const { urls, jobs } = await run({ [field]: falsy });
+      assert.equal(urls.length, 1, `${field}=${JSON.stringify(falsy)}`);
+      assert.equal(jobs.length, 0);
+    }
+    for (const truthy of [7, true, ["alpha"], {}]) {
+      assert.equal((await run({ [field]: truthy })).urls.length, 3, `${field}=${JSON.stringify(truthy)}`);
+    }
+  }
+  for (const list of [[], ["x"]]) {
+    for (const jsonLD of [{ baseSalary: list }, { baseSalary: { value: list } }, { hiringOrganization: list }]) {
+      const { urls, jobs } = await run({ jsonLD });
+      assert.equal(urls.length, 3, JSON.stringify(jsonLD));
+      assert.equal(jobs.length, 3, "a list in place of an object reads as absent");
+    }
+  }
+  assert.equal((await run({ title: 0, jsonLD: { title: "Endpoint Engineer" } })).urls.length, 3);
+  assert.equal((await run({ company: 0, jsonLD: { hiringOrganization: { name: "Acme" } } })).urls.length, 3);
+  assert.equal((await run({ url: 0, jsonLD: { url: "https://example.com/jobs/1" } })).urls.length, 3);
+});
+
+test("RapidAPI Daily names a malformed response in one line", async () => {
+  for (const body of [null, "text"]) {
+    await assert.rejects(
+      requestsWith({ JOB_RAPIDAPI_COUNTRY_CODES: "es" }, () => Response.json(body)),
+      new Error(
+        "All RapidAPI Daily Jobs requests failed: "
+        + `RapidAPI Daily Jobs/es [${defaultTitle}] page 1: RapidAPI Daily Jobs response was not an object`
+      )
+    );
+  }
 });
