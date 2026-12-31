@@ -6,14 +6,14 @@ import { canonicalPostingUrl } from "../../src/lib/job-trust";
 import { foldTokens } from "../../src/lib/text";
 import type { Job, JobsFeed } from "../../src/types/job";
 
-export type PostingUrlGroup = {
+type PostingUrlGroup = {
   key: string;
   companies: string[];
   titles: string[];
   ids: string[];
 };
 
-export type PostingUrlReport = {
+type PostingUrlReport = {
   aliases: PostingUrlGroup[];
   collisions: PostingUrlGroup[];
   droppedIds: string[];

@@ -299,7 +299,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     const reviewed = "Software Packaging Engineer";
     const live = "Director, IT";
     const published = async (respond: () => Response) =>
-      (await runProvider(curatedJobProvider, { respond })).jobs.map(({ title }) => title);
+      (await runProvider(curatedJobProvider, { fetchedAt: fixedAuditNow, respond })).jobs.map(({ title }) => title);
     const page = `<h1>${reviewed}</h1><p>NinjaOne</p><h1>${live}</h1><p>Life360, endpoint management</p>`;
     assertEqual((await published(() => new Response(page))).toSorted().join("; "), `${live}; ${reviewed}`);
     assertEqual((await published(() => new Response(`${page} This job is no longer available`))).length, 0);

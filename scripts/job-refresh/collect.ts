@@ -27,7 +27,7 @@ type Collection<Target> = {
   load: (target: Target) => Promise<SourceCandidate[]>;
 };
 
-export type Page<Query> = { query: Query; page: number };
+type Page<Query> = { query: Query; page: number };
 
 type PagedCollection<Query> = Omit<Collection<Query>, "targets" | "load"> & {
   queries: Iterable<Query>;

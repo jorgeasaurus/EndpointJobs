@@ -5,7 +5,7 @@ import feedData from "../../src/data/jobs.json";
 
 export type AuditStatus = "Passed" | "Failed";
 export type AuditResult = { id: string; status: AuditStatus; detail: string };
-export type CsvRow = Record<string, string>;
+type CsvRow = Record<string, string>;
 
 export type RunAudit = (
   id: string,
