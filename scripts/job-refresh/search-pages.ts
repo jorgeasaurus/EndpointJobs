@@ -36,11 +36,11 @@ export function openAfter(candidates: SourceCandidate[], fetchedAt: Date) {
   return candidates.filter(({ staleAfter }) => !staleAfter || new Date(staleAfter) > fetchedAt);
 }
 
-/** Any failure that mentions 429 counts as throttling, as when a gateway relays the upstream status. */
-function rethrowThrottling(label: string, error: unknown): never {
+/** Boards that stop when throttled also stop on a failure that only mentions 429, such as a relayed gateway error. */
+function rethrowThrottling(label: string, policy: FailurePolicy, error: unknown): never {
   const detail = formatProviderError(error);
-  const relayed = detail.includes("429") && !(error instanceof HttpError && error.status === 429);
-  throw relayed ? new HttpError(label, 429, "relayed", detail) : error;
+  const known = policy.kind !== "skip-until-throttled" || (error instanceof HttpError && error.status === 429);
+  throw !known && detail.includes("429") ? new HttpError(label, 429, "relayed", detail) : error;
 }
 
 /** Runs every query page by page, treating each page as its own target so a failed page keeps the ones before it. */
@@ -52,7 +52,7 @@ export function collectSearchPages({ queries, maxPages, load, ...collection }: P
     describe: ({ query, page }) => `query ${query} page ${page}`,
     load: async (target) => {
       const { candidates, hasMore } = await load(target)
-        .catch((error: unknown) => rethrowThrottling(collection.label, error));
+        .catch((error: unknown) => rethrowThrottling(collection.label, collection.onFailure, error));
       // collectJobs walks this array as it grows, so the next page runs before the next query.
       if (hasMore && target.page < maxPages) {
         targets.splice(targets.indexOf(target) + 1, 0, { query: target.query, page: target.page + 1 });

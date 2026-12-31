@@ -239,6 +239,15 @@ test("keyless boards stop when any failure mentions 429", async () => {
   }
 });
 
+test("a keyed board reports the status it received, even when the body mentions 429", async () => {
+  const { requests, error } = await run({
+    provider: usaJobsProvider, env: usaJobsEnv,
+    respond: () => new Response("upstream returned 429", { status: 500 })
+  });
+  assert.equal(requests.length, 1);
+  assert.match(error ?? "", /^\w+: USAJOBS request failed: 500/);
+});
+
 test("a list where USAJOBS documents an object reads as absent", async () => {
   const runs = [
     await usaJobs({ UserArea: [{ Details: { JobSummary: "x" } }] }),
