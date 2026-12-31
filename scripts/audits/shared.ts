@@ -111,7 +111,7 @@ export function makeFilterFixtureJobs(): Job[] {
 }
 
 export function parseCsv(value: string): CsvRow[] {
-  const [headerLine, ...lines] = value.trim().split(/\r?\n/);
+  const [headerLine = "", ...lines] = value.trim().split(/\r?\n/);
   const headers = parseCsvLine(headerLine);
 
   return lines.map((line) => {

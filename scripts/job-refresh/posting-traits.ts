@@ -62,17 +62,20 @@ export function isEndpointRelevant(haystack: string, title: string, tools: Endpo
   const titleHas = (terms: Terms) => hasAnyAlias(titleText, terms);
   const postingHas = (terms: Terms) => hasAnyAlias(haystack, terms);
   const namesStrongTool = (found: EndpointTool[]) => strongTools.some((tool) => found.includes(tool));
-
-  const isRejectedTitle = titleRejections.some((rule) => titleHas(rule.terms) && !titleHas(rule.unlessTitleHas));
-  const isSapDataRole = titleHas(["sap"])
-    && (titleHas(sapDataTitleTerms) || postingHas(["master data"]))
-    && !titleHas(sapDeviceTitleTerms);
-  if (isRejectedTitle || isSapDataRole) return false;
+  if (namesAnotherJob(titleHas, postingHas)) return false;
 
   return titleHas(endpointRoleTerms)
     || (titleHas(technicalTitleTerms) && namesStrongTool(deriveTools(titleText)))
     || (titleHas(technicalRoleTitleTerms)
       && (namesStrongTool(tools) || (postingHas(endpointRoleTerms) && postingHas(endUserOperationsTerms))));
+}
+
+function namesAnotherJob(titleHas: (terms: Terms) => boolean, postingHas: (terms: Terms) => boolean) {
+  const isSapDataRole = titleHas(["sap"])
+    && (titleHas(sapDataTitleTerms) || postingHas(["master data"]))
+    && !titleHas(sapDeviceTitleTerms);
+  return isSapDataRole
+    || titleRejections.some(({ terms, unlessTitleHas }) => titleHas(terms) && !titleHas(unlessTitleHas));
 }
 
 export function deriveTools(haystack: string) {

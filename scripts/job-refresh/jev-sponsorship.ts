@@ -74,45 +74,58 @@ type JevSponsorshipResult =
   | { method: "not-stated"; sponsorship: VisaSponsorship }
   | { method: "failed"; sponsorship: VisaSponsorship; error: string };
 
+const notStated = { method: "not-stated", sponsorship: { status: "not-stated" } } as const;
+
 export async function classifyVisaSponsorshipWithJev(
-  { description, sourceUrl, title = "", company = "" }: SponsorshipInput,
+  input: SponsorshipInput,
   { evaluator = createEvaluator() }: JevOptions = {}
 ): Promise<JevSponsorshipResult> {
-  const notStated = { method: "not-stated", sponsorship: { status: "not-stated" } } as const;
-  const reading = analyzeVisaSponsorship(description, sourceUrl);
+  const reading = analyzeVisaSponsorship(input.description, input.sourceUrl);
   if (reading.kind === "stated") return { method: "deterministic", sponsorship: reading.sponsorship };
 
-  const passages = reading.kind === "silent" ? extractJevSponsorshipPassages(description) : [];
+  const passages = reading.kind === "silent" ? extractJevSponsorshipPassages(input.description) : [];
   if (passages.length === 0 || !evaluator) return notStated;
-
-  const settings = settingsSchema.parse(process.env);
-  const options = passages.flatMap((evidence, index) =>
-    statusDefinitions.map(({ status, definition }) => ({
-      key: `${status}:${index}`,
-      claim: { status, evidence, sourceUrl },
-      criterion: { status: definition, evidence_reference: `\`candidate_passages.p${index}\`` }
-    })));
   try {
-    const { choice: key, confidence, model } = await evaluator({
-      state: {
-        job: { title, company },
-        candidate_passages: Object.fromEntries(passages.map((passage, index) => [`p${index}`, passage]))
-      },
-      instructions,
-      criteria: {
-        not_stated: "No candidate passage clearly and consistently states the employer's sponsorship policy for "
-          + "this job.",
-        ...Object.fromEntries(options.map((option) => [option.key, option.criterion]))
-      },
-      model: settings.JOB_JEV_MODEL
-    });
-    const selected = options.find((option) => option.key === key);
-    return selected && confidence >= settings.JOB_JEV_MIN_CONFIDENCE
-      ? { method: "jev", sponsorship: selected.claim, confidence, model }
-      : notStated;
+    return await askJev(input, passages, evaluator);
   } catch (error) {
     return { ...notStated, method: "failed", error: formatProviderError(error) };
   }
+}
+
+async function askJev(
+  { sourceUrl, title = "", company = "" }: SponsorshipInput,
+  passages: string[],
+  evaluator: JevChoiceEvaluator
+): Promise<JevSponsorshipResult> {
+  const settings = settingsSchema.parse(process.env);
+  const options = buildOptions(passages);
+  const { choice: key, confidence, model } = await evaluator({
+    state: {
+      job: { title, company },
+      candidate_passages: Object.fromEntries(passages.map((passage, index) => [`p${index}`, passage]))
+    },
+    instructions,
+    criteria: {
+      not_stated: "No candidate passage clearly and consistently states the employer's sponsorship policy for "
+        + "this job.",
+      ...Object.fromEntries(options.map((option) => [option.key, option.criterion]))
+    },
+    model: settings.JOB_JEV_MODEL
+  });
+  const selected = options.find((option) => option.key === key);
+  return selected && confidence >= settings.JOB_JEV_MIN_CONFIDENCE
+    ? { method: "jev", sponsorship: { ...selected.claim, sourceUrl }, confidence, model }
+    : notStated;
+}
+
+/** One answer per passage and status, so a choice always names its evidence. */
+function buildOptions(passages: string[]) {
+  return passages.flatMap((evidence, index) =>
+    statusDefinitions.map(({ status, definition }) => ({
+      key: `${status}:${index}`,
+      claim: { status, evidence },
+      criterion: { status: definition, evidence_reference: `\`candidate_passages.p${index}\`` }
+    })));
 }
 
 export async function enrichVisaSponsorshipWithJev(
@@ -120,16 +133,8 @@ export async function enrichVisaSponsorshipWithJev(
   { evaluator = createEvaluator(), maxRequests }: JevOptions & { maxRequests?: number } = {}
 ) {
   const settings = settingsSchema.parse(process.env);
-  const output = [...jobs];
-  const undecided: Array<{ job: Job; index: number; description: string }> = [];
-  for (const [index, job] of jobs.entries()) {
-    if (job.visaSponsorship && job.visaSponsorship.status !== "not-stated") continue;
-    const description = getSponsorshipClassificationDescription(job);
-    const reading = analyzeVisaSponsorship(description, job.sourceUrl);
-    if (reading.kind === "stated") output[index] = { ...job, visaSponsorship: reading.sponsorship };
-    const isWorthAsking = reading.kind === "silent" && extractJevSponsorshipPassages(description).length > 0;
-    if (isWorthAsking) undecided.push({ job, index, description });
-  }
+  const output = jobs.map(withStatedSponsorship);
+  const undecided = [...output.entries()].filter(([, job]) => isWorthAsking(job));
   if (!evaluator) return { jobs: output, classified: 0, attempted: 0, skipped: 0, failed: 0 };
 
   const candidates = undecided.slice(0, maxRequests ?? settings.JOB_JEV_MAX_REQUESTS);
@@ -137,8 +142,9 @@ export async function enrichVisaSponsorshipWithJev(
   const methods: Array<JevSponsorshipResult["method"]> = [];
   const work = async () => {
     // Every worker drains the same iterator.
-    for (const { job, index, description } of queue) {
+    for (const [index, job] of queue) {
       const { title, company, sourceUrl } = job;
+      const description = getSponsorshipClassificationDescription(job);
       const result = await classifyVisaSponsorshipWithJev({ description, sourceUrl, title, company }, { evaluator });
       methods.push(result.method);
       if (result.method === "jev") output[index] = { ...job, visaSponsorship: result.sponsorship };
@@ -153,6 +159,23 @@ export async function enrichVisaSponsorshipWithJev(
     skipped: undecided.length - candidates.length,
     failed: methods.filter((method) => method === "failed").length
   };
+}
+
+function withStatedSponsorship(job: Job): Job {
+  if (isSponsorshipKnown(job)) return job;
+  const reading = analyzeVisaSponsorship(getSponsorshipClassificationDescription(job), job.sourceUrl);
+  return reading.kind === "stated" ? { ...job, visaSponsorship: reading.sponsorship } : job;
+}
+
+function isWorthAsking(job: Job) {
+  if (isSponsorshipKnown(job)) return false;
+  const description = getSponsorshipClassificationDescription(job);
+  return analyzeVisaSponsorship(description, job.sourceUrl).kind === "silent"
+    && extractJevSponsorshipPassages(description).length > 0;
+}
+
+function isSponsorshipKnown({ visaSponsorship }: Job) {
+  return visaSponsorship !== undefined && visaSponsorship.status !== "not-stated";
 }
 
 /** Sponsorship wording with its neighbouring paragraphs. Empty when there is too much to send. */

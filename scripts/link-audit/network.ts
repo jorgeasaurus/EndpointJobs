@@ -26,11 +26,10 @@ export async function requestPublic(
 
   for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
     signal.throwIfAborted();
-    const addresses = await Promise.race([rejectOnAbort(signal), resolveUrl(current, lookup)]);
-    if (current.origin !== allowedInternalOrigin && !addresses.every(({ address }) => isPublicAddress(address))) {
-      throw new UnsafeDestinationError("Audit destination resolves to a non-public address");
-    }
-
+    const addresses = await Promise.race([
+      rejectOnAbort(signal),
+      resolveUrl(current, lookup, allowedInternalOrigin)
+    ]);
     const agent = new Agent({ connect: { lookup: pinnedLookup(addresses) } });
     const cleanup = () => agent.destroy();
     try {
@@ -64,7 +63,9 @@ export function pinnedLookup(addresses: readonly LookupAddress[]): LookupFunctio
   };
 }
 
-async function resolveUrl({ protocol, username, password, hostname }: URL, lookup: Lookup) {
+/** The addresses a URL may be fetched from. Rejects anything that is not a public website. */
+async function resolveUrl(url: URL, lookup: Lookup, allowedInternalOrigin?: string) {
+  const { origin, protocol, username, password, hostname } = url;
   if (!/^https?:$/.test(protocol) || username || password) {
     throw new UnsafeDestinationError("Audit URLs must use HTTP(S) without credentials");
   }
@@ -72,6 +73,9 @@ async function resolveUrl({ protocol, username, password, hostname }: URL, looku
   const family = isIP(host);
   const addresses = family ? [{ address: host, family }] : await lookup(host);
   if (addresses.length === 0) throw new UnsafeDestinationError("Audit hostname has no valid addresses");
+  if (origin !== allowedInternalOrigin && !addresses.every(({ address }) => isPublicAddress(address))) {
+    throw new UnsafeDestinationError("Audit destination resolves to a non-public address");
+  }
   return addresses;
 }
 

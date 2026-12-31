@@ -79,27 +79,16 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
   const sourceUrl = cleanUrl(candidate.sourceUrl);
   if (!title || !company || !sourceUrl) return null;
 
-  const rawLocation = cleanText(candidate.location);
-  const location = rawLocation || "Unknown";
-  const sourceTags = (candidate.sourceTags ?? []).map(cleanText).filter(Boolean);
-  const description = candidate.descriptionFormat === "text"
-    ? candidate.description ?? ""
-    : stripHtml(candidate.description ?? "");
-  const haystack = normalizeSearchText(
-    [title, company, rawLocation, ...(candidate.haystackParts ?? []), sourceTags.join(" "), description].join(" ")
-  );
-  const relevanceHaystack = normalizeSearchText([haystack, ...(candidate.relevanceOnlyParts ?? [])].join(" "));
+  const { location, sourceTags, description, haystack, relevanceHaystack } = readPosting(candidate);
   if (!isEndpointRelevant(relevanceHaystack, title, deriveTools(relevanceHaystack))) return null;
 
   const fetchedAt = candidate.fetchedAt.toISOString();
   const postedAt = parseDateLike(candidate.postedAt) ?? fetchedAt;
-  const lifetime: Lifetime = candidate.lifetime ?? { kind: "posted" };
-  const staleAfter = candidate.staleAfter ?? endOfLifetime(lifetime, postedAt, candidate.fetchedAt);
-  const sourceSaysClosed = "at" in lifetime && staleAfter <= fetchedAt;
+  const staleAfter = candidate.staleAfter ?? endOfLifetime(candidate.lifetime, postedAt, candidate.fetchedAt);
+  const sourceSaysClosed = candidate.lifetime && "at" in candidate.lifetime && staleAfter <= fetchedAt;
   if (sourceSaysClosed) return null;
 
-  const tools = deriveTools(haystack);
-  const platforms = derivePlatforms(haystack);
+  const role = describeRole(candidate, haystack);
   const mapLocation = resolveJobMapLocation(location);
   const postedAtEvidence = findPostedAtEvidence([candidate.postedAtEvidence, candidate.postedAt, ...sourceTags]);
   const job: JobWithSponsorshipDescription = {
@@ -108,9 +97,7 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
     company,
     location,
     ...(mapLocation ? { mapLocation } : {}),
-    workplace: hasExplicitOnsiteWorkplace(haystack)
-      ? "On-site"
-      : candidate.workplace ?? inferWorkplace(rawLocation, haystack),
+    workplace: role.workplace,
     postedAt,
     ...(postedAtEvidence ? { postedAtEvidence } : {}),
     fetchedAt,
@@ -124,20 +111,59 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
     summary: summarize(description),
     description: normalizeDescription(description, "text"),
     visaSponsorship: classifyVisaSponsorship(description, sourceUrl),
-    tags: [...new Set([...platforms, ...tools, ...sourceTags])].slice(0, 12),
-    matchReasons: deriveMatchReasons(haystack, tools, platforms),
-    tools,
-    platforms,
-    roleFamily: candidate.roleFamily ?? inferRoleFamily(haystack, tools, platforms),
-    seniority: candidate.seniority ?? inferSeniority(haystack, title),
-    employmentType: cleanText(candidate.employmentType) || inferEmploymentType(haystack),
+    tags: [...new Set([...role.platforms, ...role.tools, ...sourceTags])].slice(0, 12),
+    matchReasons: role.matchReasons,
+    tools: role.tools,
+    platforms: role.platforms,
+    roleFamily: role.roleFamily,
+    seniority: role.seniority,
+    employmentType: role.employmentType,
     ...(candidate.salary ? { salary: candidate.salary } : {}),
     [sponsorshipDescription]: description
   };
   return job;
 }
 
-function endOfLifetime(lifetime: Lifetime, postedAt: string, fetchedAt: Date) {
+function readPosting({
+  title,
+  company,
+  location,
+  description: source = "",
+  descriptionFormat,
+  sourceTags = [],
+  haystackParts = [],
+  relevanceOnlyParts = []
+}: JobCandidate) {
+  const tags = sourceTags.map(cleanText).filter(Boolean);
+  const description = descriptionFormat === "text" ? source : stripHtml(source);
+  const names = [title, company, location].map(cleanText);
+  const haystack = normalizeSearchText([...names, ...haystackParts, tags.join(" "), description].join(" "));
+  return {
+    location: cleanText(location) || "Unknown",
+    sourceTags: tags,
+    description,
+    haystack,
+    relevanceHaystack: normalizeSearchText([haystack, ...relevanceOnlyParts].join(" "))
+  };
+}
+
+/** What the source states about the role, with the posting's wording filling the gaps. */
+function describeRole(candidate: JobCandidate, haystack: string) {
+  const tools = deriveTools(haystack);
+  const platforms = derivePlatforms(haystack);
+  const statedWorkplace = hasExplicitOnsiteWorkplace(haystack) ? "On-site" : candidate.workplace;
+  return {
+    tools,
+    platforms,
+    workplace: statedWorkplace ?? inferWorkplace(cleanText(candidate.location), haystack),
+    matchReasons: deriveMatchReasons(haystack, tools, platforms),
+    roleFamily: candidate.roleFamily ?? inferRoleFamily(haystack, tools, platforms),
+    seniority: candidate.seniority ?? inferSeniority(haystack, cleanText(candidate.title)),
+    employmentType: cleanText(candidate.employmentType) || inferEmploymentType(haystack)
+  };
+}
+
+function endOfLifetime(lifetime: Lifetime = { kind: "posted" }, postedAt: string, fetchedAt: Date) {
   const periodEnd = addDays(new Date(postedAt), staleDays).toISOString();
   switch (lifetime.kind) {
     case "posted": return periodEnd;

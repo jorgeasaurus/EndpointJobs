@@ -92,11 +92,11 @@ await run("TRACKER-001", "Canonical story sheet has complete source evidence", a
     assertEqual(row["Implementation Status"], "Implemented from code");
     assertEqual(row["Test Status"], "Passed");
     assertTruthy(
-      row["Retest Status"].startsWith("Passed"),
+      row["Retest Status"]?.startsWith("Passed"),
       `${row.ID} retest status is not passed`
     );
 
-    for (const evidencePath of row["Source Evidence"].split(";").map((item) => item.trim())) {
+    for (const evidencePath of (row["Source Evidence"] ?? "").split(";").map((item) => item.trim())) {
       assertTruthy(existsSync(evidencePath), `${row.ID} evidence path missing: ${evidencePath}`);
     }
   });

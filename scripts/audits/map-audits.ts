@@ -101,7 +101,7 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
   });
 
   await run("FEAT-064", "Map popup content includes job details and safe apply links", () => {
-    const [point] = buildJobMapPoints([
+    const points = buildJobMapPoints([
       makeJob({
         id: "popup-job",
         title: "Map Endpoint Engineer",
@@ -111,8 +111,8 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
         applyUrl: "https://example.com/map-apply"
       })
     ]);
-    const feature = buildFeatureCollection([point]).features[0];
-    const preview = readJobPreview(feature);
+    const [feature] = buildFeatureCollection(points).features;
+    const preview = feature && readJobPreview(feature);
     if (!preview) {
       throw new Error("missing popup preview");
     }

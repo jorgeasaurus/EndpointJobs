@@ -93,9 +93,8 @@ export async function runReviewFallback(options) {
 
 /** @returns {Promise<{ outcome: Outcome, reason?: string, log: string }>} */
 async function reviewHead({ now = Date.now, ...options }, notes) {
-  for (const [name, format] of Object.entries(inputFormats)) {
-    if (!format.test(options[name])) throw new Error(`${name} is missing or malformed`);
-  }
+  const malformed = Object.keys(inputFormats).filter((name) => !inputFormats[name].test(options[name]));
+  if (malformed.length > 0) throw new Error(`Missing or malformed: ${malformed.join(", ")}`);
   const { token, contentsToken, repo, prNumber, headRef, headPushedAt, action } = options;
   const { github = createGithubClient({ token, repo }) } = options;
   const { contentsGithub = createGithubClient({ token: contentsToken, repo }) } = options;
@@ -107,9 +106,10 @@ async function reviewHead({ now = Date.now, ...options }, notes) {
   if (!unavailable) return { outcome: "copilot-reviewed", log: `Copilot reviewed ${headSha}.` };
 
   const issueComments = await listAll(github, `/issues/${prNumber}/comments`);
+  const eventAtMs = Date.parse(headPushedAt) || requestedAtMs;
   const headPushedAtMs = actionsWithoutPush.includes(action)
     ? await findPushTime(contentsGithub, headRef, headSha)
-    : Date.parse(headPushedAt) || requestedAtMs;
+    : eventAtMs;
   if (bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs })) {
     const log = `Copilot unavailable (${unavailable}). bugbot run already covers ${headSha}.`;
     return { outcome: "bugbot-already-requested", reason: unavailable, log };

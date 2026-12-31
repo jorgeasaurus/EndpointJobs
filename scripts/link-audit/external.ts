@@ -47,15 +47,16 @@ export async function checkDestination(destination: Destination): Promise<Extern
 
   // A recognized response from the original job-ID API independently proves removal,
   // even when the HTML redirects to a board. Its own redirect/transport guards still apply.
-  if (page.outcome === "dead" || api?.outcome === "dead") {
-    await delay(500);
-    const repeat = probe && api?.outcome === "dead" ? await checkProvider(probe) : await checkPage();
-    const outcome = repeat.outcome === "dead" ? "dead" : "unverified";
-    return { ...destination, outcome, observations: [...observations, repeat] };
+  const lastDead = observations.findLast(({ outcome }) => outcome === "dead");
+  if (!lastDead) {
+    // A live API does not repair a broken application URL; both must be reachable.
+    const broken = observations.find(({ outcome }) => outcome !== "reachable");
+    return { ...destination, outcome: broken?.outcome ?? "reachable", observations };
   }
-  // A live API does not repair a broken application URL; both must be reachable.
-  const outcome = page.outcome === "reachable" && api ? api.outcome : page.outcome;
-  return { ...destination, outcome, observations };
+  await delay(500);
+  const repeat = probe && lastDead === api ? await checkProvider(probe) : await checkPage();
+  const outcome = repeat.outcome === "dead" ? "dead" : "unverified";
+  return { ...destination, outcome, observations: [...observations, repeat] };
 }
 
 async function checkProvider(probe: ProviderProbe): Promise<Observation> {
