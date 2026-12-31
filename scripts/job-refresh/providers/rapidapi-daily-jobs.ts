@@ -5,7 +5,11 @@ import {
   joinUniqueLocationParts,
   qualifyLocationForCountry
 } from "../country-location";
-import { isHighVolumeJobCountry, isSpainJobCountry } from "../high-volume-countries";
+import {
+  isCoreGrowthJobCountry,
+  isHighVolumeJobCountry,
+  isSpainJobCountry
+} from "../high-volume-countries";
 import type { ProviderAdapter } from "../provider";
 import {
   buildStableJobId,
@@ -315,6 +319,7 @@ export function getRapidApiDailyJobsMaxRequestsPerRun() {
 
 export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
   const spain: string[] = [];
+  const coreGrowth: string[] = [];
   const latam: string[] = [];
   const highVolume: string[] = [];
 
@@ -323,12 +328,14 @@ export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
       spain.push(countryCode);
     } else if (isHighVolumeJobCountry(countryCode)) {
       highVolume.push(countryCode);
+    } else if (isCoreGrowthJobCountry(countryCode)) {
+      coreGrowth.push(countryCode);
     } else {
       latam.push(countryCode);
     }
   }
 
-  return [...spain, ...latam, ...highVolume];
+  return [...spain, ...coreGrowth, ...latam, ...highVolume];
 }
 
 export function isRapidApiDailyJobsRateLimitError(error: unknown) {

@@ -171,6 +171,7 @@ export function getRapidApiLinkedInLocationFilters() {
   const latam = process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER?.trim();
   const singapore = process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER?.trim();
   const india = process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER?.trim();
+  const growth = process.env.JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER?.trim();
   const filters = [primary];
 
   if (spain) {
@@ -187,6 +188,10 @@ export function getRapidApiLinkedInLocationFilters() {
 
   if (india) {
     filters.push(india);
+  }
+
+  if (growth) {
+    filters.push(growth);
   }
 
   return filters;

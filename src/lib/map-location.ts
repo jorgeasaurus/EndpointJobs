@@ -157,6 +157,12 @@ const locationCoordinates: Coordinate[] = [
     keys: ["huntsville", "triana madison county"]
   },
   {
+    label: "Birmingham, UK",
+    latitude: 52.4862,
+    longitude: -1.8904,
+    keys: ["birmingham uk", "birmingham united kingdom", "birmingham england", "west midlands"]
+  },
+  {
     label: "Birmingham, AL",
     latitude: 33.5186,
     longitude: -86.8104,
@@ -273,6 +279,12 @@ const locationCoordinates: Coordinate[] = [
     keys: ["baltimore", "cockeysville"]
   },
   {
+    label: "Vienna, Austria",
+    latitude: 48.2082,
+    longitude: 16.3738,
+    keys: ["vienna austria", "vienna at", "wien"]
+  },
+  {
     label: "Northern Virginia",
     latitude: 38.8462,
     longitude: -77.3064,
@@ -317,6 +329,14 @@ const locationCoordinates: Coordinate[] = [
     ]
   },
   { label: "Toronto, Canada", latitude: 43.6532, longitude: -79.3832, keys: ["toronto"] },
+  { label: "Mississauga, Canada", latitude: 43.589, longitude: -79.6441, keys: ["mississauga", "markham", "brampton"] },
+  { label: "Vancouver, Canada", latitude: 49.2827, longitude: -123.1207, keys: ["vancouver", "burnaby", "surrey bc", "richmond bc"] },
+  { label: "Montreal, Canada", latitude: 45.5017, longitude: -73.5673, keys: ["montreal"] },
+  { label: "Ottawa, Canada", latitude: 45.4215, longitude: -75.6972, keys: ["ottawa", "kanata"] },
+  { label: "Calgary, Canada", latitude: 51.0447, longitude: -114.0719, keys: ["calgary"] },
+  { label: "Edmonton, Canada", latitude: 53.5461, longitude: -113.4938, keys: ["edmonton"] },
+  { label: "Waterloo, Canada", latitude: 43.4643, longitude: -80.5204, keys: ["waterloo on", "waterloo ontario", "kitchener"] },
+  { label: "London, Canada", latitude: 42.9849, longitude: -81.2453, keys: ["london ontario", "london on canada", "london on"] },
   { label: "Canada", latitude: 56.1304, longitude: -106.3468, keys: ["canada"] },
   {
     label: "Mexico City, Mexico",
@@ -505,6 +525,107 @@ const locationCoordinates: Coordinate[] = [
     ]
   },
   { label: "London, UK", latitude: 51.5072, longitude: -0.1276, keys: ["london", "england united kingdom"] },
+  {
+    label: "Manchester, UK",
+    latitude: 53.4808,
+    longitude: -2.2426,
+    keys: ["manchester uk", "manchester england", "manchester united kingdom", "greater manchester"]
+  },
+  { label: "Edinburgh, UK", latitude: 55.9533, longitude: -3.1883, keys: ["edinburgh"] },
+  { label: "Glasgow, UK", latitude: 55.8642, longitude: -4.2518, keys: ["glasgow"] },
+  {
+    label: "Bristol, UK",
+    latitude: 51.4545,
+    longitude: -2.5879,
+    keys: ["bristol uk", "bristol england", "bristol united kingdom"]
+  },
+  { label: "Leeds, UK", latitude: 53.8008, longitude: -1.5491, keys: ["leeds"] },
+  {
+    label: "Cambridge, UK",
+    latitude: 52.2053,
+    longitude: 0.1218,
+    keys: ["cambridge uk", "cambridge england", "cambridge united kingdom", "cambridgeshire"]
+  },
+  {
+    label: "Reading, UK",
+    latitude: 51.4543,
+    longitude: -0.9781,
+    keys: ["reading uk", "reading berkshire", "reading england", "reading united kingdom"]
+  },
+  { label: "Belfast, UK", latitude: 54.5973, longitude: -5.9301, keys: ["belfast"] },
+  {
+    label: "United Kingdom",
+    latitude: 54.0,
+    longitude: -2.0,
+    keys: ["united kingdom", "great britain", "scotland", "northern ireland", "uk remote", "remote uk"]
+  },
+  { label: "Amsterdam, Netherlands", latitude: 52.3676, longitude: 4.9041, keys: ["amsterdam"] },
+  { label: "Rotterdam, Netherlands", latitude: 51.9244, longitude: 4.4777, keys: ["rotterdam"] },
+  { label: "Utrecht, Netherlands", latitude: 52.0907, longitude: 5.1214, keys: ["utrecht"] },
+  { label: "Eindhoven, Netherlands", latitude: 51.4416, longitude: 5.4697, keys: ["eindhoven"] },
+  {
+    label: "The Hague, Netherlands",
+    latitude: 52.0705,
+    longitude: 4.3007,
+    keys: ["the hague", "den haag", "s gravenhage"]
+  },
+  {
+    label: "Netherlands",
+    latitude: 52.1326,
+    longitude: 5.2913,
+    keys: ["netherlands", "nederland", "noord holland", "zuid holland"]
+  },
+  { label: "Warsaw, Poland", latitude: 52.2297, longitude: 21.0122, keys: ["warsaw", "warszawa"] },
+  { label: "Kraków, Poland", latitude: 50.0647, longitude: 19.945, keys: ["krakow", "cracow"] },
+  { label: "Wrocław, Poland", latitude: 51.1079, longitude: 17.0385, keys: ["wroclaw"] },
+  { label: "Gdańsk, Poland", latitude: 54.352, longitude: 18.6466, keys: ["gdansk"] },
+  { label: "Poznań, Poland", latitude: 52.4064, longitude: 16.9252, keys: ["poznan"] },
+  { label: "Katowice, Poland", latitude: 50.2649, longitude: 19.0238, keys: ["katowice"] },
+  { label: "Poland", latitude: 51.9194, longitude: 19.1451, keys: ["poland", "polska"] },
+  { label: "Copenhagen, Denmark", latitude: 55.6761, longitude: 12.5683, keys: ["copenhagen", "kobenhavn"] },
+  { label: "Aarhus, Denmark", latitude: 56.1629, longitude: 10.2039, keys: ["aarhus"] },
+  { label: "Denmark", latitude: 56.2639, longitude: 9.5018, keys: ["denmark", "danmark"] },
+  { label: "Stockholm, Sweden", latitude: 59.3293, longitude: 18.0686, keys: ["stockholm"] },
+  { label: "Gothenburg, Sweden", latitude: 57.7089, longitude: 11.9746, keys: ["gothenburg", "goteborg"] },
+  { label: "Malmö, Sweden", latitude: 55.605, longitude: 13.0038, keys: ["malmo"] },
+  { label: "Sweden", latitude: 60.1282, longitude: 18.6435, keys: ["sweden", "sverige"] },
+  { label: "Helsinki, Finland", latitude: 60.1699, longitude: 24.9384, keys: ["helsinki", "espoo"] },
+  { label: "Tampere, Finland", latitude: 61.4978, longitude: 23.761, keys: ["tampere"] },
+  { label: "Finland", latitude: 61.9241, longitude: 25.7482, keys: ["finland", "suomi"] },
+  { label: "Oslo, Norway", latitude: 59.9139, longitude: 10.7522, keys: ["oslo"] },
+  { label: "Bergen, Norway", latitude: 60.3913, longitude: 5.3221, keys: ["bergen norway", "bergen no"] },
+  { label: "Norway", latitude: 60.472, longitude: 8.4689, keys: ["norway", "norge"] },
+  { label: "Brussels, Belgium", latitude: 50.8503, longitude: 4.3517, keys: ["brussels", "bruxelles", "brussel"] },
+  { label: "Antwerp, Belgium", latitude: 51.2194, longitude: 4.4025, keys: ["antwerp", "antwerpen"] },
+  { label: "Ghent, Belgium", latitude: 51.0543, longitude: 3.7174, keys: ["ghent", "gent"] },
+  { label: "Belgium", latitude: 50.5039, longitude: 4.4699, keys: ["belgium", "belgie", "belgique"] },
+  {
+    label: "Dublin, Ireland",
+    latitude: 53.3498,
+    longitude: -6.2603,
+    keys: ["dublin ireland", "dublin ie", "county dublin"]
+  },
+  { label: "Cork, Ireland", latitude: 51.8985, longitude: -8.4756, keys: ["cork ireland", "county cork"] },
+  { label: "Galway, Ireland", latitude: 53.2707, longitude: -9.0568, keys: ["galway"] },
+  { label: "Ireland", latitude: 53.1424, longitude: -7.6921, keys: ["ireland", "eire"] },
+  { label: "Graz, Austria", latitude: 47.0707, longitude: 15.4395, keys: ["graz"] },
+  { label: "Austria", latitude: 47.5162, longitude: 14.5501, keys: ["austria", "osterreich"] },
+  { label: "Lisbon, Portugal", latitude: 38.7223, longitude: -9.1393, keys: ["lisbon", "lisboa"] },
+  { label: "Porto, Portugal", latitude: 41.1579, longitude: -8.6291, keys: ["porto portugal", "porto pt"] },
+  { label: "Portugal", latitude: 39.3999, longitude: -8.2245, keys: ["portugal"] },
+  { label: "Auckland, New Zealand", latitude: -36.8485, longitude: 174.7633, keys: ["auckland"] },
+  {
+    label: "Wellington, New Zealand",
+    latitude: -41.2865,
+    longitude: 174.7762,
+    keys: ["wellington new zealand", "wellington nz"]
+  },
+  { label: "Christchurch, New Zealand", latitude: -43.5321, longitude: 172.6362, keys: ["christchurch"] },
+  { label: "New Zealand", latitude: -40.9006, longitude: 174.886, keys: ["new zealand"] },
+  { label: "Johannesburg, South Africa", latitude: -26.2041, longitude: 28.0473, keys: ["johannesburg", "sandton"] },
+  { label: "Cape Town, South Africa", latitude: -33.9249, longitude: 18.4241, keys: ["cape town"] },
+  { label: "Pretoria, South Africa", latitude: -25.7479, longitude: 28.2293, keys: ["pretoria"] },
+  { label: "South Africa", latitude: -30.5595, longitude: 22.9375, keys: ["south africa"] },
   { label: "Berlin, Germany", latitude: 52.52, longitude: 13.405, keys: ["berlin"] },
   { label: "Hamburg, Germany", latitude: 53.5511, longitude: 9.9937, keys: ["hamburg"] },
   { label: "Munich, Germany", latitude: 48.1351, longitude: 11.582, keys: ["munich", "munchen", "muenchen"] },
@@ -739,6 +860,13 @@ function isInternationalCityWithExplicitUsState(
   }
 
   if (
+    (label === "Ireland" || label.endsWith(", Ireland")) &&
+    containsNormalizedLocationKey(normalizedLocation, "northern ireland")
+  ) {
+    return true;
+  }
+
+  if (
     (label === "Panama" || label.endsWith(", Panama")) &&
     isAmbiguousPanamaCity(normalizedLocation)
   ) {
@@ -764,8 +892,22 @@ function isInternationalCityWithExplicitUsState(
 }
 
 const usStateGuardedInternationalCountries = [
+  "Austria",
+  "Belgium",
   "Brazil",
+  "Canada",
+  "Denmark",
+  "Finland",
+  "Ireland",
+  "Netherlands",
+  "New Zealand",
+  "Norway",
   "Peru",
+  "Poland",
+  "Portugal",
+  "South Africa",
+  "Sweden",
+  "United Kingdom",
   "Chile",
   "Colombia",
   "Mexico",
@@ -793,7 +935,8 @@ function isUsStateGuardedInternationalLabel(label: string) {
     label === "Caribbean" ||
     label === "Central America" ||
     label.endsWith(", Germany") ||
-    label.endsWith(", Australia")
+    label.endsWith(", Australia") ||
+    label.endsWith(", UK")
   ) {
     return true;
   }

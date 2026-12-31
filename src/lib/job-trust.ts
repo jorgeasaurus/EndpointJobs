@@ -28,17 +28,20 @@ const directSources = new Set([
 const locationCurrencies: Array<[RegExp, string]> = [
   [/\b(?:united kingdom|great britain|northern ireland|(?<!new )england|scotland|(?<!new south )wales)\b/, "GBP"],
   [/\b(?:spain|espana|comunidad de madrid|cataluna|catalunya|andalucia|pais vasco|galicia|comunidad valenciana|madrid|barcelona)\b/, "EUR"],
-  [/\b(?:france|ile de france|deutschland|germany|italia|italy|nederland|netherlands|belgium|belgique|belgie|austria|osterreich|portugal|(?<!northern )ireland|eire)\b/, "EUR"],
+  [/\b(?:france|ile de france|deutschland|germany|italia|italy|nederland|netherlands|belgium|belgique|belgie|austria|osterreich|portugal|finland|suomi|(?<!northern )ireland|eire)\b/, "EUR"],
   [/\bprovincia di\b/, "EUR"],
   [/\b(?:switzerland|schweiz|suisse|svizzera)\b/, "CHF"],
   [/\bcanada\b/, "CAD"],
   [/\b(?:australia|new south wales)\b/, "AUD"],
   [/\bnew zealand\b/, "NZD"],
+  [/\bsouth africa\b/, "ZAR"],
   [/\bindia\b/, "INR"],
   [/\bsingapore\b/, "SGD"],
   [/(?<!new )\bmexico\b/, "MXN"],
   [/\b(?:brazil|brasil)\b/, "BRL"],
   [/\b(?:poland|polska)\b/, "PLN"],
+  [/\b(?:denmark|danmark)\b/, "DKK"],
+  [/\b(?:norway|norge)\b/, "NOK"],
   [/\b(?:sweden|sverige)\b/, "SEK"],
   [/(?:^| )(?:japan|日本)(?: |$)/, "JPY"],
   [/\b(?:ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island)\b/, "CAD"]
@@ -50,6 +53,7 @@ const countryCodeCurrencies = new Map<string, string>([
   ["at", "EUR"],
   ["be", "EUR"],
   ["es", "EUR"],
+  ["fi", "EUR"],
   ["fr", "EUR"],
   ["ie", "EUR"],
   ["it", "EUR"],
@@ -57,11 +61,14 @@ const countryCodeCurrencies = new Map<string, string>([
   ["pt", "EUR"],
   ["ch", "CHF"],
   ["au", "AUD"],
+  ["dk", "DKK"],
+  ["se", "SEK"],
   ["mx", "MXN"],
   ["br", "BRL"],
   ["pl", "PLN"],
   ["sg", "SGD"],
   ["nz", "NZD"],
+  ["za", "ZAR"],
   ["jp", "JPY"]
 ]);
 
@@ -203,7 +210,7 @@ function locationCountryCodes(location: string) {
   return codes;
 }
 
-const explicitCurrencyMarker = /(?:US\$|A\$|C\$|NZ\$|S\$|[€£]|\b(?:AUD|CAD|CHF|EUR|GBP|INR|JPY|MXN|NZD|SGD|USD)\b)/i;
+const explicitCurrencyMarker = /(?:US\$|A\$|C\$|NZ\$|S\$|[€£]|\b(?:AUD|CAD|CHF|DKK|EUR|GBP|INR|JPY|MXN|NOK|NZD|PLN|SEK|SGD|USD|ZAR)\b)/i;
 
 export function presentSalary(job: Pick<Job, "location" | "salary">) {
   const salary = job.salary;

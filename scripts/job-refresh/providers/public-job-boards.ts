@@ -573,8 +573,20 @@ const adzunaCurrencies: Record<string, string> = {
 };
 
 const adzunaCountryQualifiers: Record<string, { label: string; pattern: RegExp }> = {
+  at: { label: "Austria", pattern: /\b(?:austria|[oö]sterreich)\b/i },
+  au: { label: "Australia", pattern: /\baustralia\b/i },
+  be: { label: "Belgium", pattern: /\b(?:belgium|belgi[eë]|belgique)\b/i },
+  ca: { label: "Canada", pattern: /\bcanada\b/i },
+  gb: {
+    label: "UK",
+    pattern: /\b(?:united kingdom|great britain|uk|england|scotland|wales|northern ireland)\b/i
+  },
   in: { label: "India", pattern: /\bindia\b/i },
-  sg: { label: "Singapore", pattern: /\bsingapore\b/i }
+  nl: { label: "Netherlands", pattern: /\b(?:netherlands|nederland)\b/i },
+  nz: { label: "New Zealand", pattern: /\bnew zealand\b/i },
+  pl: { label: "Poland", pattern: /\b(?:poland|polska)\b/i },
+  sg: { label: "Singapore", pattern: /\bsingapore\b/i },
+  za: { label: "South Africa", pattern: /\bsouth africa\b/i }
 };
 
 function formatAdzunaLocation(raw: AdzunaJob, country: string) {
