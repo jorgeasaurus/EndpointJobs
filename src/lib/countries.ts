@@ -77,17 +77,29 @@ const countries: readonly (Country & { code: CountryCode })[] = countryRows;
 /** The word that makes a name another place, as in "New England" and "Northern Ireland". */
 const lookalikePrefixes: ReadonlyMap<string, string> = new Map<(typeof countryRows)[number]["names"][number], string>([
   ["england", "new"],
+  ["mexico", "new"],
   ["wales", "new south"],
   ["ireland", "northern"]
 ]);
 
+/** A pattern source for a folded name that skips those other places. */
+export function withoutLookalikes(name: string) {
+  const prefix = lookalikePrefixes.get(name);
+  return prefix ? `(?<!${prefix} )${name}` : name;
+}
+
 const patterns = countries.map((country) => {
-  const names = [...country.names, ...(country.textNames ?? [])].map((name) => {
-    const prefix = lookalikePrefixes.get(name);
-    return prefix ? `(?<!${prefix} )${name}` : name;
-  });
+  const names = [...country.names, ...(country.textNames ?? [])].map(withoutLookalikes);
   return { country, pattern: new RegExp(`\\b(?:${names.join("|")})\\b`, "i") };
 });
+
+/** The folded names of a country, without abbreviations such as "uk". */
+export function spelledOutNames(code: CountryCode) {
+  return countries
+    .filter((country) => country.code === code)
+    .flatMap(({ names, addressNames = [] }) => [...names, ...addressNames])
+    .filter((name) => name.length > 2);
+}
 
 /** The countries named in a text, best match first. */
 export function countriesNamedIn(value: string) {

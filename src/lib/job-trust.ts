@@ -1,3 +1,4 @@
+import { spelledOutNames, withoutLookalikes, type CountryCode } from "@/lib/countries";
 import { getCurrencySymbol } from "@/lib/currency";
 import { isDirectSource } from "@/lib/job-sources";
 import { isActiveJob } from "@/lib/jobs";
@@ -7,50 +8,60 @@ import { requisitionKeys, workdayRequisitionKey } from "@/lib/workday-requisitio
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job, JobsFeed, Workplace } from "@/types/job";
 
-// Patterns run on foldTokens() output: lowercase, diacritics folded, punctuation
-// turned into spaces. UK regions are listed before EUR so "Northern Ireland"
-// cannot match the Ireland rule. Mexico and England use lookbehinds so a
-// leading "New " cannot be read as the country or as England, and "wales"
-// ignores a leading "New South ". Country codes
-// match a comma-separated segment or the final token, so a hyphen inside
-// "Champagne-au-Mont-d'Or" is not read as Australia.
-const locationCurrencies: [RegExp, string][] = [
-  [/\b(?:united kingdom|great britain|northern ireland|(?<!new )england|scotland|(?<!new south )wales)\b/, "GBP"],
-  [/\b(?:spain|espana|comunidad de madrid|cataluna|catalunya|andalucia|pais vasco|galicia|comunidad valenciana|madrid|barcelona)\b/, "EUR"],
-  [/\b(?:france|ile de france|deutschland|germany|italia|italy|nederland|netherlands|belgium|belgique|belgie|austria|osterreich|portugal|finland|suomi|(?<!northern )ireland|eire)\b/, "EUR"],
-  [/\bprovincia di\b/, "EUR"],
-  [/\b(?:switzerland|schweiz|suisse|svizzera)\b/, "CHF"],
-  [/\bcanada\b/, "CAD"],
-  [/\b(?:australia|new south wales)\b/, "AUD"],
-  [/\bnew zealand\b/, "NZD"],
-  [/\bsouth africa\b/, "ZAR"],
-  [/\bindia\b/, "INR"],
-  [/\bsingapore\b/, "SGD"],
-  [/(?<!new )\bmexico\b/, "MXN"],
-  [/\b(?:brazil|brasil)\b/, "BRL"],
-  [/\b(?:poland|polska)\b/, "PLN"],
-  [/\b(?:denmark|danmark)\b/, "DKK"],
-  [/\b(?:norway|norge)\b/, "NOK"],
-  [/\b(?:sweden|sverige)\b/, "SEK"],
-  [/(?:^| )(?:japan|日本)(?: |$)/, "JPY"],
-  [/\b(?:ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island)\b/, "CAD"]
+type CurrencyArea = {
+  currency: string;
+  countries?: readonly CountryCode[];
+  /** Folded names besides those of the countries. */
+  places?: readonly string[];
+  /** Codes besides those of the countries. */
+  codes?: readonly string[];
+};
+
+/** Not read as countries: they are also US states or common words. */
+const ambiguousCodes = new Set<CountryCode>(["CA", "DE", "IN", "NO", "SE"]);
+
+// The first area found in a location wins.
+const currencyAreas: CurrencyArea[] = [
+  { currency: "GBP", countries: ["GB"], codes: ["uk"] },
+  {
+    currency: "EUR",
+    countries: ["ES", "FR", "DE", "IT", "NL", "BE", "AT", "PT", "FI", "IE"],
+    places: [
+      "cataluna", "catalunya", "andalucia", "pais vasco", "galicia", "comunidad valenciana", "madrid", "barcelona",
+      "italia", "provincia di"
+    ]
+  },
+  { currency: "CHF", countries: ["CH"] },
+  { currency: "CAD", countries: ["CA"] },
+  { currency: "AUD", countries: ["AU"], places: ["new south wales"] },
+  { currency: "NZD", countries: ["NZ"] },
+  { currency: "ZAR", countries: ["ZA"] },
+  { currency: "INR", countries: ["IN"] },
+  { currency: "SGD", countries: ["SG"] },
+  { currency: "MXN", countries: ["MX"] },
+  { currency: "BRL", countries: ["BR"] },
+  { currency: "PLN", countries: ["PL"] },
+  { currency: "DKK", countries: ["DK"] },
+  { currency: "NOK", countries: ["NO"] },
+  { currency: "SEK", countries: ["SE"] },
+  { currency: "JPY", places: ["japan", "日本"], codes: ["jp"] },
+  {
+    currency: "CAD",
+    places: [
+      "ontario", "quebec", "british columbia", "alberta", "manitoba", "saskatchewan", "nova scotia", "new brunswick",
+      "newfoundland", "prince edward island"
+    ]
+  }
 ];
 
-// Listed in the order they win when a location carries more than one country code.
-const countryCodeCurrencies: [currency: string, codes: string[]][] = [
-  ["GBP", ["gb", "uk"]],
-  ["EUR", ["at", "be", "es", "fi", "fr", "ie", "it", "nl", "pt"]],
-  ["CHF", ["ch"]],
-  ["AUD", ["au"]],
-  ["DKK", ["dk"]],
-  ["MXN", ["mx"]],
-  ["BRL", ["br"]],
-  ["PLN", ["pl"]],
-  ["SGD", ["sg"]],
-  ["NZD", ["nz"]],
-  ["ZAR", ["za"]],
-  ["JPY", ["jp"]]
-];
+const currencyRules = currencyAreas.map(({ currency, countries = [], places = [], codes = [] }) => {
+  const names = [...countries.flatMap(spelledOutNames), ...places].map(withoutLookalikes);
+  return {
+    currency,
+    pattern: new RegExp(`(?:^| )(?:${names.join("|")})(?: |$)`),
+    codes: [...countries.filter((code) => !ambiguousCodes.has(code)).map((code) => code.toLowerCase()), ...codes]
+  };
+});
 
 /** Any word of a space-separated list. */
 function wholeWords(list: string) {
@@ -165,10 +176,10 @@ export function dedupedWorkplaceCounts(jobs: readonly Job[], scopeJobs = dedupeW
 export function inferLocationCurrency(location: string) {
   const folded = foldTokens(location);
   if (!folded || hasUsLocationContext(folded)) return undefined;
-  const named = locationCurrencies.find(([pattern]) => pattern.test(folded));
-  if (named) return named[1];
+  const named = currencyRules.find(({ pattern }) => pattern.test(folded));
+  if (named) return named.currency;
   const segments = [...location.split(",").map(foldTokens), folded.split(" ").at(-1)];
-  return countryCodeCurrencies.find(([, codes]) => codes.some((code) => segments.includes(code)))?.[0];
+  return currencyRules.find(({ codes }) => codes.some((code) => segments.includes(code)))?.currency;
 }
 
 const explicitCurrencyMarker =
