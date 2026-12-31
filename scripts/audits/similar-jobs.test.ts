@@ -4,18 +4,10 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { SimilarJobs } from "../../src/components/similar-jobs";
+import { getCanonicalSeoJobs } from "../../src/lib/job-seo";
 import { isActiveJob } from "../../src/lib/jobs";
 import { resetPublishedJobsFeedForTests } from "../../src/lib/published-jobs-feed";
-import {
-  getCanonicalOpenRoles,
-  getFallbackOpenRoles,
-  getMemoizedFallbackOpenRoles,
-  getMemoizedSimilarJobs,
-  getSimilarJobs,
-  isEligibleOpenRole,
-  minimumSimilarJobScore,
-  normalizeCompanyKey
-} from "../../src/lib/similar-jobs";
+import { getMemoizedFallbackOpenRoles, getMemoizedSimilarJobs } from "../../src/lib/similar-jobs";
 import type { Job, JobsFeed } from "../../src/types/job";
 import {
   daysAgo,
@@ -23,10 +15,40 @@ import {
   feed as bundledFeed,
   fixedAuditNow,
   makeAdzunaJob,
-  makeJob
+  makeJob as makeAuditJob
 } from "./shared";
 
 const now = fixedAuditNow;
+
+/** A job with its own title and posting URL, so the pool does not merge it with another fixture. */
+function makeJob(overrides: Partial<Job> & { id: string }) {
+  return makeAuditJob({
+    title: `Endpoint Engineer ${overrides.id}`,
+    sourceUrl: `https://example.com/${overrides.id}`,
+    applyUrl: `https://example.com/${overrides.id}/apply`,
+    ...overrides
+  });
+}
+
+function makeFeed(jobs: Job[]): JobsFeed {
+  return {
+    updatedAt: now.toISOString(),
+    source: { name: "Synthetic Test Feed", url: "https://example.com/feed.json" },
+    jobs
+  };
+}
+
+function getSimilarJobs(
+  target: Job,
+  jobs: Job[],
+  options: Parameters<typeof getMemoizedSimilarJobs>[2]
+) {
+  return getMemoizedSimilarJobs(makeFeed(jobs), target, options);
+}
+
+function getFallbackOpenRoles(jobs: Job[], options: Parameters<typeof getMemoizedFallbackOpenRoles>[1]) {
+  return getMemoizedFallbackOpenRoles(makeFeed(jobs), options);
+}
 
 function staleAt(daysOffset: number) {
   return new Date(now.getTime() + daysOffset * 24 * 60 * 60 * 1000).toISOString();
@@ -102,13 +124,10 @@ test("getSimilarJobs excludes stale, source-freshness-expired, and excluded list
     expiresAt: staleAt(-1)
   });
 
-  for (const job of [staleJob, staleAdzunaJob, excludedUrlJob, activeJob]) {
-    assert.equal(
-      isEligibleOpenRole(job, now),
-      isActiveJob(job, now),
-      `isEligibleOpenRole matches isActiveJob for ${job.id}`
-    );
-  }
+  assert.deepEqual(
+    [staleJob, staleAdzunaJob, excludedUrlJob, activeJob].filter((job) => isActiveJob(job, now)),
+    [activeJob]
+  );
 
   const result = getSimilarJobs(
     target,
@@ -123,8 +142,6 @@ test("getSimilarJobs excludes stale, source-freshness-expired, and excluded list
 });
 
 test("getSimilarJobs enforces a minimum relevance score and domain overlap floor", () => {
-  assert.ok(minimumSimilarJobScore >= 10);
-
   const target = makeJob({
     id: "target-niche",
     company: "Origin Co",
@@ -237,7 +254,7 @@ test("getSimilarJobs weights core endpoint management/scripting tools above supp
     { limit: 3, now }
   );
 
-  assert.equal(result[2].id, "supporting-okta");
+  assert.equal(result[2]?.id, "supporting-okta");
   assert.deepEqual(
     new Set(result.slice(0, 2).map((job) => job.id)),
     new Set(["core-jamf", "core-powershell"])
@@ -358,17 +375,30 @@ test("getSimilarJobs respects resolved explicit on-site workplace text", () => {
   );
 });
 
-test("normalizeCompanyKey and company diversity collapse corporate suffix variants", () => {
-  assert.equal(normalizeCompanyKey("Acme"), "acme");
-  assert.equal(normalizeCompanyKey("Acme, Inc."), "acme");
-  assert.equal(normalizeCompanyKey("Acme Holdings, LLC"), "acme");
-  assert.equal(normalizeCompanyKey("Accenture PLC"), "accenture");
-  assert.equal(normalizeCompanyKey("Vanguard Group"), "vanguard");
-  assert.equal(
-    normalizeCompanyKey("Wellington Management Company, LLP"),
-    "wellington management"
-  );
-  assert.equal(normalizeCompanyKey("Inc"), "inc");
+test("company diversity collapses corporate suffix variants", () => {
+  for (const [company, variant, isSameCompany] of [
+    ["Acme", "Acme", true],
+    ["Acme", "Acme, Inc.", true],
+    ["Acme", "Acme Holdings, LLC", true],
+    ["Accenture", "Accenture PLC", true],
+    ["Vanguard", "Vanguard Group", true],
+    ["Wellington Management", "Wellington Management Company, LLP", true],
+    ["Inc", "Inc, LLC", true],
+    ["Inc", "LLC", false],
+    ["Acme", "Acme Labs", false]
+  ] as const) {
+    // The variant is newer than the other company, so it comes second unless it counts as a repeat.
+    const result = getSimilarJobs(makeJob({ id: "target", company: "OriginCo" }), [
+      makeJob({ id: "first", company, postedAt: daysAgo(1) }),
+      makeJob({ id: "variant", company: variant, postedAt: daysAgo(2) }),
+      makeJob({ id: "other", company: "FleetCo", postedAt: daysAgo(3) })
+    ], { now });
+    assert.deepEqual(
+      result.map((job) => job.id),
+      isSameCompany ? ["first", "other", "variant"] : ["first", "variant", "other"],
+      `${company} and ${variant}`
+    );
+  }
 
   const target = makeJob({
     id: "target-jamf",
@@ -518,7 +548,7 @@ test("getSimilarJobs prefers company diversity when other strong matches exist w
     { limit: 4, now }
   );
 
-  assert.equal(result[0].id, "mega-1");
+  assert.equal(result[0]?.id, "mega-1");
   assert.ok(result.some((job) => job.id === "diverse-a"), "includes strong diverse match A");
   assert.ok(result.some((job) => job.id === "diverse-b"), "includes strong diverse match B");
   assert.equal(
@@ -704,12 +734,12 @@ test("getFallbackOpenRoles returns fresh, high-signal, diverse open roles with c
     ["fallback-fresh-a", "fallback-fresh-b"],
     "prefers distinct companies (across suffix variants) and role families at the top"
   );
-  assert.equal(defaultResult[2].id, "fallback-fresh-a2");
+  assert.equal(defaultResult[2]?.id, "fallback-fresh-a2");
   assert.deepEqual(getFallbackOpenRoles([], { now }), []);
   assert.deepEqual(getFallbackOpenRoles([freshHighSignalA], { limit: 0, now }), []);
 });
 
-test("getCanonicalOpenRoles drops non-canonical copies and twins of targetJob in O(1)", () => {
+test("ranked roles drop non-canonical copies and twins of the target job", () => {
   const description = "Manage endpoint security and Jamf Pro automation across the fleet. ".repeat(30);
   const direct = makeJob({
     id: "direct-jamf",
@@ -737,19 +767,19 @@ test("getCanonicalOpenRoles drops non-canonical copies and twins of targetJob in
   });
 
   const input = [direct, aggregatedTwin, otherOpenRole];
-  const allCanonical = getCanonicalOpenRoles(input, now);
+  const allCanonical = getFallbackOpenRoles(input, { now });
   assert.deepEqual(
-    allCanonical.map((job) => job.id),
+    allCanonical.map((job) => job.id).sort(),
     ["direct-jamf", "other-open"]
   );
 
-  const excludingDirect = getCanonicalOpenRoles(input, now, direct);
+  const excludingDirect = getSimilarJobs(direct, input, { now });
   assert.deepEqual(
     excludingDirect.map((job) => job.id),
     ["other-open"]
   );
 
-  const excludingTwin = getCanonicalOpenRoles(input, now, aggregatedTwin);
+  const excludingTwin = getSimilarJobs(aggregatedTwin, input, { now });
   assert.deepEqual(
     excludingTwin.map((job) => job.id),
     ["other-open"]
@@ -946,7 +976,7 @@ test("H2/L9 memoized similar jobs and fallback open roles scale across the full 
     jobs: [...bundledFeed.jobs]
   };
   const evalNow = new Date(feedSnapshot.updatedAt);
-  const canonicalPool = getCanonicalOpenRoles(feedSnapshot.jobs, evalNow);
+  const canonicalPool = getCanonicalSeoJobs(feedSnapshot.jobs.filter((job) => isActiveJob(job, evalNow)));
   assert.ok(canonicalPool.length > 500, "bundled feed contains hundreds of active canonical roles");
 
   const startMemoized = performance.now();
@@ -962,14 +992,6 @@ test("H2/L9 memoized similar jobs and fallback open roles scale across the full 
   }
   const memoizedElapsedMs = performance.now() - startMemoized;
 
-  const startDirect = performance.now();
-  for (const job of canonicalPool) {
-    const pool = getCanonicalOpenRoles(feedSnapshot.jobs, evalNow, job);
-    const related = getSimilarJobs(job, pool, { limit: 4, now: evalNow });
-    assert.equal(related.some((item) => item.id === job.id), false);
-  }
-  const directElapsedMs = performance.now() - startDirect;
-
   const fallbackFirst = getMemoizedFallbackOpenRoles(feedSnapshot, { limit: 4, now: evalNow });
   const fallbackSecond = getMemoizedFallbackOpenRoles(feedSnapshot, { limit: 4, now: evalNow });
   assert.deepEqual(
@@ -980,9 +1002,5 @@ test("H2/L9 memoized similar jobs and fallback open roles scale across the full 
   assert.ok(
     memoizedElapsedMs < 2000,
     `expected getMemoizedSimilarJobs across ${canonicalPool.length} jobs < 2000ms, got ${memoizedElapsedMs.toFixed(1)}ms`
-  );
-  assert.ok(
-    directElapsedMs < 2000,
-    `expected getCanonicalOpenRoles + getSimilarJobs across ${canonicalPool.length} jobs < 2000ms, got ${directElapsedMs.toFixed(1)}ms`
   );
 });
