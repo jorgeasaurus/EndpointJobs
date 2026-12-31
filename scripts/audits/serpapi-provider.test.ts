@@ -688,3 +688,14 @@ test("SerpAPI keeps a job, and its next page, when a list stands in for its dete
   assert.equal(urls.length, 2);
   assert.equal(jobs.filter(Boolean).length, 2);
 });
+
+test("SerpAPI skips a listing without a usable link and keeps the rest of its paid page", async () => {
+  for (const unusable of [{}, { apply_options: [{ link: "not a url" }], share_link: "//broken" }]) {
+    const { urls, jobs } = await runWith({ JOB_SERPAPI_MAX_PAGES: "2" }, (_url, index) => ({
+      jobs_results: [{ ...endpointJob, share_link: undefined, ...unusable }, endpointJob],
+      serpapi_pagination: index === 0 ? { next_page_token: "next" } : {}
+    }));
+    assert.equal(urls.length, 2);
+    assert.deepEqual(jobs.map((job) => job?.title), [undefined, endpointJob.title, undefined, endpointJob.title]);
+  }
+});

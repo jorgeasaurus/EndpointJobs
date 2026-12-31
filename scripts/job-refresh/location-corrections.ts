@@ -4,6 +4,5 @@ const verifiedLocations = new Map([
 ]);
 
 export function correctVerifiedJobLocation(location: string, sourceUrl: string) {
-  const { origin, pathname } = new URL(sourceUrl);
-  return verifiedLocations.get(`${origin}${pathname}`.replace(/\/$/, "")) ?? location;
+  return verifiedLocations.get(sourceUrl.replace(/\/?(?:[?#].*)?$/, "")) ?? location;
 }
