@@ -9,7 +9,7 @@ import { initialFilterState } from "./filter-model";
 
 const feed = feedData as JobsFeed;
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-const everyJob = wire(queryBoardPage(feed, initialFilterState, 1, feed.jobs.length)) as Record<string, unknown>;
+const everyJob = wire(queryBoardPage(feed, initialFilterState, 1, { pageSize: feed.jobs.length })) as Record<string, unknown>;
 const firstPage = { ...everyJob, jobs: (everyJob.jobs as unknown[]).slice(0, 1) };
 const accepts = (read: (value: unknown) => unknown, value: unknown) => {
   try {

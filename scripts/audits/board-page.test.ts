@@ -137,6 +137,6 @@ test("a page number or size that is not usable falls back to the first page and 
     assert.deepEqual(queryBoardPage(feed, initialFilterState, page), first);
   }
   for (const size of [0, -5, Number.NaN]) {
-    assert.deepEqual(queryBoardPage(feed, initialFilterState, 1, size), first);
+    assert.deepEqual(queryBoardPage(feed, initialFilterState, 1, { pageSize: size }), first);
   }
 });

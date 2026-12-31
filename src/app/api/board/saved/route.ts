@@ -14,6 +14,6 @@ export async function GET(request: Request) {
 
   const feed = getMemoizedActiveBoardFeed(new Date(), await getPublishedJobsFeed());
   const page = readPageNumber(parameters.get("page"));
-  const body = queryBoardPage(feed, filterStateFromSearchParams(parameters), page, undefined, saved.ids);
+  const body = queryBoardPage(feed, filterStateFromSearchParams(parameters), page, { savedIds: saved.ids });
   return Response.json(body, { headers: privateHeaders });
 }

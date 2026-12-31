@@ -49,25 +49,25 @@ const feed = {
 
 test("saved jobs only paginates the intersection with the other filters", () => {
   const saved = new Set(["saved-remote", "saved-office", "missing"]);
-  const page = queryBoardPage(feed, initialFilterState, 1, 1, saved);
+  const page = queryBoardPage(feed, initialFilterState, 1, { pageSize: 1, savedIds: saved });
   assert.equal(page.total, 2);
   assert.equal(page.totalPages, 2);
   assert.equal(page.pageSize, 1);
   assert.deepEqual(page.jobs.map((job) => job.id), ["saved-remote"]);
   assert.equal(page.trackedJobsCount, 3);
-  assert.equal(queryBoardPage(feed, initialFilterState, 2, 1, saved).jobs[0]?.id, "saved-office");
+  assert.equal(queryBoardPage(feed, initialFilterState, 2, { pageSize: 1, savedIds: saved }).jobs[0]?.id, "saved-office");
 
-  const searched = queryBoardPage(feed, { ...initialFilterState, query: "office" }, 1, 20, saved);
+  const searched = queryBoardPage(feed, { ...initialFilterState, query: "office" }, 1, { savedIds: saved });
   assert.deepEqual(searched.jobs.map((job) => job.id), ["saved-office"]);
   assert.equal(searched.total, 1);
 
-  const none = queryBoardPage(feed, initialFilterState, 4, 20, new Set());
+  const none = queryBoardPage(feed, initialFilterState, 4, { savedIds: new Set() });
   assert.equal(none.total, 0);
   assert.deepEqual(none.jobs, []);
   assert.equal(none.page, 1);
   assert.equal(none.metrics.remoteJobsCount, 0);
 
-  const unrestricted = queryBoardPage(feed, initialFilterState, 1, 20, null);
+  const unrestricted = queryBoardPage(feed, initialFilterState, 1, { savedIds: null });
   assert.equal(unrestricted.total, 3);
   assert.deepEqual(
     queryBoardMap(feed, initialFilterState, new Set(["saved-remote"])).map((job) => job.id),
@@ -96,14 +96,16 @@ test("every saved job is listed, even one the public board folds into a duplicat
   assert.equal(queryBoardPage(copiesFeed, initialFilterState, 1).total, 1);
 
   for (const saved of [["copy-a"], ["copy-b"], ["copy-a", "copy-b"]]) {
-    const page = queryBoardPage(copiesFeed, initialFilterState, 1, 20, new Set(saved));
+    const page = queryBoardPage(copiesFeed, initialFilterState, 1, { savedIds: new Set(saved) });
     assert.deepEqual(idsOf(page.jobs), saved);
     assert.equal(page.total, saved.length);
     assert.deepEqual(page.workplaceCounts, { Any: saved.length, Remote: 0, Hybrid: 0, "On-site": saved.length });
     assert.deepEqual(idsOf(queryBoardMap(copiesFeed, initialFilterState, new Set(saved))), saved);
   }
 
-  const remoteOnly = queryBoardPage(copiesFeed, { ...initialFilterState, workplace: "Remote" }, 1, 20, new Set(["copy-a"]));
+  const remoteOnly = queryBoardPage(copiesFeed, { ...initialFilterState, workplace: "Remote" }, 1, {
+    savedIds: new Set(["copy-a"])
+  });
   assert.equal(remoteOnly.total, 0);
   assert.equal(remoteOnly.workplaceCounts["On-site"], 1);
 });

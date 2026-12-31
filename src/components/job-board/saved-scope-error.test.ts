@@ -22,7 +22,7 @@ test("a failed saved-jobs request keeps the last results and the Saved jobs only
         applyUrl: "https://example.com/visible-role/apply"
       })
     ]
-  }, initialFilterState, 1, 20);
+  }, initialFilterState, 1);
   const js = await bundleHarness(new URL("../../../scripts/audits/fixtures/saved-scope-error-harness.tsx", import.meta.url), {
     "next/link": nextLinkStub
   });
