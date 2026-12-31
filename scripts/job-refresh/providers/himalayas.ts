@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { collectSearchPages, remoteBoardQueries } from "../search-pages";
+import { remoteBoardQueries } from "../search-config";
 import {
   buildStableJobId,
   cleanText,
@@ -80,12 +80,12 @@ export const himalayasProvider: ProviderAdapter<"himalayas"> = {
   id: "himalayas",
   displayName: "Himalayas",
   defaultUrl: "https://himalayas.app/jobs/api/search",
-  fetchJobs: ({ url, fetchedAt }) => collectSearchPages({
+  fetchJobs: ({ url, fetchedAt }) => collectPages({
     label: "Himalayas",
     fetchedAt,
     queries: getCsvConfig("JOB_HIMALAYAS_QUERIES", remoteBoardQueries),
-    maxPages: 1,
-    onFailure: { kind: "skip-until-throttled" },
+    describe: (query) => `query ${query}`,
+    onFailure: "skip-until-throttled",
     load: async ({ query, page }) => {
       const { jobs } = await fetchJson(
         "Himalayas",

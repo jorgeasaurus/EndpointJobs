@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { eachBoard, type SourceCandidate } from "../collect";
 import { fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -12,7 +12,6 @@ import {
   normalizeEmploymentTypeLabel
 } from "../shared";
 import { date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
-import { eachBoard } from "./ats-boards";
 
 const defaultRecruiteeAccounts = [
   "callista",

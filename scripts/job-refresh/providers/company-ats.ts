@@ -151,7 +151,7 @@ export const companyAtsProviders = [
       fetchedAt,
       targets: getCsvConfig("JOB_AMAZON_QUERIES", defaultAmazonQueries),
       describe: (query) => `query ${query}`,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (query) => (await fetchJson(
         "Amazon Jobs",
         buildUrl(url, { base_query: query, offset: 0, result_limit: 25 }),
@@ -173,7 +173,7 @@ export const companyAtsProviders = [
         queries: ["Endpoint Engineering Lead", "Endpoint Engineer", "Jamf", "Intune"]
       }),
       describe: describeSearch,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (search) => (await fetchJson(
         `Jibe ${search.name}`, buildUrl(search.url, { keywords: search.query }), z.object({ jobs: rows(jibeJob) })
       )).jobs.map((raw) => jibeCandidate(raw, search))
@@ -192,7 +192,7 @@ export const companyAtsProviders = [
         queries: ["Senior Engineer, IT Client Services", "IT Client Services", "Endpoint"]
       }),
       describe: describeSearch,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: searchActivate
     })
   }

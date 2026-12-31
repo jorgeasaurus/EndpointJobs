@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { collectJobs, type SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { markets } from "../high-volume-countries";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
@@ -153,29 +153,27 @@ export const rapidApiLinkedInProvider: ProviderAdapter<"rapidapilinkedin"> = {
     const limit = getPositiveInteger(process.env.JOB_RAPIDAPI_LINKEDIN_LIMIT, 25);
     const maxPages = getPositiveInteger(process.env.JOB_RAPIDAPI_LINKEDIN_MAX_PAGES, 1);
 
-    return collectJobs({
+    return collectPages({
       label: "RapidAPI LinkedIn",
       fetchedAt,
-      targets: getCsvConfig("JOB_RAPIDAPI_LINKEDIN_TITLE_FILTERS", defaultTitleFilters)
+      queries: getCsvConfig("JOB_RAPIDAPI_LINKEDIN_TITLE_FILTERS", defaultTitleFilters)
         .flatMap((title) => getRapidApiLinkedInLocationFilters().map((locations) => ({ title, locations }))),
       describe: ({ title, locations }) => `${title} [${locations}]`,
-      onFailure: { kind: "abort" },
-      load: async ({ title, locations }) => {
-        const jobs: SourceCandidate[] = [];
-        for (let page = 0; page < maxPages; page += 1) {
-          const pageUrl = new URL(buildUrl(url, {
-            limit,
-            offset: page * limit,
-            title_filter: quoted(cleanText(title)),
-            location_filter: locations
-          }));
-          // Set here because `buildUrl` drops the blank value that an empty setting sends.
-          pageUrl.searchParams.set("description_type", process.env.JOB_RAPIDAPI_LINKEDIN_DESCRIPTION_TYPE ?? "text");
-          const found = await fetchJson("RapidAPI LinkedIn", pageUrl, linkedInResponse, { headers });
-          jobs.push(...found.map((job) => toCandidate(job, title)));
-          if (found.length < limit) break;
-        }
-        return jobs;
+      onFailure: "abort",
+      load: async ({ query: { title, locations }, page }) => {
+        const pageUrl = new URL(buildUrl(url, {
+          limit,
+          offset: (page - 1) * limit,
+          title_filter: quoted(cleanText(title)),
+          location_filter: locations
+        }));
+        // Set here because `buildUrl` drops the blank value that an empty setting sends.
+        pageUrl.searchParams.set("description_type", process.env.JOB_RAPIDAPI_LINKEDIN_DESCRIPTION_TYPE ?? "text");
+        const found = await fetchJson("RapidAPI LinkedIn", pageUrl, linkedInResponse, { headers });
+        return {
+          candidates: found.map((job) => toCandidate(job, title)),
+          hasMore: found.length >= limit && page < maxPages
+        };
       }
     });
   }

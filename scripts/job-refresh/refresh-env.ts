@@ -12,16 +12,13 @@ export function getNonNegativeInteger(value: string | undefined, fallback: numbe
   return parseDigits(value) ?? fallback;
 }
 
-export function getOptionalPositiveInteger(value: string | undefined) {
-  return parseDigits(value) || undefined;
-}
-
 export function getPositiveInteger(value: string | undefined, fallback: number) {
   return parseDigits(value) || fallback;
 }
 
-export function getBoundedInteger(value: string | undefined, fallback: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, getNonNegativeInteger(value, fallback)));
+/** Digits held within the limits, however many there are; the fallback when absent or not digits. */
+export function getClampedInteger(value: string | undefined, fallback: number, minimum: number, maximum: number) {
+  return /^\s*\d+\s*$/.test(value ?? "") ? Math.min(maximum, Math.max(minimum, Number(value))) : fallback;
 }
 
 function parseDigits(value = "") {

@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-import type { Job } from "../../../src/types/job";
-import { publish, type SourceCandidate } from "../collect";
+import { collectPages, isThrottled, type SourceCandidate } from "../collect";
 import { formatQualifiedCountry, joinUniqueLocationParts, qualifyLocationForCountry } from "../country-location";
 import { marketOf } from "../high-volume-countries";
 import { buildUrl, HttpError } from "../http";
@@ -11,7 +10,6 @@ import {
   buildStableJobId,
   cleanText,
   cleanUrl,
-  formatProviderError,
   formatSlugLabel,
   getCsvConfig,
   getNonNegativeInteger,
@@ -127,11 +125,7 @@ export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
   return countryCodes.toSorted((a, b) => marketOf(a).daily.rank - marketOf(b).daily.rank);
 }
 
-export function isRapidApiDailyJobsRateLimitError(error: unknown) {
-  return /(?:^|\D)429(?:\D|$)/.test(formatProviderError(error));
-}
-
-function firstSearch(country: string) {
+function searchFor(country: string) {
   const { daily } = marketOf(country);
   // Techmap reads commas as OR, so extra terms do not cost extra requests.
   const titles = daily.titleEnvs.reduceRight((fallback, env) => getCsvConfig(env, fallback), daily.defaultTitles);
@@ -140,8 +134,7 @@ function firstSearch(country: string) {
     country,
     hasSalary: process.env[daily.salaryEnv] || daily.requiresSalary,
     titles: (everywhere.length > 0 ? everywhere : titles).join(","),
-    maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1),
-    page: 1
+    maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1)
   };
 }
 
@@ -155,13 +148,13 @@ function dateWindow(fetchedAt: Date) {
   };
 }
 
-function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof firstSearch>) {
+function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof searchFor>, page: number) {
   const { JOB_RAPIDAPI_PAGE_SIZE: pageSize, JOB_RAPIDAPI_QUERY_PARAM: queryParam } = process.env;
   return buildUrl(url, {
     format: "json",
     countryCode: search.country,
     hasSalary: search.hasSalary,
-    page: search.page,
+    page,
     ...dateWindow(fetchedAt),
     pageSize: pageSize && Math.min(maxPageSize, getPositiveInteger(pageSize, maxPageSize)),
     ...(search.titles ? { [queryParam?.trim() || "title"]: search.titles } : {})
@@ -215,7 +208,7 @@ function budgetedClient(apiKey: string) {
       try {
         return await attempt(url);
       } catch (error) {
-        if (!isRapidApiDailyJobsRateLimitError(error) || requests >= maxRequests) throw error;
+        if (!isThrottled(error) || requests >= maxRequests) throw error;
         await delay(retryDelay);
         return attempt(url);
       }
@@ -223,35 +216,33 @@ function budgetedClient(apiKey: string) {
   };
 }
 
+/** Paid requests are capped, so no search starts once the budget is spent. */
+function* affordableSearches(client: ReturnType<typeof budgetedClient>) {
+  for (const country of prioritizeRapidApiCountryCodes(getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", ["us"]))) {
+    if (!client.hasBudget()) return;
+    yield searchFor(country);
+  }
+}
+
 async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
   const apiKey = process.env.RAPIDAPI_DAILY_JOBS_KEY;
   if (!apiKey) throw new Error("RAPIDAPI_DAILY_JOBS_KEY is required");
 
   const client = budgetedClient(apiKey);
-  const jobs: Array<Job | null> = [];
-  const failures: string[] = [];
-  let succeeded = 0;
-
-  const queue = prioritizeRapidApiCountryCodes(getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", ["us"])).map(firstSearch);
-  for (let search = queue.shift(); search && client.hasBudget(); search = queue.shift()) {
-    const label = `RapidAPI Daily Jobs/${search.country} [${search.titles}] page ${search.page}`;
-    try {
-      const found = await client.fetch(pageUrl(url, fetchedAt, search));
-      succeeded += 1;
-      jobs.push(...found.map((raw) => publish(toCandidate(raw), fetchedAt)));
-      console.log(`Fetched ${found.length} raw jobs from ${label}`);
-      if (found.length > 0 && search.page < search.maxPages) queue.unshift({ ...search, page: search.page + 1 });
-    } catch (error) {
-      failures.push(`${label}: ${formatProviderError(error)}`);
-      console.warn(`Skipping ${failures.at(-1)}`);
-      if (isRapidApiDailyJobsRateLimitError(error)) break;
+  return collectPages({
+    label: "RapidAPI Daily Jobs",
+    fetchedAt,
+    queries: affordableSearches(client),
+    describe: ({ country, titles }) => `${country} [${titles}]`,
+    onFailure: "skip-until-throttled",
+    load: async ({ query: search, page }) => {
+      const found = await client.fetch(pageUrl(url, fetchedAt, search, page));
+      return {
+        candidates: found.map(toCandidate),
+        hasMore: found.length > 0 && page < search.maxPages && client.hasBudget()
+      };
     }
-  }
-
-  if (succeeded === 0 && failures.length > 0) {
-    throw new Error(`All RapidAPI Daily Jobs requests failed: ${failures.join("; ")}`);
-  }
-  return jobs;
+  });
 }
 
 export const rapidApiDailyJobsProvider: ProviderAdapter<"rapidapi"> = {

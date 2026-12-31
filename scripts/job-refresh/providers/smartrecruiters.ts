@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { eachBoard, requiredList, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -17,7 +17,6 @@ import {
   normalizeSearchText
 } from "../shared";
 import { date, flag, nested, required, rows, text } from "../wire";
-import { eachBoard, requiredList } from "./ats-boards";
 
 const defaultCompanies = ["Continental", "BoschGroup"];
 const defaultQueries = [

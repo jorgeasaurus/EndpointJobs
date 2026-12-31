@@ -91,3 +91,16 @@ export const monitoredCompanyNames = [
 export const defaultCompanyJobQueries = monitoredCompanyNames.map(
   (company) => `${company} endpoint engineer`
 );
+
+/** Terms short enough for boards that match any word of the query. */
+export const remoteBoardQueries = [
+  "intune",
+  "jamf",
+  "mdm",
+  "uem",
+  "euc",
+  "sccm",
+  "tanium",
+  "autopilot",
+  "endpoint engineer"
+];

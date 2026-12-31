@@ -70,7 +70,7 @@ export const techmapRssProvider: ProviderAdapter<"techmaprss"> = {
       fetchedAt,
       targets: feeds,
       describe: ({ name }) => name,
-      onFailure: { kind: "skip" },
+      onFailure: "skip",
       load: async (feed) => (await fetchXml("Techmap RSS", feed.url, entries, {
         accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
         ...getAuthHeaders()

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { clampDigits, collectSearchPages } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
+  getClampedInteger,
   getCsvConfig,
   inferWorkplace,
   normalizeFirstEmploymentType,
@@ -149,16 +149,16 @@ export const usaJobsProvider: ProviderAdapter<"usajobs"> = {
     const headers = getCredentials();
     const filters = {
       JobCategoryCode: "2210",
-      DatePosted: clampDigits(process.env.JOB_USAJOBS_DATE_POSTED_DAYS, 30, 0, 60),
-      ResultsPerPage: clampDigits(process.env.JOB_USAJOBS_RESULTS_PER_PAGE, 100, 1, 500)
+      DatePosted: getClampedInteger(process.env.JOB_USAJOBS_DATE_POSTED_DAYS, 30, 0, 60),
+      ResultsPerPage: getClampedInteger(process.env.JOB_USAJOBS_RESULTS_PER_PAGE, 100, 1, 500)
     };
-    const maxPages = clampDigits(process.env.JOB_USAJOBS_MAX_PAGES, 3, 1, 100);
-    return collectSearchPages({
+    const maxPages = getClampedInteger(process.env.JOB_USAJOBS_MAX_PAGES, 3, 1, 100);
+    return collectPages({
       label: "USAJOBS",
       fetchedAt,
       queries: getCsvConfig("JOB_USAJOBS_QUERIES", defaultQueries),
-      maxPages,
-      onFailure: { kind: "abort" },
+      describe: (query) => `query ${query}`,
+      onFailure: "abort",
       load: async ({ query, page }) => {
         const { SearchResult: { SearchResultItems, UserArea } } = await fetchJson(
           "USAJOBS",
@@ -170,7 +170,7 @@ export const usaJobsProvider: ProviderAdapter<"usajobs"> = {
         );
         return {
           candidates: SearchResultItems,
-          hasMore: page < clampDigits(UserArea.NumberOfPages, 1, 1, maxPages)
+          hasMore: page < getClampedInteger(UserArea.NumberOfPages, 1, 1, maxPages)
         };
       }
     });

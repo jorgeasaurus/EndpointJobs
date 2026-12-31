@@ -1,16 +1,17 @@
 import { z } from "zod";
 
 import type { Workplace } from "../../../src/types/job";
-import type { SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { clampDigits, collectSearchPages, remoteBoardQueries } from "../search-pages";
+import { remoteBoardQueries } from "../search-config";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
   formatSlugLabel,
   fullAmountSalary,
+  getClampedInteger,
   getCsvConfig,
   normalizeEmploymentTypeLabel,
   normalizeSalary
@@ -101,20 +102,22 @@ export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
   displayName: "4 Day Week",
   defaultUrl: "https://4dayweek.io/api/v2/jobs",
   fetchJobs: ({ url, fetchedAt }) => {
-    const limit = clampDigits(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
-    return collectSearchPages({
+    const maxPages = getClampedInteger(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2);
+    const limit = getClampedInteger(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
+    return collectPages({
       label: "4 Day Week",
       fetchedAt,
       queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
-      maxPages: clampDigits(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2),
-      onFailure: { kind: "skip-until-throttled" },
+      describe: (query) => `query ${query}`,
+      onFailure: "skip-until-throttled",
       load: async ({ query, page }) => {
         const { data, has_more: more } = await fetchJson(
           "4 Day Week",
           buildUrl(url, { q: query, limit, page }),
           z.object({ data: rows(listedRow), has_more: isTrue })
         );
-        return { candidates: rows(fourDayWeekJob).parse(data), hasMore: more && data.length >= limit };
+        const hasMore = more && page < maxPages && data.length >= limit;
+        return { candidates: rows(fourDayWeekJob).parse(data), hasMore };
       }
     });
   }

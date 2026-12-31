@@ -157,7 +157,7 @@ function searchTheirStack({ url, fetchedAt }: ProviderFetchContext, companyNames
     fetchedAt,
     targets: partitionJobCountryCodes(getCsvConfig("JOB_THEIRSTACK_COUNTRY_CODES", ["US"])),
     describe: (countryCodes) => countryCodes.join(","),
-    onFailure: { kind: "abort" },
+    onFailure: "abort",
     load: async (countryCodes) => {
       const { data } = await fetchJson("TheirStack", url, z.object({ data: rows(theirStackJob) }), {
         method: "POST",

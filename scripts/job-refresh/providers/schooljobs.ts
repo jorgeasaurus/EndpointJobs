@@ -82,7 +82,7 @@ export const schoolJobsProvider: ProviderAdapter<"schooljobs"> = {
     fetchedAt,
     targets: [url],
     describe: () => "feed",
-    onFailure: { kind: "abort" },
+    onFailure: "abort",
     load: (target) => fetchXml("SchoolJobs", target, feed, {
       accept: "application/rss+xml, application/xml, text/xml"
     })

@@ -34,7 +34,7 @@ function singleRequestBoard<const Id extends string>(
       fetchedAt,
       targets: [url],
       describe: () => "feed",
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: (target) => fetchJson(displayName, target, schema)
     })
   } satisfies ProviderAdapter<Id>;
@@ -279,7 +279,7 @@ export const publicJobBoardProviders = [
       fetchedAt,
       targets: Array.from({ length: getPositiveInteger(process.env.JOB_MUSE_PAGES, 5) }, (_, index) => index + 1),
       describe: (page) => `page ${page}`,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (page) => (await fetchJson(
         "The Muse", url.replace("{page}", String(page)), z.object({ results: rows(museJob) })
       )).results
@@ -294,7 +294,7 @@ export const publicJobBoardProviders = [
       fetchedAt,
       targets: adzunaSearches(url),
       describe: ({ country, query }) => `${country} query ${query}`,
-      onFailure: { kind: "skip" },
+      onFailure: "skip",
       load: async (search) => (await fetchJson("Adzuna", search.url, z.object({ results: rows(adzunaJob) })))
         .results.map((raw) => adzunaCandidate(raw, search.country))
     })
