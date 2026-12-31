@@ -1,284 +1,205 @@
 import { choice, TypeSafeClient } from "@typesafe-ai/sdk";
+import { z } from "zod";
 
 import type { VisaSponsorship } from "../../src/lib/visa-sponsorship";
 import type { Job } from "../../src/types/job";
-import { getSponsorshipClassificationDescription } from "./shared";
+import { formatProviderError, getSponsorshipClassificationDescription } from "./shared";
+import type { StatedStatus } from "./sponsorship-rules";
 import { analyzeVisaSponsorship } from "./visa-sponsorship";
 
-const defaultModel = "jev-latest";
-const defaultMinConfidence = 0.8;
-const defaultConcurrency = 4;
-const defaultMaxRequests = 50;
-const defaultTimeoutMs = 8_000;
-const defaultMaxRetries = 0;
 const maxPassages = 24;
 const maxPassageLength = 1_200;
-const maxAdjacentContextLength = 256;
-const sponsorshipSignal = /\b(?:sponsorship|visas?|immigration|work authori[sz]ation|employment authori[sz]ation|work permits?|H-?1B|OPT|CPT|sponsor(?:s|ed|ing)?\s+(?:visas?|candidates?|applicants?|employees?))\b/i;
+const maxContextLength = 256;
+const sponsorshipSignal = new RegExp(
+  String.raw`\b(?:sponsorship|visas?|immigration|work authori[sz]ation|employment authori[sz]ation|work permits?|H-?1B`
+    + String.raw`|OPT|CPT|sponsor(?:s|ed|ing)?\s+(?:visas?|candidates?|applicants?|employees?))\b`,
+  "gi"
+);
 
-type KnownStatus = Exclude<VisaSponsorship["status"], "not-stated">;
-type JevChoiceResult = { choice: string; confidence: number; model: string };
-type JevState = {
-  job: { title: string; company: string };
-  candidate_passages: Record<string, string>;
+/** Each request costs money, so a value outside its range falls back to the default instead of failing the refresh. */
+const settingsSchema = z.object({
+  JOB_JEV_MODEL: z.string().default("jev-latest"),
+  JOB_JEV_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).catch(0.8),
+  JOB_JEV_MAX_REQUESTS: z.coerce.number().int().min(0).transform((value) => Math.min(value, 500)).catch(50),
+  JOB_JEV_CONCURRENCY: z.coerce.number().int().min(1).transform((value) => Math.min(value, 12)).catch(4),
+  JOB_JEV_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).catch(8_000),
+  JOB_JEV_MAX_RETRIES: z.coerce.number().int().min(0).max(3).catch(0)
+});
+
+const instructions = {
+  task: "Choose the single option that best represents the employer's visa or work-authorization sponsorship policy "
+    + "for this job.",
+  rules: [
+    "Use only explicit employer policy in `candidate_passages`.",
+    "A question asked of an applicant, accepted visa type, relocation benefit, or existing work authorization does not "
+      + "by itself mean sponsorship is offered.",
+    "If statements conflict, are hypothetical, or do not clearly establish a policy, choose `not_stated`.",
+    "Select a passage option only when that exact passage supports its attached status."
+  ]
 };
-type JevInstructions = { task: string; rules: string[] };
+const statusDefinitions: ReadonlyArray<{ status: StatedStatus; definition: string }> = [
+  {
+    status: "available",
+    definition: "The employer explicitly offers or will provide visa or employment sponsorship for this job without a "
+      + "stated candidate-specific limitation."
+  },
+  {
+    status: "case-by-case",
+    definition: "The employer may sponsor or will consider sponsorship depending on the candidate, role, approval, "
+      + "qualifications, or another stated condition."
+  },
+  {
+    status: "unavailable",
+    definition: "The employer explicitly will not sponsor this job, or applicants must already have work authorization "
+      + "without employer sponsorship."
+  }
+];
 
-export type JevChoiceEvaluator = (request: {
-  state: JevState;
-  instructions: JevInstructions;
+type JevRequest = {
+  state: { job: { title: string; company: string }; candidate_passages: Record<string, string> };
+  instructions: typeof instructions;
   criteria: Record<string, Record<string, string> | string>;
   model: string;
-}) => Promise<JevChoiceResult>;
-
-export type JevSponsorshipResult = {
-  sponsorship: VisaSponsorship;
-  method: "deterministic" | "jev" | "not-stated";
-  confidence?: number;
-  model?: string;
-  error?: string;
 };
+type JevAnswer = { choice: string; confidence: number; model: string };
+export type JevChoiceEvaluator = (request: JevRequest) => Promise<JevAnswer>;
 
-type JevOptions = {
-  evaluator?: JevChoiceEvaluator | null;
-  minConfidence?: number;
-  model?: string;
-};
+type SponsorshipInput = { description: string; sourceUrl: string; title?: string; company?: string };
+/** `null` keeps the exact rules but never asks JEV, as when no key is configured. */
+type JevOptions = { evaluator?: JevChoiceEvaluator | null };
+
+type JevSponsorshipResult =
+  | { method: "deterministic"; sponsorship: VisaSponsorship }
+  | { method: "jev"; sponsorship: VisaSponsorship; confidence: number; model: string }
+  | { method: "not-stated"; sponsorship: VisaSponsorship }
+  | { method: "failed"; sponsorship: VisaSponsorship; error: string };
 
 export async function classifyVisaSponsorshipWithJev(
-  input: { description: string; sourceUrl: string; title?: string; company?: string },
-  options: JevOptions = {}
+  { description, sourceUrl, title = "", company = "" }: SponsorshipInput,
+  { evaluator = createEvaluator() }: JevOptions = {}
 ): Promise<JevSponsorshipResult> {
-  const deterministic = analyzeVisaSponsorship(input.description, input.sourceUrl);
-  if (deterministic.sponsorship.status !== "not-stated") {
-    return { sponsorship: deterministic.sponsorship, method: "deterministic" };
-  }
-  if (!deterministic.jevEligible) return { sponsorship: deterministic.sponsorship, method: "not-stated" };
+  const notStated = { method: "not-stated", sponsorship: { status: "not-stated" } } as const;
+  const reading = analyzeVisaSponsorship(description, sourceUrl);
+  if (reading.kind === "stated") return { method: "deterministic", sponsorship: reading.sponsorship };
 
-  const passages = extractJevSponsorshipPassages(input.description);
-  const evaluator = options.evaluator === null ? undefined : options.evaluator ?? createDefaultEvaluator();
-  if (!passages.length || !evaluator) {
-    return { sponsorship: deterministic.sponsorship, method: "not-stated" };
-  }
+  const passages = reading.kind === "silent" ? extractJevSponsorshipPassages(description) : [];
+  if (passages.length === 0 || !evaluator) return notStated;
 
-  const criteria = buildCriteria(passages);
+  const settings = settingsSchema.parse(process.env);
+  const options = passages.flatMap((evidence, index) =>
+    statusDefinitions.map(({ status, definition }) => ({
+      key: `${status}:${index}`,
+      claim: { status, evidence, sourceUrl },
+      criterion: { status: definition, evidence_reference: `\`candidate_passages.p${index}\`` }
+    })));
   try {
-    const result = await evaluator({
+    const { choice: key, confidence, model } = await evaluator({
       state: {
-        job: { title: input.title ?? "", company: input.company ?? "" },
+        job: { title, company },
         candidate_passages: Object.fromEntries(passages.map((passage, index) => [`p${index}`, passage]))
       },
-      instructions: {
-        task: "Choose the single option that best represents the employer's visa or work-authorization sponsorship policy for this job.",
-        rules: [
-          "Use only explicit employer policy in `candidate_passages`.",
-          "A question asked of an applicant, accepted visa type, relocation benefit, or existing work authorization does not by itself mean sponsorship is offered.",
-          "If statements conflict, are hypothetical, or do not clearly establish a policy, choose `not_stated`.",
-          "Select a passage option only when that exact passage supports its attached status."
-        ]
+      instructions,
+      criteria: {
+        not_stated: "No candidate passage clearly and consistently states the employer's sponsorship policy for "
+          + "this job.",
+        ...Object.fromEntries(options.map((option) => [option.key, option.criterion]))
       },
-      criteria,
-      model: options.model ?? process.env.JOB_JEV_MODEL ?? defaultModel
+      model: settings.JOB_JEV_MODEL
     });
-    const selected = parseChoice(result.choice, passages);
-    const minConfidence = options.minConfidence ?? getMinConfidence();
-    if (!selected || !Number.isFinite(result.confidence) || result.confidence < minConfidence) {
-      return {
-        sponsorship: deterministic.sponsorship,
-        method: "not-stated",
-        ...(Number.isFinite(result.confidence) ? { confidence: result.confidence } : {}),
-        ...(result.model ? { model: result.model } : {})
-      };
-    }
-
-    return {
-      sponsorship: {
-        status: selected.status,
-        evidence: selected.evidence,
-        sourceUrl: input.sourceUrl
-      },
-      method: "jev",
-      confidence: result.confidence,
-      model: result.model
-    };
+    const selected = options.find((option) => option.key === key);
+    return selected && confidence >= settings.JOB_JEV_MIN_CONFIDENCE
+      ? { method: "jev", sponsorship: selected.claim, confidence, model }
+      : notStated;
   } catch (error) {
-    return {
-      sponsorship: deterministic.sponsorship,
-      method: "not-stated",
-      error: error instanceof Error ? error.message : String(error)
-    };
+    return { ...notStated, method: "failed", error: formatProviderError(error) };
   }
 }
 
 export async function enrichVisaSponsorshipWithJev(
   jobs: Job[],
-  options: JevOptions & { concurrency?: number; maxRequests?: number } = {}
+  { evaluator = createEvaluator(), maxRequests }: JevOptions & { maxRequests?: number } = {}
 ) {
+  const settings = settingsSchema.parse(process.env);
   const output = [...jobs];
-  const eligible: Array<{ job: Job; index: number }> = [];
+  const undecided: Array<{ job: Job; index: number; description: string }> = [];
   for (const [index, job] of jobs.entries()) {
-    if ((job.visaSponsorship?.status ?? "not-stated") !== "not-stated") continue;
+    if (job.visaSponsorship && job.visaSponsorship.status !== "not-stated") continue;
     const description = getSponsorshipClassificationDescription(job);
-    const deterministic = analyzeVisaSponsorship(description, job.sourceUrl);
-    if (deterministic.sponsorship.status !== "not-stated") {
-      output[index] = { ...job, visaSponsorship: deterministic.sponsorship };
-    } else if (deterministic.jevEligible && extractJevSponsorshipPassages(description).length > 0) {
-      eligible.push({ job, index });
-    }
+    const reading = analyzeVisaSponsorship(description, job.sourceUrl);
+    if (reading.kind === "stated") output[index] = { ...job, visaSponsorship: reading.sponsorship };
+    const isWorthAsking = reading.kind === "silent" && extractJevSponsorshipPassages(description).length > 0;
+    if (isWorthAsking) undecided.push({ job, index, description });
   }
+  if (!evaluator) return { jobs: output, classified: 0, attempted: 0, skipped: 0, failed: 0 };
 
-  const evaluator = options.evaluator === null ? undefined : options.evaluator ?? createDefaultEvaluator();
-  if (!evaluator) {
-    return { jobs: output, classified: 0, attempted: 0, skipped: 0, failed: 0 };
-  }
-
-  const maxRequests = getMaxRequests(options.maxRequests);
-  const candidates = eligible.slice(0, maxRequests);
-  const skipped = eligible.length - candidates.length;
-  let cursor = 0;
-  let classified = 0;
-  let failed = 0;
-  const workerCount = Math.min(getConcurrency(options.concurrency), candidates.length);
-
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (cursor < candidates.length) {
-      const current = candidates[cursor++];
-      const description = getSponsorshipClassificationDescription(current.job);
-      const result = await classifyVisaSponsorshipWithJev({
-        description,
-        sourceUrl: current.job.sourceUrl,
-        title: current.job.title,
-        company: current.job.company
-      }, { ...options, evaluator });
-      if (result.error) failed++;
-      if (result.sponsorship.status !== "not-stated") {
-        if (result.method === "jev") classified++;
-        output[current.index] = { ...current.job, visaSponsorship: result.sponsorship };
-      }
+  const candidates = undecided.slice(0, maxRequests ?? settings.JOB_JEV_MAX_REQUESTS);
+  const queue = candidates.values();
+  const methods: Array<JevSponsorshipResult["method"]> = [];
+  const work = async () => {
+    // Every worker drains the same iterator.
+    for (const { job, index, description } of queue) {
+      const { title, company, sourceUrl } = job;
+      const result = await classifyVisaSponsorshipWithJev({ description, sourceUrl, title, company }, { evaluator });
+      methods.push(result.method);
+      if (result.method === "jev") output[index] = { ...job, visaSponsorship: result.sponsorship };
     }
-  }));
+  };
+  await Promise.all(Array.from({ length: settings.JOB_JEV_CONCURRENCY }, work));
 
-  return { jobs: output, classified, attempted: candidates.length, skipped, failed };
+  return {
+    jobs: output,
+    classified: methods.filter((method) => method === "jev").length,
+    attempted: candidates.length,
+    skipped: undecided.length - candidates.length,
+    failed: methods.filter((method) => method === "failed").length
+  };
 }
 
+/** Sponsorship wording with its neighbouring paragraphs. Empty when there is too much to send. */
 export function extractJevSponsorshipPassages(description: string) {
-  const passages: string[] = [];
-  const seen = new Set<string>();
-  const blocks = description.replace(/\r\n?/g, "\n").split(/\n\s*\n+/)
+  const blocks = description
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n+/)
     .map((block) => block.replace(/\s+/g, " ").trim())
     .filter(Boolean);
-  for (const [blockIndex, normalized] of blocks.entries()) {
-    if (!sponsorshipSignal.test(normalized)) continue;
-    const precedingContext = boundedAdjacentContext(blocks[blockIndex - 1], "preceding");
-    const followingContext = boundedAdjacentContext(blocks[blockIndex + 1], "following");
-    const contexts = [precedingContext, followingContext].filter((context): context is string => Boolean(context));
-    const fragmentLength = maxPassageLength - contexts.reduce((total, context) => total + context.length + 2, 0);
-    const fragments = normalized.length <= fragmentLength ? [normalized] : signalWindows(normalized, fragmentLength);
-    for (const fragment of fragments) {
-      const passage = [precedingContext, fragment, followingContext].filter(Boolean).join("\n\n");
-      if (passage.length > maxPassageLength) return [];
-      if (!passage || seen.has(passage)) continue;
-      seen.add(passage);
-      passages.push(passage);
-      if (passages.length > maxPassages) return [];
-    }
-  }
-  return passages;
+  const passages = new Set(blocks.flatMap((block, index) => {
+    const before = clipBlock(blocks[index - 1], "end");
+    const after = clipBlock(blocks[index + 1], "start");
+    const contextLength = [before, after].filter(Boolean).reduce((total, { length }) => total + length + 2, 0);
+    return signalWindows(block, maxPassageLength - contextLength)
+      .map((window) => [before, window, after].filter(Boolean).join("\n\n"));
+  }));
+  return passages.size > maxPassages ? [] : [...passages];
 }
 
-function signalWindows(block: string, windowLength = maxPassageLength) {
-  const matches = block.matchAll(new RegExp(sponsorshipSignal.source, "gi"));
-  const windows: Array<{ start: number; end: number }> = [];
-  for (const match of matches) {
-    const matchIndex = match.index;
-    const context = Math.floor((windowLength - match[0].length) / 2);
-    const start = Math.min(Math.max(0, matchIndex - context), block.length - windowLength);
-    const window = { start, end: start + windowLength };
-    if (!windows.some(({ start: existingStart, end }) => existingStart === window.start && end === window.end)) {
-      windows.push(window);
-    }
-  }
-  return windows.map(({ start, end }) => block.slice(start, end).trim());
+/** The whole block when it fits, else one window centred on each sponsorship signal. */
+function signalWindows(block: string, length: number) {
+  return [...block.matchAll(sponsorshipSignal)].map((match) => {
+    const centred = match.index - Math.floor((length - match[0].length) / 2);
+    const start = Math.max(0, Math.min(Math.max(0, centred), block.length - length));
+    return block.slice(start, start + length).trim();
+  });
 }
 
-function boundedAdjacentContext(block: string | undefined, side: "preceding" | "following") {
-  if (!block || block.length <= maxAdjacentContextLength) return block;
-  const slice = side === "preceding"
-    ? block.slice(-maxAdjacentContextLength).replace(/^\S*\s+/, "")
-    : block.slice(0, maxAdjacentContextLength).replace(/\s+\S*$/, "");
-  return slice.trim();
+function clipBlock(block = "", keep: "start" | "end") {
+  if (block.length <= maxContextLength) return block;
+  const clipped = keep === "end"
+    ? block.slice(-maxContextLength).replace(/^\S*\s+/, "")
+    : block.slice(0, maxContextLength).replace(/\s+\S*$/, "");
+  return clipped.trim();
 }
 
-function buildCriteria(passages: string[]) {
-  const criteria: Record<string, Record<string, string> | string> = {
-    not_stated: "No candidate passage clearly and consistently states the employer's sponsorship policy for this job."
-  };
-  const definitions: Record<KnownStatus, string> = {
-    available: "The employer explicitly offers or will provide visa or employment sponsorship for this job without a stated candidate-specific limitation.",
-    "case-by-case": "The employer may sponsor or will consider sponsorship depending on the candidate, role, approval, qualifications, or another stated condition.",
-    unavailable: "The employer explicitly will not sponsor this job, or applicants must already have work authorization without employer sponsorship."
-  };
-  for (const [index] of passages.entries()) {
-    for (const [status, definition] of Object.entries(definitions) as Array<[KnownStatus, string]>) {
-      criteria[`${status}:${index}`] = {
-        status: definition,
-        evidence_reference: `\`candidate_passages.p${index}\``
-      };
-    }
-  }
-  return criteria;
-}
-
-function parseChoice(value: string, passages: string[]) {
-  if (value === "not_stated") return undefined;
-  const match = /^(available|case-by-case|unavailable):(\d+)$/.exec(value);
-  if (!match) return undefined;
-  const evidence = passages[Number(match[2])];
-  return evidence ? { status: match[1] as KnownStatus, evidence } : undefined;
-}
-
-function createDefaultEvaluator(): JevChoiceEvaluator | undefined {
+function createEvaluator(): JevChoiceEvaluator | null {
   const apiKey = process.env.TYPESAFE_API_KEY?.trim() || process.env.TYPESAFE_AI_APIKEY?.trim();
-  if (!apiKey) return undefined;
+  if (!apiKey) return null;
+  const settings = settingsSchema.parse(process.env);
   const client = new TypeSafeClient({
     apiKey,
-    timeout: getTimeoutMs(),
-    retry: { maxRetries: getMaxRetries() }
+    timeout: settings.JOB_JEV_TIMEOUT_MS,
+    retry: { maxRetries: settings.JOB_JEV_MAX_RETRIES }
   });
-  return async ({ state, instructions, criteria, model }) => {
-    const response = await client.systemOne({
-      state,
-      questions: { sponsorship: choice(instructions, criteria) },
-      model
-    });
-    const answer = response.answers.sponsorship;
-    return {
-      choice: answer.choice,
-      confidence: answer.confidence,
-      model: response.model
-    };
+  return async ({ state, instructions: question, criteria, model }) => {
+    const response = await client.systemOne({ state, questions: { sponsorship: choice(question, criteria) }, model });
+    return { ...response.answers.sponsorship, model: response.model };
   };
-}
-
-function getMinConfidence() {
-  const value = Number(process.env.JOB_JEV_MIN_CONFIDENCE ?? defaultMinConfidence);
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : defaultMinConfidence;
-}
-
-function getConcurrency(value = Number(process.env.JOB_JEV_CONCURRENCY ?? defaultConcurrency)) {
-  return Number.isInteger(value) && value > 0 ? Math.min(value, 12) : defaultConcurrency;
-}
-
-function getMaxRequests(value = Number(process.env.JOB_JEV_MAX_REQUESTS ?? defaultMaxRequests)) {
-  return Number.isInteger(value) && value >= 0 ? Math.min(value, 500) : defaultMaxRequests;
-}
-
-function getTimeoutMs() {
-  const value = Number(process.env.JOB_JEV_TIMEOUT_MS ?? defaultTimeoutMs);
-  return Number.isInteger(value) && value >= 1_000 && value <= 30_000 ? value : defaultTimeoutMs;
-}
-
-function getMaxRetries() {
-  const value = Number(process.env.JOB_JEV_MAX_RETRIES ?? defaultMaxRetries);
-  return Number.isInteger(value) && value >= 0 && value <= 3 ? value : defaultMaxRetries;
 }

@@ -1,6 +1,6 @@
 import type { SponsorshipStatus } from "../../src/lib/visa-sponsorship";
 
-type KnownStatus = Exclude<SponsorshipStatus, "not-stated">;
+export type StatedStatus = Exclude<SponsorshipStatus, "not-stated">;
 const subject = String.raw`(?:visa|immigration|H-1B|work (?:visa|permit)|employment(?: visa)?) sponsorship`;
 const employer = String.raw`(?:we|the company|the employer|(?:the )?[\w&’'-]+)`;
 const visas = String.raw`(?:(?:work|employment|immigration|H-1B) )?(?:visas|a visa)`;
@@ -18,7 +18,7 @@ const condition = String.raw`(?:subject to approval|upon approval|for qualified 
 
 // Full assertions deliberately reject unknown trailing nouns and qualifications.
 // Conditional claims precede positives so supported restrictions retain their meaning.
-const rules: readonly { status: KnownStatus; patterns: readonly RegExp[] }[] = [
+const rules: readonly { status: StatedStatus; patterns: readonly RegExp[] }[] = [
   {
     status: "case-by-case",
     patterns: [
@@ -63,6 +63,6 @@ function completeAssertion(claim: string): RegExp {
   return new RegExp(`^(?:visa sponsorship: )?${claim}[.!]?$`, "i");
 }
 
-export function classifySponsorshipStatement(text: string): KnownStatus | undefined {
+export function classifySponsorshipStatement(text: string): StatedStatus | undefined {
   return rules.find(({ patterns }) => patterns.some((pattern) => pattern.test(text)))?.status;
 }
