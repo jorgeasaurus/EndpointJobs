@@ -6,11 +6,7 @@ import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 export const revalidate = 3600;
 
 export async function GET(request: Request) {
-  const parameters = new URL(request.url).searchParams;
-  const jobs = queryBoardMap(
-    getMemoizedActiveBoardFeed(new Date(), await getPublishedJobsFeed()),
-    filterStateFromSearchParams(parameters)
-  );
-
+  const feed = getMemoizedActiveBoardFeed(new Date(), await getPublishedJobsFeed());
+  const jobs = queryBoardMap(feed, filterStateFromSearchParams(new URL(request.url).searchParams));
   return Response.json({ jobs }, { headers: boardCacheHeaders });
 }

@@ -2,17 +2,7 @@ export const accountMenuMargin = 12;
 export const accountMenuGap = 8;
 const accountMenuPreferredWidth = 280;
 
-export type AccountMenuRect = {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-};
-
-export type AccountMenuViewport = {
-  width: number;
-  height: number;
-};
+type Size = { width: number; height: number };
 
 /**
  * The panel used to be absolutely positioned with its right edge on the
@@ -21,27 +11,25 @@ export type AccountMenuViewport = {
  * anchor, then shift and narrow until both sides keep the margin.
  */
 export function placeAccountMenuPanel(
-  trigger: AccountMenuRect,
-  viewport: AccountMenuViewport,
-  panel: { width: number; height: number },
-  margin = accountMenuMargin
+  trigger: { top: number; right: number; bottom: number; left: number },
+  viewport: Size,
+  panel: Size
 ) {
-  const width = Math.min(panel.width, Math.max(0, viewport.width - margin * 2));
-  const maxLeft = viewport.width - margin - width;
-  let left = trigger.right - width;
-  if (maxLeft < margin) left = margin;
-  else left = Math.min(Math.max(left, margin), maxLeft);
+  const width = Math.min(panel.width, availableWidth(viewport.width));
+  const maxLeft = viewport.width - accountMenuMargin - width;
+  const left = Math.max(accountMenuMargin, Math.min(trigger.right - width, maxLeft));
 
-  let top = trigger.bottom + accountMenuGap;
-  const bottomLimit = viewport.height - margin - panel.height;
-  if (top > bottomLimit) {
-    const above = trigger.top - accountMenuGap - panel.height;
-    top = above >= margin ? above : Math.max(margin, bottomLimit);
-  }
-
-  return { top, left, width };
+  const below = trigger.bottom + accountMenuGap;
+  const above = trigger.top - accountMenuGap - panel.height;
+  const lowestTop = viewport.height - accountMenuMargin - panel.height;
+  if (below <= lowestTop) return { top: below, left, width };
+  return { top: above >= accountMenuMargin ? above : Math.max(accountMenuMargin, lowestTop), left, width };
 }
 
-export function accountMenuWidth(viewportWidth: number, margin = accountMenuMargin) {
-  return Math.min(accountMenuPreferredWidth, Math.max(0, viewportWidth - margin * 2));
+export function accountMenuWidth(viewportWidth: number) {
+  return Math.min(accountMenuPreferredWidth, availableWidth(viewportWidth));
+}
+
+function availableWidth(viewportWidth: number) {
+  return Math.max(0, viewportWidth - accountMenuMargin * 2);
 }

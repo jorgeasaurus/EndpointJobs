@@ -6,17 +6,19 @@ const fixtureEmail = "jorgesuarez@gmail.com";
 export function devAuthFixture(search: string, enabled: boolean): SignInSession | null {
   if (!enabled) return null;
   const params = new URLSearchParams(search);
-  const mode = params.get("e2e-auth");
-  if (mode === "in") {
-    const email = params.get("e2e-email")?.trim();
-    return {
-      configured: true,
-      account: { kind: "fixture", userId: "e2e-user", email: email || fixtureEmail, fixture: accountFixture(params) }
-    };
+  switch (params.get("e2e-auth")) {
+    case "in": {
+      const email = params.get("e2e-email")?.trim() || fixtureEmail;
+      const account = { kind: "fixture", userId: "e2e-user", email, fixture: accountFixture(params) } as const;
+      return { configured: true, account };
+    }
+    case "out":
+      return { configured: true, account: noAccount };
+    case "off":
+      return { configured: false, account: noAccount };
+    default:
+      return null;
   }
-  if (mode === "out") return { configured: true, account: noAccount };
-  if (mode === "off") return { configured: false, account: noAccount };
-  return null;
 }
 
 /** Only the `e2e-*` params count, so `savedOnly=1` in a shared URL is ignored. */
@@ -29,7 +31,6 @@ function accountFixture(params: URLSearchParams): DevAccountFixture {
   };
 }
 
-function splitFixtureIds(value: string | null) {
-  if (!value) return [];
-  return value.split(",").map((item) => item.trim()).filter(Boolean);
+export function splitFixtureIds(value: string | null) {
+  return (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 }

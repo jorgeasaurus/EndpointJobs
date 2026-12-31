@@ -1,27 +1,12 @@
-export type SecurityHeader = {
-  key: string;
-  value: string;
-};
+type SecurityHeaderOptions = { isDev?: boolean; supabaseUrl?: string };
 
-export type SecurityHeaderOptions = {
-  isDev?: boolean;
-  supabaseUrl?: string;
-};
-
-function extraConnectOrigins(supabaseUrl: string | undefined): string[] {
-  if (!supabaseUrl) return [];
-  try {
-    const parsed = new URL(supabaseUrl);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return [];
-    const wsProtocol = parsed.protocol === "https:" ? "wss:" : "ws:";
-    return [parsed.origin, `${wsProtocol}//${parsed.host}`];
-  } catch {
-    return [];
-  }
+function supabaseConnectOrigins(supabaseUrl: string): string[] {
+  if (!URL.canParse(supabaseUrl)) return [];
+  const { protocol, origin, host } = new URL(supabaseUrl);
+  return /^https?:$/.test(protocol) ? [origin, `${protocol.replace("http", "ws")}//${host}`] : [];
 }
 
-export function buildContentSecurityPolicy(options: SecurityHeaderOptions = {}): string {
-  const isDev = options.isDev ?? false;
+export function buildContentSecurityPolicy({ isDev = false, supabaseUrl = "" }: SecurityHeaderOptions = {}): string {
   const scriptSrc = [
     "'self'",
     "'unsafe-inline'",
@@ -33,7 +18,7 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions = {}):
     "'self'",
     "https://*.supabase.co",
     "wss://*.supabase.co",
-    ...extraConnectOrigins(options.supabaseUrl),
+    ...supabaseConnectOrigins(supabaseUrl),
     "https://appreciate-button.com",
     "https://*.basemaps.cartocdn.com",
     "https://demotiles.maplibre.org",
@@ -42,7 +27,7 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions = {}):
     ...(isDev ? ["ws:", "wss:"] : [])
   ];
 
-  const directives = [
+  return [
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
@@ -55,12 +40,10 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions = {}):
     "font-src 'self' data:",
     `connect-src ${[...new Set(connectSrc)].join(" ")}`,
     "worker-src 'self' blob:"
-  ];
-
-  return directives.join("; ");
+  ].join("; ");
 }
 
-export function buildSecurityHeaders(options: SecurityHeaderOptions = {}): SecurityHeader[] {
+export function buildSecurityHeaders(options?: SecurityHeaderOptions) {
   return [
     { key: "Content-Security-Policy", value: buildContentSecurityPolicy(options) },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },

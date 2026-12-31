@@ -1,7 +1,8 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { z } from "zod";
 
-import bundledFeedData from "@/data/jobs.json";
+import { bundledFeed } from "@/lib/bundled-feed";
 import {
   jobsFeedCacheTag,
   jobsFeedMemoryTtlMs,
@@ -13,18 +14,26 @@ import {
 } from "@/lib/jobs-feed-config";
 import type { JobsFeed } from "@/types/job";
 
-const bundledFeed = bundledFeedData as JobsFeed;
 const maximumFeedBytes = 20_000_000;
 
-type RemoteFeed = { etag: string; feed: JobsFeed };
 type FeedResponse = { body: string; etag: string | null; status: number };
-type FeedTransport = (url: string, headers: Record<string, string>) => Promise<FeedResponse>;
-type CachedFeed = {
-  etag: string;
-  feed: JobsFeed;
-  freshUntil: number;
-  remote: JobsFeed;
-  version: string;
+type RemoteFeed = { etag: string; remote: JobsFeed };
+/** `feed` is what readers get: the remote feed, or the bundled one while that is newer. */
+type Snapshot = RemoteFeed & { feed: JobsFeed; freshUntil: number };
+
+/**
+ * What this process knows about the remote feed. A failed read keeps the last good snapshot.
+ * It also remembers the version that failed, so only a different one skips the retry delay.
+ */
+type FeedState =
+  | { status: "unread"; snapshot?: undefined }
+  | { status: "read"; snapshot: Snapshot }
+  | { status: "failed"; snapshot?: Snapshot; retryAt: number; blockedVersion?: string };
+
+type FeedSource = {
+  transport: (url: string, headers: Record<string, string>) => Promise<FeedResponse>;
+  now: () => number;
+  sharedVersion: (feedUrl: string) => Promise<string | undefined>;
 };
 
 export type FeedEnv = {
@@ -33,27 +42,25 @@ export type FeedEnv = {
   JOBS_FEED_URL?: string;
 };
 
-type RevalidateFeedOptions = { attempts?: number; delayMs?: number };
+let source = feedSource(requestFeed);
+let state: FeedState = { status: "unread" };
+/** Separate from `state`: a read can be in flight in every status. */
+let flight: { key: string; promise: Promise<JobsFeed> } | undefined;
 
-let memory: CachedFeed | undefined;
-let retryNotBefore = 0;
-let blockedVersion: string | undefined;
-let inflight: { key: string; promise: Promise<JobsFeed> } | undefined;
-let transport: FeedTransport = requestFeed;
-let nowFn: () => number = () => Date.now();
-let sharedVersionReader: (() => Promise<string | undefined>) | undefined;
+function feedSource(
+  transport: FeedSource["transport"],
+  { now = () => Date.now(), sharedVersion = readTaggedSnapshotVersion }: Partial<Omit<FeedSource, "transport">> = {}
+): FeedSource {
+  return { transport, now, sharedVersion };
+}
 
 export function resetPublishedJobsFeedForTests(
-  nextTransport?: FeedTransport,
-  options?: { now?: () => number; sharedVersion?: () => Promise<string | undefined> }
+  transport = requestFeed,
+  options?: Partial<Omit<FeedSource, "transport">>
 ) {
-  memory = undefined;
-  retryNotBefore = 0;
-  blockedVersion = undefined;
-  inflight = undefined;
-  transport = nextTransport ?? requestFeed;
-  nowFn = options?.now ?? (() => Date.now());
-  sharedVersionReader = options?.sharedVersion;
+  source = feedSource(transport, options);
+  state = { status: "unread" };
+  flight = undefined;
 }
 
 /** Bundled snapshot, or the blob feed when publish credentials are configured. */
@@ -61,24 +68,40 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
   const url = jobsFeedReadUrl(env);
   if (!url) return bundledFeed;
 
-  const now = nowFn();
-  const sharedVersion = await currentSharedVersion(url);
-  const versionAdvanced = sharedVersion !== undefined
-    && snapshotTime(sharedVersion) > snapshotTime(memory?.version ?? "");
-  const versionChanged = versionAdvanced && sharedVersion !== blockedVersion;
+  const now = source.now();
+  const version = await valueOrLog("Jobs feed version could not be read. Using the last cached snapshot.", () => (
+    source.sharedVersion(url)
+  ));
+  const isNewVersion = snapshotTime(version) > snapshotTime(state.snapshot?.remote.updatedAt);
+  if (now < nextReadAt(state, isNewVersion ? version : undefined)) return currentFeed();
 
-  if (!versionChanged && memory && now < memory.freshUntil) return memory.feed;
-  if (!versionChanged && now < retryNotBefore) return fallbackFeed();
+  const etag = isNewVersion ? undefined : state.snapshot?.etag;
+  const key = [url, version, isNewVersion].join(" ");
+  return joinFlight(key, () => refreshPublishedFeed({ url, env, now, version, etag }));
+}
 
-  const flightKey = `${url}\0${sharedVersion ?? ""}\0${versionAdvanced ? "next" : "same"}`;
-  if (inflight?.key === flightKey) return inflight.promise;
-
-  const promise = refreshPublishedFeed(url, env, now, sharedVersion, versionAdvanced);
-  inflight = { key: flightKey, promise };
+/** Concurrent readers of the same version share one request. */
+async function joinFlight(key: string, read: () => Promise<JobsFeed>) {
+  if (flight?.key === key) return flight.promise;
+  const promise = read();
+  flight = { key, promise };
   try {
     return await promise;
   } finally {
-    if (inflight?.promise === promise) inflight = undefined;
+    if (flight?.promise === promise) flight = undefined;
+  }
+}
+
+/** When the remote feed may be read again. A new version is read at once, unless reading it just failed. */
+function nextReadAt(current: FeedState, newVersion: string | undefined) {
+  switch (current.status) {
+    case "unread":
+      return Number.NEGATIVE_INFINITY;
+    case "read":
+      return newVersion ? Number.NEGATIVE_INFINITY : current.snapshot.freshUntil;
+    case "failed":
+      if (newVersion && newVersion !== current.blockedVersion) return Number.NEGATIVE_INFINITY;
+      return Math.max(current.retryAt, current.snapshot?.freshUntil ?? Number.NEGATIVE_INFINITY);
   }
 }
 
@@ -88,30 +111,25 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
  */
 export async function requirePublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Promise<JobsFeed> {
   const feed = await getPublishedJobsFeed(env);
-  if (jobsFeedReadUrl(env) && !memory) throw new Error("Published jobs feed is not readable");
+  if (jobsFeedReadUrl(env) && !state.snapshot) throw new Error("Published jobs feed is not readable");
   return feed;
 }
 
-async function refreshPublishedFeed(
-  url: string,
-  env: FeedEnv,
-  now: number,
-  sharedVersion: string | undefined,
-  versionAdvanced: boolean
-) {
-  try {
-    const readUrl = sharedVersion ? jobsFeedSnapshotUrl(url, sharedVersion) : url;
-    const loaded = await readRemoteFeed(readUrl, versionAdvanced ? undefined : memory?.etag);
-    if (!loaded) {
-      noteFailure(now, sharedVersion);
-      return fallbackFeed();
-    }
-    return rememberFeed(loaded, now, env);
-  } catch (error) {
-    console.error("Published jobs feed could not be read. Using the last good snapshot.", error);
-    noteFailure(now, sharedVersion);
-    return fallbackFeed();
-  }
+type FeedRead = { url: string; env: FeedEnv; now: number; version: string | undefined; etag: string | undefined };
+
+async function refreshPublishedFeed({ url, env, now, version, etag }: FeedRead) {
+  const loaded = await valueOrLog("Published jobs feed could not be read. Using the last good snapshot.", () => (
+    readRemoteFeed(url, version, etag)
+  ));
+  if (loaded) return rememberFeed(loaded, now + memoryTtlMs(env));
+
+  state = {
+    status: "failed",
+    snapshot: state.snapshot,
+    retryAt: now + jobsFeedRetryBackoffMs,
+    blockedVersion: version || (state.status === "failed" ? state.blockedVersion : undefined)
+  };
+  return currentFeed();
 }
 
 /**
@@ -122,57 +140,63 @@ export async function revalidatePublishedFeed(
   expectedUpdatedAt: string | undefined,
   revalidate: () => void,
   env: FeedEnv = currentFeedEnv(),
-  options: RevalidateFeedOptions = {}
+  retries?: { attempts?: number; delayMs?: number }
 ): Promise<{ revalidated: boolean; updatedAt?: string }> {
-  const preserved = memory;
-  memory = undefined;
-  retryNotBefore = 0;
-  blockedVersion = undefined;
-
+  const { snapshot } = state;
+  state = { status: "unread" };
   const url = jobsFeedReadUrl(env);
   if (!url) {
-    const ready = !expectedUpdatedAt || isSnapshotCurrent(bundledFeed.updatedAt, expectedUpdatedAt);
-    if (!ready) {
-      memory = preserved;
-      return { revalidated: false, updatedAt: bundledFeed.updatedAt };
-    }
-    revalidate();
-    return { revalidated: true, updatedAt: bundledFeed.updatedAt };
+    const revalidated = isSnapshotCurrent(bundledFeed, expectedUpdatedAt);
+    if (revalidated) revalidate();
+    else restoreSnapshot(snapshot);
+    return { revalidated, updatedAt: bundledFeed.updatedAt };
   }
 
-  const attempts = options.attempts ?? 4;
-  const delayMs = options.delayMs ?? 200;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const loaded = await readReadySnapshot(url, expectedUpdatedAt);
-    if (loaded) {
-      const selected = rememberFeed(loaded, nowFn(), env);
-      revalidate();
-      return { revalidated: true, updatedAt: selected.updatedAt };
-    }
-    if (attempt < attempts - 1 && delayMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
+  // The feed body is the readiness check. revalidateTag then refills the shared
+  // version from the newer of the pointer and this timestamp, including custom
+  // feed URLs, so warm instances bypass their in-memory snapshot.
+  const loaded = await waitForSnapshot(url, expectedUpdatedAt, retries);
+  if (!loaded) {
+    restoreSnapshot(snapshot);
+    return { revalidated: false, updatedAt: snapshot?.feed.updatedAt };
   }
-
-  memory = preserved;
-  return { revalidated: false, updatedAt: preserved?.feed.updatedAt };
+  const feed = rememberFeed(loaded, source.now() + memoryTtlMs(env));
+  revalidate();
+  return { revalidated: true, updatedAt: feed.updatedAt };
 }
 
+/** Undoes a failed revalidation. A reader that failed meanwhile keeps its retry delay. */
+function restoreSnapshot(snapshot: Snapshot | undefined) {
+  if (state.status === "failed") state = { ...state, snapshot };
+  else state = snapshot ? { status: "read", snapshot } : { status: "unread" };
+}
+
+async function waitForSnapshot(url: string, updatedAt: string | undefined, { attempts = 4, delayMs = 200 } = {}) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const loaded = await valueOrLog("Published jobs snapshot was not readable for revalidation.", () => (
+      readRemoteFeed(url, updatedAt)
+    ));
+    if (loaded && isSnapshotCurrent(loaded.remote, updatedAt)) return loaded;
+    if (attempt < attempts && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+  return undefined;
+}
+
+const feedEnvelope = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
+
 export function parsePublishedJobsFeed(body: string): JobsFeed | undefined {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    const value: unknown = JSON.parse(body);
+    // Our own refresh job writes the feed. Rejecting a whole snapshot over one field would leave the old
+    // one up, so only the envelope is checked: `source` and the listing fields are asserted, not proven.
+    return feedEnvelope.safeParse(value).success ? value as JobsFeed : undefined;
   } catch {
     return undefined;
   }
-  if (!parsed || typeof parsed !== "object") return undefined;
-  const feed = parsed as JobsFeed;
-  if (typeof feed.updatedAt !== "string" || !Array.isArray(feed.jobs)) return undefined;
-  return feed;
 }
 
 export function cachedPublishedJobsFeedUpdatedAt() {
-  return memory?.feed.updatedAt;
+  return state.snapshot?.feed.updatedAt;
 }
 
 /** Daily lifetime so this tagged read does not shorten route ISR below 86400. */
@@ -183,226 +207,149 @@ export function jobsFeedVersionCacheProfile() {
 /** Resolve a feed body, and reject when the socket aborts or errors mid-body. */
 export function collectFeedResponse(
   response: IncomingMessage,
-  destroyRequest: (error?: Error) => void
+  destroyRequest: (error: Error) => void
 ): Promise<FeedResponse> {
   return new Promise((resolve, reject) => {
-    let settled = false;
-    const finishResolve = (value: FeedResponse) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    const finishReject = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      const reason = error instanceof Error ? error : new Error("Jobs feed response failed");
-      reject(reason);
-    };
-
     const chunks: Buffer[] = [];
     let received = 0;
+    const fail = (error: Error) => {
+      destroyRequest(error);
+      reject(error instanceof Error ? error : new Error("Jobs feed response failed"));
+    };
     response.on("data", (chunk: Buffer | string) => {
-      if (settled) return;
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      received += buffer.length;
-      if (received > maximumFeedBytes) {
-        const error = new Error("Jobs feed is larger than 20MB");
-        destroyRequest(error);
-        finishReject(error);
-        return;
-      }
-      chunks.push(buffer);
+      if (received > maximumFeedBytes) return;
+      const bytes = Buffer.from(chunk);
+      received += bytes.length;
+      if (received > maximumFeedBytes) fail(new Error("Jobs feed is larger than 20MB"));
+      else chunks.push(bytes);
     });
-    response.on("error", (error: Error) => {
-      destroyRequest(error);
-      finishReject(error);
-    });
-    response.on("aborted", () => {
-      const error = new Error("Jobs feed response aborted");
-      destroyRequest(error);
-      finishReject(error);
-    });
+    response.on("error", fail);
+    response.on("aborted", () => fail(new Error("Jobs feed response aborted")));
     response.on("end", () => {
-      if (response.aborted || response.complete === false) {
-        finishReject(new Error("Jobs feed response aborted"));
-        return;
-      }
-      const header = response.headers.etag;
-      finishResolve({
+      const { etag } = response.headers;
+      if (response.aborted || response.complete === false) reject(new Error("Jobs feed response aborted"));
+      resolve({
         status: response.statusCode ?? 0,
         body: Buffer.concat(chunks).toString("utf8"),
-        etag: typeof header === "string" ? header : null
+        etag: typeof etag === "string" ? etag : null
       });
     });
   });
 }
 
-async function readReadySnapshot(url: string, expectedUpdatedAt: string | undefined): Promise<RemoteFeed | null> {
-  try {
-    // The feed body is the readiness check. revalidateTag then refills the shared
-    // version from the newer of the pointer and this timestamp, including custom
-    // feed URLs, so warm instances bypass their in-memory snapshot.
-    const readUrl = expectedUpdatedAt ? jobsFeedSnapshotUrl(url, expectedUpdatedAt) : url;
-    const loaded = await readRemoteFeed(readUrl, undefined);
-    if (!loaded) return null;
-    if (expectedUpdatedAt && !isSnapshotCurrent(loaded.feed.updatedAt, expectedUpdatedAt)) return null;
-    return loaded;
-  } catch (error) {
-    console.error("Published jobs snapshot was not readable for revalidation.", error);
-    return null;
-  }
-}
+/** The remote feed, or undefined while nothing is published there. */
+async function readRemoteFeed(
+  feedUrl: string,
+  version: string | undefined,
+  etag?: string
+): Promise<RemoteFeed | undefined> {
+  const url = version ? jobsFeedSnapshotUrl(feedUrl, version) : feedUrl;
+  const response = await source.transport(url, {
+    "accept-encoding": "identity",
+    ...(etag && { "if-none-match": etag })
+  });
+  if (response.status === 304 && state.snapshot) return state.snapshot;
+  if (response.status === 404) return undefined;
+  if (response.status !== 200) throw new Error(`Jobs feed request failed with status ${response.status}`);
 
-async function readRemoteFeed(url: string, etag: string | undefined): Promise<RemoteFeed | null> {
-  const headers: Record<string, string> = { "accept-encoding": "identity" };
-  if (etag) headers["if-none-match"] = etag;
-
-  const response = await transport(url, headers);
-  if (response.status === 304 && memory) return { etag: memory.etag, feed: memory.remote };
-  if (response.status === 404) return null;
-  if (response.status !== 200) {
-    throw new Error(`Jobs feed request failed with status ${response.status}`);
-  }
-
-  const feed = parsePublishedJobsFeed(response.body);
-  if (!feed) throw new Error("Jobs feed payload is not a jobs snapshot");
-  return { etag: response.etag ?? feed.updatedAt, feed };
-}
-
-async function currentSharedVersion(feedUrl: string): Promise<string | undefined> {
-  try {
-    if (sharedVersionReader) return await sharedVersionReader();
-    if (!process.env.NEXT_RUNTIME) return undefined;
-    return await readTaggedSnapshotVersion(feedUrl);
-  } catch (error) {
-    console.error("Jobs feed version could not be read. Using the last cached snapshot.", error);
-    return undefined;
-  }
+  const remote = parsePublishedJobsFeed(response.body);
+  if (!remote) throw new Error("Jobs feed payload is not a jobs snapshot");
+  return { etag: response.etag ?? remote.updatedAt, remote };
 }
 
 // Tagged with jobs-feed so revalidateTag drops the version on every instance.
 // The value is the newer of the pointer and the feed body, including custom
 // feed URLs that have no pointer. A newer value bypasses process-local memory.
 async function readTaggedSnapshotVersion(feedUrl: string): Promise<string | undefined> {
+  if (!process.env.NEXT_RUNTIME) return undefined;
   const { unstable_cache } = await import("next/cache");
   const readVersion = unstable_cache(
     async () => {
-      const pointer = jobsFeedVersionUrl(feedUrl) ? await readSnapshotVersionDirect(feedUrl) : undefined;
-      const feedUpdatedAt = await readFeedUpdatedAtDirect(feedUrl);
-      return selectSharedSnapshotVersion(pointer, feedUpdatedAt) ?? "";
+      const pointer = await valueOrLog("Published jobs feed version could not be read.", () => (
+        readVersionPointer(feedUrl)
+      ));
+      const loaded = await valueOrLog("Published jobs feed timestamp could not be read.", () => (
+        readRemoteFeed(feedUrl, `validated-${source.now()}`)
+      ));
+      return selectSharedSnapshotVersion(pointer, loaded?.remote.updatedAt) ?? "";
     },
     ["jobs-feed-version", feedUrl],
     jobsFeedVersionCacheProfile()
   );
-  const version = await readVersion();
-  return version || undefined;
+  return await readVersion() || undefined;
 }
 
 /** Prefer the feed timestamp when the version pointer is missing or older. */
 export function selectSharedSnapshotVersion(pointer: string | undefined, feedUpdatedAt: string | undefined) {
-  if (!pointer) return feedUpdatedAt;
-  if (!feedUpdatedAt) return pointer;
+  if (!pointer || !feedUpdatedAt) return pointer || feedUpdatedAt;
   return snapshotTime(feedUpdatedAt) >= snapshotTime(pointer) ? feedUpdatedAt : pointer;
 }
 
-async function readFeedUpdatedAtDirect(feedUrl: string): Promise<string | undefined> {
-  try {
-    const loaded = await readRemoteFeed(jobsFeedSnapshotUrl(feedUrl, `validated-${nowFn()}`), undefined);
-    return loaded?.feed.updatedAt;
-  } catch (error) {
-    console.error("Published jobs feed timestamp could not be read.", error);
-    return undefined;
-  }
-}
-
-async function readSnapshotVersionDirect(feedUrl: string): Promise<string | undefined> {
+async function readVersionPointer(feedUrl: string): Promise<string | undefined> {
   const versionUrl = jobsFeedVersionUrl(feedUrl);
   if (!versionUrl) return undefined;
   const probe = new URL(versionUrl);
-  probe.searchParams.set("t", String(nowFn()));
+  probe.searchParams.set("t", String(source.now()));
+  const response = await source.transport(probe.toString(), {
+    accept: "text/plain",
+    "accept-encoding": "identity",
+    "cache-control": "no-cache"
+  });
+  const version = response.body.trim();
+  return response.status === 200 && Number.isFinite(Date.parse(version)) ? version : undefined;
+}
+
+async function valueOrLog<T>(message: string, read: () => Promise<T>): Promise<T | undefined> {
   try {
-    const response = await transport(probe.toString(), {
-      accept: "text/plain",
-      "accept-encoding": "identity",
-      "cache-control": "no-cache"
-    });
-    if (response.status !== 200) return undefined;
-    const version = response.body.trim();
-    if (!Number.isFinite(Date.parse(version))) return undefined;
-    return version;
+    return await read();
   } catch (error) {
-    console.error("Published jobs feed version could not be read.", error);
+    console.error(message, error);
     return undefined;
   }
 }
 
 function currentFeedEnv(): FeedEnv {
-  return {
-    BLOB_READ_WRITE_TOKEN: process.env.BLOB_READ_WRITE_TOKEN,
-    JOBS_FEED_URL: process.env.JOBS_FEED_URL,
-    JOBS_FEED_MEMORY_MS: process.env.JOBS_FEED_MEMORY_MS
-  };
+  const { BLOB_READ_WRITE_TOKEN, JOBS_FEED_URL, JOBS_FEED_MEMORY_MS } = process.env;
+  return { BLOB_READ_WRITE_TOKEN, JOBS_FEED_URL, JOBS_FEED_MEMORY_MS };
 }
 
 function memoryTtlMs(env: FeedEnv) {
   const configured = Number(env.JOBS_FEED_MEMORY_MS);
-  if (Number.isFinite(configured) && configured >= 0) return configured;
-  return jobsFeedMemoryTtlMs;
+  return Number.isFinite(configured) && configured >= 0 ? configured : jobsFeedMemoryTtlMs;
 }
 
-function rememberFeed(loaded: RemoteFeed, now: number, env: FeedEnv) {
-  if (memory && snapshotTime(loaded.feed.updatedAt) < snapshotTime(memory.version)) {
-    memory = { ...memory, freshUntil: now + memoryTtlMs(env) };
-    return memory.feed;
+function rememberFeed({ etag, remote }: RemoteFeed, freshUntil: number) {
+  const isOlder = snapshotTime(remote.updatedAt) < snapshotTime(state.snapshot?.remote.updatedAt);
+  if (isOlder && state.snapshot) {
+    state.snapshot = { ...state.snapshot, freshUntil };
+  } else {
+    const feed = isSnapshotCurrent(remote, bundledFeed.updatedAt) ? remote : bundledFeed;
+    state = { status: "read", snapshot: { etag, remote, feed, freshUntil } };
   }
-
-  const selected = selectPublishedFeed(loaded.feed);
-  memory = {
-    etag: loaded.etag,
-    feed: selected,
-    freshUntil: now + memoryTtlMs(env),
-    remote: loaded.feed,
-    version: loaded.feed.updatedAt
-  };
-  retryNotBefore = 0;
-  blockedVersion = undefined;
-  return selected;
+  return currentFeed();
 }
 
-function noteFailure(now: number, sharedVersion: string | undefined) {
-  retryNotBefore = now + jobsFeedRetryBackoffMs;
-  if (sharedVersion) blockedVersion = sharedVersion;
+function currentFeed() {
+  return state.snapshot?.feed ?? bundledFeed;
 }
 
-function fallbackFeed() {
-  return memory ? selectPublishedFeed(memory.feed) : bundledFeed;
+function isSnapshotCurrent(feed: JobsFeed, expectedUpdatedAt: string | undefined) {
+  return snapshotTime(feed.updatedAt) >= snapshotTime(expectedUpdatedAt);
 }
 
-function selectPublishedFeed(remote: JobsFeed) {
-  return snapshotTime(bundledFeed.updatedAt) > snapshotTime(remote.updatedAt) ? bundledFeed : remote;
-}
-
-function isSnapshotCurrent(actual: string, expected: string) {
-  return snapshotTime(actual) >= snapshotTime(expected);
-}
-
-function snapshotTime(value: string) {
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+/** An unknown or unreadable time is older than every known one. */
+function snapshotTime(value: string | undefined) {
+  const time = Date.parse(value ?? "");
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
 
 function requestFeed(url: string, headers: Record<string, string>): Promise<FeedResponse> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
-    const request = (target.protocol === "http:" ? httpRequest : httpsRequest)(
-      target,
-      { headers, method: "GET" },
-      (response: IncomingMessage) => {
-        collectFeedResponse(response, (error) => {
-          request.destroy(error);
-        }).then(resolve, reject);
-      }
-    );
+    const open = target.protocol === "http:" ? httpRequest : httpsRequest;
+    const request = open(target, { headers }, (response) => {
+      collectFeedResponse(response, (error) => request.destroy(error)).then(resolve, reject);
+    });
     request.setTimeout(15_000, () => {
       request.destroy(new Error("Jobs feed request timed out"));
     });

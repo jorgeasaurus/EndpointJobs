@@ -10,7 +10,6 @@ import feedData from "../../src/data/jobs.json";
 import { filterJobs } from "../../src/lib/job-filters";
 import { dedupeJobs, dedupeWorkplaceJobs } from "../../src/lib/job-trust";
 import {
-  boardListingOmittedFields,
   boardPageSize,
   getActiveBoardFeed,
   queryBoardMap,
@@ -37,7 +36,7 @@ test("home board page serializes one trimmed page instead of the full feed", () 
   assert.ok(bytes * 10 < feedBytes, `page ${bytes} is not far enough below feed ${feedBytes}`);
 
   for (const job of page.jobs) {
-    for (const field of boardListingOmittedFields) {
+    for (const field of ["description", "expiresAt", "mapLocation", "sourceUrl", "staleAfter", "termsProfile"]) {
       assert.equal(Object.hasOwn(job, field), false, field);
     }
     assert.ok(job.title);
@@ -130,4 +129,14 @@ test("board queries keep a single selected tool and the requested page", () => {
   assert.deepEqual(parsed.selectedTools, ["Intune"]);
   assert.equal(params.get("page"), "2");
   assert.equal(params.get("tools"), "Intune");
+});
+
+test("a page number or size that is not usable falls back to the first page and the default size", () => {
+  const first = queryBoardPage(feed, initialFilterState, 1);
+  for (const page of [Number.NaN, Number.POSITIVE_INFINITY, 0, -3]) {
+    assert.deepEqual(queryBoardPage(feed, initialFilterState, page), first);
+  }
+  for (const size of [0, -5, Number.NaN]) {
+    assert.deepEqual(queryBoardPage(feed, initialFilterState, 1, size), first);
+  }
 });

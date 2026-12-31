@@ -4,9 +4,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import test from "node:test";
 
+import { NextResponse } from "next/server";
+
 import { AccountMenu } from "@/components/auth/account-menu";
 
-import { authCookiesToClear, signOutRedirectUrl, signOutRequestAllowed } from "./sign-out-navigation";
+import { authCookiesToClear, expireAuthCookies, signOutRedirectUrl, signOutRequestAllowed } from "./sign-out-navigation";
 
 test("sign-out navigation returns the browser to the same origin", () => {
   const destination = signOutRedirectUrl("https://endpointjobs.dev/auth/sign-out?next=https://evil.example");
@@ -59,11 +61,23 @@ test("sign-out is limited to this browser and this site", () => {
   assert.doesNotMatch(source, /signOutRedirectDecision/);
   assert.doesNotMatch(source, /\b503\b/);
   assert.match(source, /if \(error\)/);
-  assert.match(source, /authCookiesToClear/);
+  assert.match(source, /if \(error\) expireAuthCookies\(request, redirect\)/);
+  assert.match(source, /catch \{\s*expireAuthCookies\(request, redirect\)/);
   assert.match(source, /fetchWithAuthDeadline/);
-  assert.match(source, /maxAge:\s*0/);
-  assert.match(source, /httpOnly:\s*false/);
-  assert.doesNotMatch(source, /secure/);
+});
+
+test("expired auth cookies match the ones @supabase/ssr sets", () => {
+  const cookie = "theme=dark; sb-project-auth-token.0=chunk; sb-project-auth-token.1=rest";
+  const response = new NextResponse();
+  expireAuthCookies(new Request("https://endpointjobs.dev/", { headers: { cookie } }), response);
+  const setCookies = response.headers.getSetCookie();
+  assert.deepEqual(setCookies.map((value) => value.split("=", 1)[0]), ["sb-project-auth-token.0", "sb-project-auth-token.1"]);
+  for (const value of setCookies) {
+    assert.match(value, /Path=\/; /);
+    assert.match(value, /Max-Age=0/);
+    assert.match(value, /SameSite=lax/);
+    assert.doesNotMatch(value, /HttpOnly|Secure/i);
+  }
 });
 
 test("the account menu posts to the sign-out route so the document reloads", () => {

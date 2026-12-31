@@ -17,8 +17,12 @@ import {
   resetPublishedJobsFeedForTests,
   revalidatePublishedFeed
 } from "../../src/lib/published-jobs-feed";
+import { dedupeJobs } from "../../src/lib/job-trust";
+import { queryJobs } from "../../src/lib/jobs-api";
+import { createJobsRssResponse } from "../../src/lib/jobs-rss";
 import { isRevalidateAuthorized } from "../../src/lib/revalidate-auth";
 import type { JobsFeed } from "../../src/types/job";
+import { makeJob } from "./shared";
 
 const bundled = feedData as JobsFeed;
 const hour = 60 * 60 * 1000;
@@ -435,6 +439,28 @@ test("concurrent readers share one feed request until the snapshot version chang
   }
 });
 
+test("a missing and an empty version pointer share one feed request", async () => {
+  const release = Promise.withResolvers<void>();
+  const versions = [undefined, ""];
+  let requests = 0;
+  resetPublishedJobsFeedForTests(async () => {
+    requests += 1;
+    await release.promise;
+    return { status: 200, etag: "", body: feedBody(atOffset(hour)) };
+  }, { now: () => 5_000, sharedVersion: async () => versions.shift() });
+  const env = { JOBS_FEED_URL: "https://cdn.example/feed.json" };
+  try {
+    const readers = [getPublishedJobsFeed(env), getPublishedJobsFeed(env)];
+    await new Promise((resolve) => setImmediate(resolve));
+    release.resolve();
+    await Promise.all(readers);
+    assert.equal(requests, 1);
+  } finally {
+    release.resolve();
+    resetPublishedJobsFeedForTests();
+  }
+});
+
 test("the tagged version cache uses the daily route lifetime", () => {
   const profile = jobsFeedVersionCacheProfile();
   assert.equal(profile.revalidate, jobsFeedRevalidateSeconds);
@@ -581,6 +607,125 @@ test("a complete feed response is readable over HTTP", async () => {
     resetPublishedJobsFeedForTests();
   }
 });
+});
+
+test("a reader that fails during a failed revalidation keeps its retry delay", async () => {
+  let clock = Date.parse(bundled.updatedAt);
+  let requests = 0;
+  let answer: () => Promise<{ status: number; etag: string | null; body: string }> = async () => (
+    { status: 200, etag: "first", body: feedBody(atOffset(hour)) }
+  );
+  resetPublishedJobsFeedForTests(() => {
+    requests += 1;
+    return answer();
+  }, { now: () => clock });
+  const env = { JOBS_FEED_URL: "https://cdn.example/feed.json", JOBS_FEED_MEMORY_MS: "0" };
+  try {
+    await getPublishedJobsFeed(env);
+    let failRevalidation: ((error: Error) => void) | undefined;
+    answer = () => new Promise((_resolve, reject) => { failRevalidation = reject; });
+    const revalidation = revalidatePublishedFeed(atOffset(hour * 2), () => undefined, env, { attempts: 1 });
+    answer = async () => { throw new Error("reader failed"); };
+    await getPublishedJobsFeed(env);
+    failRevalidation?.(new Error("revalidation failed"));
+    assert.deepEqual(await revalidation, { revalidated: false, updatedAt: atOffset(hour) });
+
+    const failedRequests = requests;
+    clock += jobsFeedRetryBackoffMs - 1;
+    assert.equal((await getPublishedJobsFeed(env)).updatedAt, atOffset(hour));
+    assert.equal(requests, failedRequests, "the feed is not read again before the delay ends");
+    clock += 1;
+    await getPublishedJobsFeed(env);
+    assert.equal(requests, failedRequests + 1);
+  } finally {
+    resetPublishedJobsFeedForTests();
+  }
+});
+
+test("revalidating without a feed URL drops a snapshot read under one", async () => {
+  resetPublishedJobsFeedForTests(async () => ({ status: 200, etag: null, body: feedBody(atOffset(hour)) }));
+  try {
+    await getPublishedJobsFeed({ JOBS_FEED_URL: "https://cdn.example/feed.json" });
+    const tooNew = await revalidatePublishedFeed(atOffset(hour * 9), () => undefined, {});
+    assert.equal(tooNew.revalidated, false);
+    assert.equal(cachedPublishedJobsFeedUpdatedAt(), atOffset(hour));
+    assert.equal((await revalidatePublishedFeed(undefined, () => undefined, {})).revalidated, true);
+    assert.equal(cachedPublishedJobsFeedUpdatedAt(), undefined);
+  } finally {
+    resetPublishedJobsFeedForTests();
+  }
+});
+
+test("an undefined test option means the live default", async () => {
+  resetPublishedJobsFeedForTests(
+    async () => ({ status: 200, etag: null, body: feedBody(atOffset(hour)) }),
+    { now: undefined, sharedVersion: undefined }
+  );
+  try {
+    const feed = await getPublishedJobsFeed({ JOBS_FEED_URL: "https://cdn.example/feed.json" });
+    assert.equal(feed.updatedAt, atOffset(hour));
+  } finally {
+    resetPublishedJobsFeedForTests();
+  }
+});
+
+test("a feed body is read from text chunks, and an oversized one is destroyed once", async () => {
+  const respond = () => Object.assign(
+    new EventEmitter() as unknown as IncomingMessage,
+    { headers: {}, statusCode: 200, aborted: false, complete: true }
+  );
+  const text = respond();
+  const pending = collectFeedResponse(text, () => undefined);
+  text.emit("data", Buffer.from("ab"));
+  text.emit("data", "çd");
+  text.emit("end");
+  assert.deepEqual(await pending, { status: 200, body: "abçd", etag: null });
+
+  const large = respond();
+  const destroyed: string[] = [];
+  const rejected = assert.rejects(
+    collectFeedResponse(large, (error) => destroyed.push(error?.message ?? "")),
+    /larger than 20MB/
+  );
+  for (let chunk = 0; chunk < 4; chunk += 1) large.emit("data", Buffer.alloc(11_000_000));
+  await rejected;
+  assert.equal(destroyed.length, 1);
+
+  const broken = respond();
+  const failed = assert.rejects(collectFeedResponse(broken, () => undefined), /^Error: Jobs feed response failed$/);
+  broken.emit("error", "plain string");
+  await failed;
+});
+
+test("an unreadable version pointer is kept while the feed has no timestamp", () => {
+  assert.equal(selectSharedSnapshotVersion("garbage", undefined), "garbage");
+});
+
+test("a feed is checked by its envelope, and empty listing fields keep their meaning", async () => {
+  const now = new Date("2026-11-06T06:20:00Z");
+  const listing = makeJob({ id: "job-1", termsProfile: "public-api", staleAfter: "2026-12-01T00:00:00Z" });
+  const totals = async (overrides: Record<string, unknown>, query = "") => {
+    const feed = parsePublishedJobsFeed(JSON.stringify({
+      updatedAt: "2026-11-06T00:00:00Z",
+      jobs: [{ ...listing, ...overrides }]
+    }));
+    assert.ok(feed);
+    const answer = queryJobs(feed, new URLSearchParams(query), now);
+    assert.ok(answer.ok);
+    const rss = await createJobsRssResponse(feed, `https://endpointjobs.dev/feed.xml?${query}`, now).text();
+    return { api: answer.body.meta.total, rss: rss.split("<item>").length - 1 };
+  };
+  assert.deepEqual(await totals({}), { api: 1, rss: 1 });
+  assert.deepEqual(await totals({ staleAfter: null }), { api: 0, rss: 0 }, "a listing without an end date is stale");
+  const noAmount = { salary: { min: null, max: null, currency: "USD", label: "Competitive" } };
+  assert.deepEqual(await totals(noAmount), { api: 1, rss: 1 });
+  assert.deepEqual(await totals(noAmount, "salary=1"), { api: 0, rss: 0 }, "a salary without an amount is not shown");
+
+  const twins = parsePublishedJobsFeed(JSON.stringify({
+    updatedAt: "2026-11-06T00:00:00Z",
+    jobs: [{ ...listing, id: "b", salary: null }, { ...listing, id: "a" }]
+  }));
+  assert.deepEqual(twins && dedupeJobs(twins.jobs).map((job) => job.id), ["a"], "a null salary earns no preference");
 });
 
 test("revalidate authorization requires the full bearer secret", () => {

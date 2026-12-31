@@ -18,7 +18,7 @@ export function withMcpHttp(
       // Allow protocol evolution without reflecting arbitrary application headers.
       const requested = (request.headers.get("access-control-request-headers") ?? "")
         .split(",").map((header) => header.trim().toLowerCase()).filter(Boolean);
-      if (requested.some((header) => !["accept", "content-type"].includes(header) && !/^mcp-[a-z0-9-]+$/.test(header))) {
+      if (!requested.every((header) => /^(?:accept|content-type|mcp-[a-z0-9-]+)$/.test(header))) {
         return new Response("Header not allowed", { status: 403, headers });
       }
       headers.set("Access-Control-Allow-Headers", requested.join(", "));
@@ -35,14 +35,14 @@ export function withMcpHttp(
 }
 
 export function getMcpAllowedOrigins(requestUrl: string) {
-  const origins = ["https://endpointjobs.dev", "https://www.endpointjobs.dev"];
-  for (const hostname of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]) {
-    if (hostname) origins.push(`https://${hostname}`);
-  }
-  origins.push(...(process.env.MCP_ALLOWED_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean));
-  const url = new URL(requestUrl);
-  if (!process.env.VERCEL && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
-    origins.push(url.origin);
-  }
-  return origins;
+  const { VERCEL, VERCEL_URL, VERCEL_BRANCH_URL, MCP_ALLOWED_ORIGINS = "" } = process.env;
+  const { hostname, origin } = new URL(requestUrl);
+  const isLocal = !VERCEL && ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  return [
+    "https://endpointjobs.dev",
+    "https://www.endpointjobs.dev",
+    ...[VERCEL_URL, VERCEL_BRANCH_URL].flatMap((host) => host ? [`https://${host}`] : []),
+    ...MCP_ALLOWED_ORIGINS.split(",").map((value) => value.trim()).filter(Boolean),
+    ...(isLocal ? [origin] : [])
+  ];
 }

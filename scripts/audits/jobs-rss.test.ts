@@ -590,6 +590,22 @@ test("describeAppliedFilters formats all filter facets cleanly", () => {
   ]);
 });
 
+test("RSS prints blank and padded listing fields as they were published", async () => {
+  const itemOf = async (overrides: Partial<Job>) => {
+    const feed = { ...bundledFeed, jobs: [makeJob("odd", overrides)] };
+    const xml = await createJobsRssResponse(feed, "https://endpointjobs.dev/feed.xml", now).text();
+    return xml.slice(xml.indexOf("<item>"), xml.indexOf("</item>"));
+  };
+  assert.match(await itemOf({ title: "" }), /<title> — Acme Corp<\/title>/);
+  assert.match(await itemOf({ company: " " }), /<title>Senior Endpoint Engineer<\/title>/);
+  assert.match(await itemOf({ employmentType: " " }), / · Type:  · Source: Greenhouse \/ Acme Corp/);
+  assert.doesNotMatch(await itemOf({ employmentType: "" }), /Type:/);
+});
+
+test("feed URLs leave out blank values and trim the rest", () => {
+  assert.equal(getRssFeedUrl({ tools: " Jamf ", q: "", location: " " }), `${siteUrl}/feed.xml?tools=Jamf`);
+});
+
 test("L2: board filter state maps cleanly to valid /feed.xml URLs and RssFeedLink labels are honest about account toggles and truncation", () => {
   assert.equal(getRssFeedPathForFilters(initialFilterState), "/feed.xml");
 

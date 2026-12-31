@@ -1,13 +1,16 @@
-import { decodePreferences, type SavedPreferences } from "./preferences";
-import { savedJobSnapshot, type SavedJobSnapshot } from "./records";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-type ErrorResult = { error: { message: string } | null; data?: unknown };
+import { decodePreferences, preferenceSchemaVersion, type SavedPreferences } from "./preferences";
+import { isRecord } from "./records";
+
+/** Supabase answers `data: null` with every error, so a failed read is an empty one. */
+type Result = PromiseLike<{ data: unknown }>;
 
 /** One user's rows: awaited directly, as a single row, or ordered. */
 type UserRowsQuery = {
-  eq: (column: string, value: string) => Promise<ErrorResult> & {
-    maybeSingle: () => Promise<ErrorResult>;
-    order: (column: string, options: { ascending: boolean }) => Promise<ErrorResult>;
+  eq: (column: string, value: string) => Result & {
+    maybeSingle: () => Result;
+    order: (column: string, options: { ascending: boolean }) => Result;
   };
 };
 
@@ -18,46 +21,52 @@ export type AccountClient = {
   };
 };
 
+/** The query builder's own generics are too deep for TypeScript to match against `AccountClient`. */
+export function accountClient(supabase: SupabaseClient): AccountClient {
+  return {
+    from: (table) => ({
+      select: (columns) => ({ eq: (column, value) => supabase.from(table).select(columns).eq(column, value) })
+    })
+  };
+}
+
 export async function readPreferences(client: AccountClient, userId: string): Promise<SavedPreferences | null> {
-  const result = await client
+  const { data } = await client
     .from("user_preferences")
     .select("filters, schema_version")
     .eq("user_id", userId)
     .maybeSingle();
-  if (result.error || !result.data || typeof result.data !== "object") return null;
-  const row = result.data as { filters?: unknown; schema_version?: unknown };
-  if (row.schema_version !== undefined && row.schema_version !== 1) return null;
-  return decodePreferences(row.filters);
+  if (!isRecord(data)) return null;
+  const { filters, schema_version: version = preferenceSchemaVersion } = data;
+  return version === preferenceSchemaVersion ? decodePreferences(filters) : null;
 }
 
 export async function listViewedIds(client: AccountClient, userId: string) {
-  const result = await client.from("job_views").select("job_id").eq("user_id", userId);
-  return idsFrom(result.data);
+  const { data } = await client.from("job_views").select("job_id").eq("user_id", userId);
+  return jobIdsFromRows(data);
+}
+
+export function jobIdsFromRows(data: unknown) {
+  return jobRows(data).map(({ jobId }) => jobId);
 }
 
 export async function listSavedJobs(client: AccountClient, userId: string) {
-  const result = await client
+  const { data } = await client
     .from("saved_jobs")
     .select("job_id, job_snapshot, saved_at")
     .eq("user_id", userId)
     .order("saved_at", { ascending: false });
-  if (result.error || !Array.isArray(result.data)) return [];
-  return result.data.flatMap((row) => {
-    if (!row || typeof row !== "object") return [];
-    const record = row as { job_id?: unknown; job_snapshot?: unknown; saved_at?: unknown };
-    if (typeof record.job_id !== "string") return [];
-    const snapshot = record.job_snapshot;
-    const saved = snapshot && typeof snapshot === "object" ? snapshot as Partial<SavedJobSnapshot> : {};
-    return [{
-      jobId: record.job_id,
-      savedAt: typeof record.saved_at === "string" ? record.saved_at : "",
-      snapshot: savedJobSnapshot({
-        title: typeof saved.title === "string" ? saved.title : record.job_id,
-        company: typeof saved.company === "string" ? saved.company : "",
-        location: typeof saved.location === "string" ? saved.location : "",
-        sourceUrl: typeof saved.sourceUrl === "string" ? saved.sourceUrl : ""
-      })
-    }];
+  return jobRows(data).map(({ jobId, row }) => {
+    const { title, company, location, sourceUrl } = isRecord(row.job_snapshot) ? row.job_snapshot : {};
+    return {
+      jobId,
+      snapshot: {
+        title: textOr(title, jobId),
+        company: textOr(company, ""),
+        location: textOr(location, ""),
+        sourceUrl: textOr(sourceUrl, "")
+      }
+    };
   });
 }
 
@@ -66,11 +75,11 @@ export async function listSavedIds(client: AccountClient, userId: string) {
   return saved.map((job) => job.jobId);
 }
 
-function idsFrom(data: unknown) {
+function jobRows(data: unknown) {
   if (!Array.isArray(data)) return [];
-  return data.flatMap((row) => {
-    if (!row || typeof row !== "object") return [];
-    const id = (row as { job_id?: unknown }).job_id;
-    return typeof id === "string" ? [id] : [];
-  });
+  return data.filter(isRecord).flatMap((row) => typeof row.job_id === "string" ? [{ jobId: row.job_id, row }] : []);
+}
+
+function textOr(value: unknown, fallback: string) {
+  return typeof value === "string" ? value : fallback;
 }

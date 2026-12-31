@@ -6,23 +6,24 @@ export async function GET() {
   return visitResponse("get");
 }
 
-export async function POST(request: Request) {
-  const { headers } = request;
+export async function POST({ headers }: Request) {
   if (!isSameOrigin(headers.get("origin"), headers.get("x-forwarded-host") ?? headers.get("host"))) {
-    return Response.json({ count: null }, { status: 403, headers: { "cache-control": "no-store" } });
+    return countResponse(null, 403);
   }
   return visitResponse(countsAsVisit(headers.get("user-agent") ?? "") ? "incr" : "get");
 }
 
 async function visitResponse(command: "get" | "incr") {
-  const headers = { "cache-control": "no-store" };
   const store = resolveVisitStore();
-  if (!store) return Response.json({ count: null }, { headers });
-
+  if (!store) return countResponse(null, 200);
   try {
-    return Response.json({ count: await runVisitCommand(command, store) }, { headers });
+    return countResponse(await runVisitCommand(command, store), 200);
   } catch (error) {
     console.error("visit counter failed", error instanceof Error ? error.message : error);
-    return Response.json({ count: null }, { status: 502, headers });
+    return countResponse(null, 502);
   }
+}
+
+function countResponse(count: number | null, status: number) {
+  return Response.json({ count }, { status, headers: { "cache-control": "no-store" } });
 }

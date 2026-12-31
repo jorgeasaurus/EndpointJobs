@@ -11,8 +11,7 @@ import { makeJob } from "./shared";
 
 import {
   boardStatPercent,
-  measureBoardStats,
-  topBoardLocationLimit
+  measureBoardStats
 } from "../../src/lib/board-stats";
 
 function statJob(id: string, overrides: Partial<Job> = {}): Job {
@@ -100,7 +99,7 @@ test("board stats rank the top metro areas with the existing matcher", () => {
   ];
   const stats = measureBoardStats(jobs);
 
-  assert.equal(topBoardLocationLimit, 5);
+  assert.equal(stats.topLocations.length, 5);
   assert.deepEqual(
     stats.topLocations.map((location) => location.metroArea),
     ["Seattle, WA", "Austin, TX", "London, UK", "Berlin, Germany", "Chicago, IL"]

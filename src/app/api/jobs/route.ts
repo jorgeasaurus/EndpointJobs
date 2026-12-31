@@ -1,4 +1,4 @@
-import { getJobsApiHeaders, jobsApiHeaders, queryJobs } from "@/lib/jobs-api";
+import { getJobsApiHeaders, queryJobs } from "@/lib/jobs-api";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 
 export async function GET(request: Request) {
@@ -10,5 +10,5 @@ export async function GET(request: Request) {
 }
 
 export function OPTIONS() {
-  return new Response(null, { status: 204, headers: jobsApiHeaders });
+  return new Response(null, { status: 204, headers: getJobsApiHeaders() });
 }

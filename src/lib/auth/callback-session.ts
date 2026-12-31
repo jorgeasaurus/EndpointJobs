@@ -1,5 +1,5 @@
 import { PRIVACY_POLICY_VERSION } from "@/app/privacy/version";
-import { safeNextPath, safeRedirectUrl } from "@/lib/auth/safe-next-path";
+import { safeRedirectUrl } from "@/lib/auth/safe-next-path";
 
 type CallbackUser = {
   id: string;
@@ -24,31 +24,20 @@ export async function handleAuthCallback(input: {
   const code = url.searchParams.get("code");
   if (!code) return home;
 
-  const exchanged = await input.exchangeCode(code);
-  if (exchanged.error || !exchanged.user) return home;
+  const { error, user } = await input.exchangeCode(code);
+  if (error || !user) return home;
 
-  const email = emailFromUser(exchanged.user);
-  const saved = email
-    ? await input.upsertProfile({
-        id: exchanged.user.id,
-        email,
-        privacyVersion: PRIVACY_POLICY_VERSION
-      })
-    : null;
-  if (!saved || saved.error) {
-    await input.signOutLocal();
-    return home;
+  const email = emailFromUser(user);
+  if (email) {
+    const saved = await input.upsertProfile({ id: user.id, email, privacyVersion: PRIVACY_POLICY_VERSION });
+    if (!saved.error) return safeRedirectUrl(url.origin, url.searchParams.get("next"));
   }
-
-  const searchParams = url.searchParams;
-  return safeRedirectUrl(url.origin, safeNextPath(searchParams.get("next")));
+  await input.signOutLocal();
+  return home;
 }
 
-function emailFromUser(user: CallbackUser): string | null {
-  if (typeof user.email === "string" && user.email.trim()) return user.email.trim();
-  for (const identity of user.identities ?? []) {
-    const value = identity.identity_data?.email;
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return null;
+function emailFromUser(user: CallbackUser): string | undefined {
+  return [user.email, ...(user.identities ?? []).map((identity) => identity.identity_data?.email)]
+    .map((value) => typeof value === "string" ? value.trim() : "")
+    .find(Boolean);
 }
