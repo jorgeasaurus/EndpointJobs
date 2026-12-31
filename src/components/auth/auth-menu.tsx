@@ -4,69 +4,47 @@ import { LogIn, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { canShowSignInOffer } from "@/lib/auth/session";
+
 import { AccountMenu } from "./account-menu";
 import { AuthProviderButtons } from "./auth-provider-buttons";
 import { closeDialogOnBackdrop } from "./dialog-backdrop";
-import { canShowSignInOffer } from "@/lib/auth/session";
-
 import { registerSignInOpener } from "./open-sign-in";
 import { useSignInSession } from "./sign-in-session";
 
 export function AuthMenu() {
   const session = useSignInSession();
-  const { account } = session;
+  if (canShowSignInOffer(session)) return <SignInOffer />;
+  return session.account.kind === "none" ? null : <AccountMenu email={session.account.email} />;
+}
+
+function SignInOffer() {
   const dialogTitleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [providerReset, setProviderReset] = useState(0);
-  const offerSignIn = canShowSignInOffer(session);
   const openSignIn = useCallback(() => {
     setProviderReset((value) => value + 1);
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    dialogRef.current?.showModal();
   }, []);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog?.open) return;
     // showModal focuses the first provider button, then this key remounts it and
     // drops that focus onto the dialog. Put it back on Continue with Google.
-    dialog.querySelector<HTMLButtonElement>(".auth-provider")?.focus();
+    if (dialog?.open) dialog.querySelector<HTMLButtonElement>(".auth-provider")?.focus();
   }, [providerReset]);
 
+  useEffect(() => registerSignInOpener(openSignIn), [openSignIn]);
+
   useEffect(() => {
-    if (!offerSignIn) return;
     const dialog = dialogRef.current;
-    const unregister = registerSignInOpener(openSignIn);
-    if (!dialog) return unregister;
-
-    function trapTab(event: KeyboardEvent) {
-      if (event.key !== "Tab" || !dialog) return;
-      const focusable = [...dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
-        event.preventDefault();
-        last.focus();
-        return;
-      }
-      if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    dialog.addEventListener("click", closeDialogOnBackdrop);
-    dialog.addEventListener("keydown", trapTab);
+    dialog?.addEventListener("click", closeDialogOnBackdrop);
+    dialog?.addEventListener("keydown", trapTab);
     return () => {
-      dialog.removeEventListener("click", closeDialogOnBackdrop);
-      dialog.removeEventListener("keydown", trapTab);
-      unregister();
+      dialog?.removeEventListener("click", closeDialogOnBackdrop);
+      dialog?.removeEventListener("keydown", trapTab);
     };
-  }, [offerSignIn, openSignIn]);
-
-  if (!offerSignIn) return account.kind === "none" ? null : <AccountMenu email={account.email} />;
+  }, []);
 
   return (
     <>
@@ -90,13 +68,8 @@ export function AuthMenu() {
           <AuthProviderButtons key={providerReset} />
           <p className="auth-dialog-privacy">
             By continuing you agree to the{" "}
-            <Link
-              href="/privacy"
-              onClick={() => {
-                // Same-route navigation does not unmount this dialog, so the backdrop would stay up.
-                dialogRef.current?.close();
-              }}
-            >
+            {/* Same-route navigation does not unmount this dialog, so the backdrop would stay up. */}
+            <Link href="/privacy" onClick={() => dialogRef.current?.close()}>
               Privacy policy
             </Link>
           </p>
@@ -107,4 +80,18 @@ export function AuthMenu() {
       </dialog>
     </>
   );
+}
+
+/** Keeps Tab on the dialog's controls. A modal dialog alone lets it leave for the browser's own. */
+function trapTab(event: KeyboardEvent) {
+  const dialog = event.currentTarget;
+  if (event.key !== "Tab" || !(dialog instanceof HTMLDialogElement)) return;
+  const stops = [...dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
+  const active = document.activeElement;
+  const leaving = event.shiftKey
+    ? active === stops[0] || active === dialog || !dialog.contains(active)
+    : active === stops.at(-1);
+  if (!leaving) return;
+  event.preventDefault();
+  stops.at(event.shiftKey ? -1 : 0)?.focus();
 }
