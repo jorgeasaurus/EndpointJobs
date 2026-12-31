@@ -22,16 +22,31 @@ export async function request(label: string, url: string | URL, init: RequestIni
   throw new HttpError(label, response.status, response.statusText, summarize(cleanText(await response.text())));
 }
 
+/** Milliseconds left before a deadline. A snapshot that runs past its deadline is rejected. */
+export function timeLeft(deadline: number) {
+  const milliseconds = deadline - Date.now();
+  if (milliseconds <= 0) throw new Error("Exceeded the provider deadline");
+  return milliseconds;
+}
+
+export function parseResponse<Schema extends z.ZodType>(
+  label: string,
+  schema: Schema,
+  json: unknown
+): z.output<Schema> {
+  const parsed = schema.safeParse(json);
+  if (parsed.success) return parsed.data;
+  const [issue] = parsed.error.issues;
+  throw new TypeError(`${label} response was malformed at ${issue?.path.join(".") || "root"}: ${issue?.message}`);
+}
+
 export async function fetchJson<Schema extends z.ZodType>(
   label: string,
   url: string | URL,
   schema: Schema,
   init?: RequestInit
 ): Promise<z.output<Schema>> {
-  const parsed = schema.safeParse(await (await request(label, url, init)).json());
-  if (parsed.success) return parsed.data;
-  const [issue] = parsed.error.issues;
-  throw new Error(`${label} response was malformed at ${issue?.path.join(".") || "root"}: ${issue?.message}`);
+  return parseResponse(label, schema, await (await request(label, url, init)).json());
 }
 
 /** Resolves relative paths and sets the defined query parameters. */

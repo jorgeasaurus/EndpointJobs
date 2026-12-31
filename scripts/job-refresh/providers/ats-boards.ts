@@ -11,11 +11,10 @@ import {
   getPositiveInteger,
   inferWorkplace,
   normalizeEmploymentTypeLabel,
-  parseDateLike,
   parseWorkplace,
   stripHtml
 } from "../shared";
-import { flag, lenientList, names, nested, required, rows, text } from "../wire";
+import { date, flag, lenientList, names, nested, required, rows, text } from "../wire";
 
 const defaultGreenhouseBoards = [
   "jamf",
@@ -177,7 +176,6 @@ function accountName(slug: string) {
     .join(" ");
 }
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 
 const greenhouseJob = z.object({
   id: required, title: required, absolute_url: required, first_published: date, updated_at: date, content: text,
@@ -227,8 +225,7 @@ function withoutWorkplaceLookalikes(value: string) {
 
 const leverJob = z.object({
   id: required, text: required, hostedUrl: required, applyUrl: text, workplaceType: text,
-  createdAt: z.number().positive().pipe(z.coerce.date()).transform((value) => value.toISOString())
-    .optional().catch(undefined),
+  createdAt: date,
   categories: nested({ team: text, department: text, location: text, commitment: text }),
   descriptionPlain: text, description: text, additionalPlain: text, additional: text,
   lists: lenientList(z.object({ text, content: text }))

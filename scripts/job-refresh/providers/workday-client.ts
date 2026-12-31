@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { closingDate, parseResponse, publicationDate, timeLeft } from "../employer-snapshot";
+import { parseResponse, timeLeft } from "../http";
 import { cleanText, formatProviderError, getNonNegativeInteger, getPositiveInteger, stripHtml } from "../shared";
-import { required, rows, text, texts } from "../wire";
+import { required, rows, strictClosingDate, strictDate, text, texts } from "../wire";
 
 export class WorkdayThrottledError extends Error {}
 
@@ -27,7 +27,7 @@ async function requestWorkday(url: string, init: RequestInit, deadline: number):
   const throttleDelays = getThrottleDelays();
   const transientDelays = getTransientDelays();
 
-  while (true) {
+  for (;;) {
     const outcome = await attempt(url, init, deadline);
     switch (outcome.kind) {
       case "ok":
@@ -111,8 +111,9 @@ function isTimeoutCause(value: unknown, seen: Set<unknown>): boolean {
   if (typeof value !== "object" || value === null || seen.has(value)) return false;
   seen.add(value);
   const { code, name, cause, errors }: { code?: unknown; name?: unknown; cause?: unknown; errors?: unknown } = value;
-  const nested: unknown[] = Array.isArray(errors) ? [cause, ...errors] : [cause];
-  return timeoutCodes.has(code) || timeoutNames.has(name) || nested.some((entry) => isTimeoutCause(entry, seen));
+  const attempts: unknown[] = Array.isArray(errors) ? errors : [];
+  return timeoutCodes.has(code) || timeoutNames.has(name)
+    || [cause, ...attempts].some((entry) => isTimeoutCause(entry, seen));
 }
 
 /** Blank means no retries. Anything but a list of milliseconds means the default. */
@@ -178,8 +179,8 @@ const detailResponse = z.object({
     jobDescription: z.string().nullish().transform((html) => stripHtml(html ?? "").trim()),
     location: optionalText,
     additionalLocations: z.array(z.string()).nullish().transform((locations) => cleanList(locations ?? [])),
-    startDate: publicationDate,
-    endDate: closingDate,
+    startDate: strictDate,
+    endDate: strictClosingDate,
     canApply: z.boolean().nullish(),
     posted: z.boolean().nullish(),
     remoteType: optionalText,
@@ -215,7 +216,7 @@ export async function searchFirstPage(siteUrl: string, query: string) {
 export async function searchEveryPage(siteUrl: string, query: string, deadline: number) {
   const postings = new Map<string, Posting>();
   let reportedTotal: number | undefined;
-  while (true) {
+  for (;;) {
     const { jobPostings, total } = await searchPage(siteUrl, query, postings.size, deadline);
     for (const posting of parseStrictPostings(jobPostings)) {
       const { externalPath } = posting;

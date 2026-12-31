@@ -1,7 +1,6 @@
 import type { Job, Workplace } from "../../../src/types/job";
-import { toEmployerJob } from "../employer-snapshot";
 import type { ProviderAdapter } from "../provider";
-import { buildStableJobId, formatProviderError, normalizeSearchText, stripHtml, toEndpointJob } from "../shared";
+import { buildStableJobId, formatProviderError, normalizeSearchText, stripHtml, toEndpointJob, type Lifetime } from "../shared";
 import { linkedinCuratedListings, type LinkedInCuratedListing } from "./curated-linkedin-jobs";
 
 export type CuratedAvailabilityCheck = { requiredText: readonly [string, ...string[]] };
@@ -246,7 +245,10 @@ export function evaluateCuratedAvailability(
 
 function normalizeCuratedJob(job: CuratedJob, fetchedAt: Date) {
   const { title, company, location, workplace, postedAt, sourceUrl, description, salary } = job;
-  const candidate = {
+  const lifetime: Lifetime = job.kind === "live"
+    ? { kind: "capped", at: job.expiresAt, from: "fetched" }
+    : { kind: "posted" };
+  return toEndpointJob({
     id: buildStableJobId("curated", company, title, sourceUrl),
     title,
     company,
@@ -254,17 +256,14 @@ function normalizeCuratedJob(job: CuratedJob, fetchedAt: Date) {
     workplace,
     postedAt,
     fetchedAt,
+    lifetime,
     source: "Curated Jobs",
     sourceUrl,
     attributionLabel: company,
-    termsProfile: "seed" as const,
+    termsProfile: "seed",
     description,
-    salary: salary && { ...salary, currencySource: "source" as const },
+    salary: salary && { ...salary, currencySource: "source" },
     sourceTags: ["Curated", ...job.tags],
     employmentType: "Full-time"
-  };
-  switch (job.kind) {
-    case "live": return toEmployerJob(candidate, fetchedAt, job.expiresAt);
-    case "reviewed": return toEndpointJob(candidate);
-  }
+  });
 }

@@ -15,7 +15,7 @@ for (const [configured, days] of [["invalid", 45], ["0", 45], ["1.5", 45], ["7",
         attributionLabel: "Audit", termsProfile: "public-api" };
       const expected = (date) => new Date(new Date(date).getTime() + ${days} * 86400000).toISOString();
       assert.equal(toEndpointJob(candidate).staleAfter, expected(postedAt));
-      assert.equal(toEndpointJob({ ...candidate, staleAfter: "2026-09-12T00:00:00.000Z" }).staleAfter,
+      assert.equal(toEndpointJob({ ...candidate, lifetime: { kind: "closes", at: "2026-09-12T00:00:00.000Z" } }).staleAfter,
         "2026-09-12T00:00:00.000Z");
       process.env.JOB_AMAZON_QUERIES = "Intune";
       globalThis.fetch = async () => Response.json({jobs: [{id: "audit", title: candidate.title,

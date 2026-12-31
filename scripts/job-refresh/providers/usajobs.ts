@@ -1,10 +1,9 @@
 import { z } from "zod";
 
-import { clean, oneOrMany, positive, section } from "../board-wire";
 import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { clampDigits, collectSearchPages, openAfter } from "../search-pages";
+import { clampDigits, collectSearchPages } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
@@ -15,7 +14,7 @@ import {
   normalizeSalary,
   parseDateLike
 } from "../shared";
-import { rows, text } from "../wire";
+import { clean, nested, oneOrMany, positive, rawDate, rows, text } from "../wire";
 
 const defaultQueries = [
   "endpoint management",
@@ -40,9 +39,9 @@ const place = z.object({ LocationName: text, CityName: text, CountrySubDivisionC
 
 const payRange = z.object({ MinimumRange: pay, MaximumRange: pay, RateIntervalCode: clean, Description: clean });
 
-const details = section({
+const details = nested({
   JobSummary: clean, MajorDuties: clean, Requirements: clean, KeyRequirements: oneOrMany(clean), Education: clean,
-  Evaluations: clean, OtherInformation: clean, WhoMayApply: section({ Name: text }), LowGrade: grade, HighGrade: grade,
+  Evaluations: clean, OtherInformation: clean, WhoMayApply: nested({ Name: text }), LowGrade: grade, HighGrade: grade,
   RemoteIndicator: remote
 });
 
@@ -51,8 +50,8 @@ const posting = z.object({
   PositionLocationDisplay: clean, PositionLocation: oneOrMany(place), OrganizationName: clean, DepartmentName: clean,
   JobCategory: labels, JobGrade: labels, PositionSchedule: labels, PositionOfferingType: labels,
   QualificationSummary: clean, PositionRemuneration: oneOrMany(payRange), RemoteIndicator: remote,
-  PublicationStartDate: text, PositionStartDate: text, ApplicationCloseDate: text, PositionEndDate: text,
-  PositionFormattedDescription: oneOrMany(z.object({ Content: clean })), UserArea: section({ Details: details })
+  PublicationStartDate: rawDate, PositionStartDate: rawDate, ApplicationCloseDate: rawDate, PositionEndDate: rawDate,
+  PositionFormattedDescription: oneOrMany(z.object({ Content: clean })), UserArea: nested({ Details: details })
 });
 
 type Posting = z.output<typeof posting>;
@@ -77,7 +76,7 @@ const searchItem = z.object({ MatchedObjectId: text, MatchedObjectDescriptor: po
       location,
       workplace: isRemote(raw) ? "Remote" : inferWorkplace(location, description),
       postedAt: parseDateLike(raw.PublicationStartDate ?? raw.PositionStartDate),
-      staleAfter: parseDateLike(raw.ApplicationCloseDate ?? raw.PositionEndDate),
+      lifetime: { kind: "closes", at: parseDateLike(raw.ApplicationCloseDate ?? raw.PositionEndDate) },
       source: "USAJOBS",
       sourceUrl,
       applyUrl: raw.ApplyURI.map(cleanUrl).find(Boolean),
@@ -128,7 +127,7 @@ function annualSalary({ PositionRemuneration }: Posting) {
 }
 
 const searchPage = z.object({
-  SearchResult: z.object({ SearchResultItems: rows(searchItem), UserArea: section({ NumberOfPages: text }) })
+  SearchResult: z.object({ SearchResultItems: rows(searchItem), UserArea: nested({ NumberOfPages: text }) })
 });
 
 function getCredentials() {
@@ -170,7 +169,7 @@ export const usaJobsProvider: ProviderAdapter<"usajobs"> = {
           { headers }
         );
         return {
-          candidates: openAfter(SearchResultItems, fetchedAt),
+          candidates: SearchResultItems,
           hasMore: page < clampDigits(UserArea.NumberOfPages, 1, 1, maxPages)
         };
       }

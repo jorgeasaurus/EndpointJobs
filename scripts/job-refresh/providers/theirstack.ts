@@ -22,21 +22,19 @@ import {
   getNonNegativeInteger,
   getPositiveInteger,
   normalizeFirstEmploymentType,
-  normalizeSalary,
-  parseDateLike
+  normalizeSalary
 } from "../shared";
-import { amount, flag, lenientList, required, rows, text, texts } from "../wire";
-import { dateText, nestedOrList } from "../paid-wire";
+import { amount, date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
 
 const theirStackJob = z.object({
   id: required, job_title: required, company: text, company_domain: text,
-  company_object: nestedOrList({ name: text, domain: text, technology_names: texts, technology_slugs: texts }),
+  company_object: nested({ name: text, domain: text, technology_names: texts, technology_slugs: texts }),
   location: text, short_location: text, long_location: text, city: text, cities: texts,
   state_code: text, country: text, country_code: text,
   locations: lenientList(z.object({
     display_name: text, name: text, state: text, state_code: text, country_name: text, country_code: text
   })),
-  date_posted: dateText, date_reposted: dateText, discovered_at: dateText, closed_at: dateText,
+  date_posted: date, date_reposted: date, discovered_at: date, closed_at: date,
   description: text, final_url: text, url: text, source_url: text, remote: flag, hybrid: flag,
   employment_statuses: texts, min_annual_salary: amount, max_annual_salary: amount,
   min_annual_salary_usd: amount, max_annual_salary_usd: amount, salary_currency: text, salary_string: text,
@@ -62,8 +60,8 @@ function toCandidate(raw: TheirStackJob): SourceCandidate {
     title: cleanText(raw.job_title),
     company: cleanText(raw.company ?? raw.company_object.name),
     location: jobLocation(raw),
-    workplace: raw.remote ? "Remote" : raw.hybrid ? "Hybrid" : undefined,
-    postedAt: [raw.date_posted, raw.date_reposted, raw.discovered_at].map(parseDateLike).find(Boolean),
+    workplace: raw.remote ? "Remote" : hybridWorkplace(raw),
+    postedAt: raw.date_posted ?? raw.date_reposted ?? raw.discovered_at,
     source: "TheirStack",
     sourceUrl: [raw.final_url, raw.url, raw.source_url].map(cleanUrl).find(Boolean),
     attributionLabel: "TheirStack",
@@ -85,6 +83,10 @@ function toCandidate(raw: TheirStackJob): SourceCandidate {
     seniority: seniorities.get(raw.seniority?.trim().toLowerCase() ?? ""),
     employmentType: normalizeFirstEmploymentType(raw.employment_statuses)
   };
+}
+
+function hybridWorkplace({ hybrid }: TheirStackJob) {
+  return hybrid ? "Hybrid" : undefined;
 }
 
 function jobSalary(raw: TheirStackJob) {
@@ -171,7 +173,7 @@ function searchTheirStack({ url, fetchedAt }: ProviderFetchContext, companyNames
           company_name_or: companyNames
         })
       });
-      const isClosed = ({ closed_at }: TheirStackJob) => new Date(closed_at ?? "") <= fetchedAt;
+      const isClosed = ({ closed_at }: TheirStackJob) => closed_at !== undefined && new Date(closed_at) <= fetchedAt;
       return data.filter((job) => !isClosed(job)).map(toCandidate);
     }
   });

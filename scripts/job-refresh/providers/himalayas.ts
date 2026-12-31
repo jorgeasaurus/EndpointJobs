@@ -1,10 +1,9 @@
 import { z } from "zod";
 
-import { clean, oneOrMany, positive, requiredClean } from "../board-wire";
 import type { SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { collectSearchPages, openAfter, remoteBoardQueries } from "../search-pages";
+import { collectSearchPages, remoteBoardQueries } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
@@ -15,7 +14,7 @@ import {
   normalizeSalary,
   parseDateLike
 } from "../shared";
-import { lenientList, rows, text, texts } from "../wire";
+import { clean, lenientList, oneOrMany, positive, requiredClean, rows, text, texts } from "../wire";
 
 /** Unix seconds or milliseconds, as a number or digits, or a date string. */
 const timestamp = z.union([
@@ -24,8 +23,7 @@ const timestamp = z.union([
   z.string().transform(parseDateLike)
 ]).transform((value) => {
   if (typeof value !== "number") return value;
-  const date = new Date(value < 1e12 ? value * 1000 : value);
-  return value > 0 && !Number.isNaN(date.getTime()) ? date.toISOString() : undefined;
+  return value > 0 ? parseDateLike(value < 1e12 ? value * 1000 : value) : undefined;
 }).optional().catch(undefined);
 
 const place = z.union([
@@ -49,7 +47,7 @@ const himalayasJob = z.object({
     location,
     workplace: "Remote",
     postedAt: raw.pubDate,
-    staleAfter: raw.expiryDate,
+    lifetime: { kind: "closes", at: raw.expiryDate },
     source: "Himalayas",
     sourceUrl,
     applyUrl,
@@ -94,7 +92,7 @@ export const himalayasProvider: ProviderAdapter<"himalayas"> = {
         buildUrl(url, { q: query, sort: "recent", limit: 20, page }),
         z.object({ jobs: rows(himalayasJob) })
       );
-      return { candidates: openAfter(jobs, fetchedAt), hasMore: false };
+      return { candidates: jobs, hasMore: false };
     }
   })
 };

@@ -9,10 +9,9 @@ import {
   cleanUrl,
   formatSlugLabel,
   fullAmountSalary,
-  normalizeEmploymentTypeLabel,
-  parseDateLike
+  normalizeEmploymentTypeLabel
 } from "../shared";
-import { flag, lenientList, nested, required, rows, text, texts } from "../wire";
+import { date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
 import { eachBoard } from "./ats-boards";
 
 const defaultRecruiteeAccounts = [
@@ -25,7 +24,6 @@ const defaultRecruiteeAccounts = [
   "entyre"
 ];
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 const prose = text.transform((value) => value?.trim() ? value : undefined);
 const numeric = z.coerce.number().positive().optional().catch(undefined);
 
@@ -65,7 +63,7 @@ function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandida
     location: places.length > 1 ? [...new Set(places)].join("; ") : cleanText(raw.location) || places[0],
     workplace: offeredWorkplace(raw),
     postedAt: raw.published_at ?? raw.created_at ?? raw.updated_at,
-    lifetime: { kind: "capped", at: raw.close_at },
+    lifetime: { kind: "capped", at: raw.close_at, from: "posted" },
     source: "Recruitee",
     sourceUrl,
     applyUrl: raw.careers_apply_url,
@@ -77,7 +75,8 @@ function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandida
     ],
     haystackParts: [raw.country_code, ...places],
     salary: raw.salary,
-    employmentType: normalizeEmploymentTypeLabel(raw.employment_type_code)
+    employmentType: normalizeEmploymentTypeLabel(raw.employment_type_code),
+    finish: (job) => ({ ...job, expiresAt: job.staleAfter })
   }];
 }
 

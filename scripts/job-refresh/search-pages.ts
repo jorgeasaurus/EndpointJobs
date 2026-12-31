@@ -31,11 +31,6 @@ export function clampDigits(value: string | undefined, fallback: number, minimum
   return /^\s*\d+\s*$/.test(value ?? "") ? Math.min(maximum, Math.max(minimum, Number(value))) : fallback;
 }
 
-/** Drops listings whose source says they have closed. */
-export function openAfter(candidates: SourceCandidate[], fetchedAt: Date) {
-  return candidates.filter(({ staleAfter }) => !staleAfter || new Date(staleAfter) > fetchedAt);
-}
-
 /** Boards that stop when throttled also stop on a failure that only mentions 429, such as a relayed gateway error. */
 function rethrowThrottling(label: string, policy: FailurePolicy, error: unknown): never {
   const detail = formatProviderError(error);

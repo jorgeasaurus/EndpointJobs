@@ -7,10 +7,9 @@ import {
   buildProviderJobId,
   cleanText,
   getCsvConfig,
-  parseDateLike,
   stripHtml
 } from "../shared";
-import { names, nativeId, required, rows, text, texts } from "../wire";
+import { date, names, nativeId, required, rows, text, texts } from "../wire";
 import { workdayProvider } from "./workday";
 
 const defaultAmazonQueries = [
@@ -22,7 +21,6 @@ const defaultAmazonQueries = [
   "end user computer"
 ];
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 
 const amazonJob = z.object({
   id: required, title: required, job_path: required, company_name: text, location: text, normalized_location: text,

@@ -14,10 +14,9 @@ import {
   getPositiveInteger,
   isEndpointRelevant,
   normalizeEmploymentTypeLabel,
-  normalizeSearchText,
-  parseDateLike
+  normalizeSearchText
 } from "../shared";
-import { flag, nested, required, rows, text } from "../wire";
+import { date, flag, nested, required, rows, text } from "../wire";
 import { eachBoard, requiredList } from "./ats-boards";
 
 const defaultCompanies = ["Continental", "BoschGroup"];
@@ -37,9 +36,7 @@ const defaultQueries = [
   "digital workplace"
 ];
 const pageSize = 100;
-const staleDays = getJobStaleDays();
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 const label = z.object({ label: text }).optional().catch(undefined);
 
 // Fields stay optional so that a sparse detail never blanks what the listing said.
@@ -81,7 +78,7 @@ async function searchPostings(postingsUrl: string, company: string, query: strin
 }
 
 function isStale({ releasedDate }: SmartPosting, fetchedAt: Date) {
-  return releasedDate !== undefined && addDays(new Date(releasedDate), staleDays) < fetchedAt;
+  return releasedDate !== undefined && addDays(new Date(releasedDate), getJobStaleDays()) < fetchedAt;
 }
 
 /** Details cost one request each, so only listings that could be published get one. */

@@ -22,33 +22,31 @@ import {
   summarize,
   toArray
 } from "../shared";
-import { flag, lenientList, required, rows, text } from "../wire";
-import { dateText, nestedOrList } from "../paid-wire";
+import { flag, lenientList, nested, oneOrMany, rawDate, required, text } from "../wire";
 import { rapidApiHeaders, workplaceMentionedIn } from "./rapidapi";
 
 const maxPageSize = 10;
 const refreshesPerMonth = 31;
 
-const oneOrMany = z.unknown().optional().transform((value) => toArray(value));
-const labels = oneOrMany.pipe(rows(required));
+const labels = oneOrMany(required);
 const money = z.union([z.number(), z.string().transform((value) => Number(value.replace(/[$,]/g, "")))])
   .pipe(z.number()).optional().catch(undefined);
 
-const firstPosting = oneOrMany.transform((postings) => postings.find(Boolean));
+const firstPosting = z.unknown().optional().transform((value) => toArray(value).find(Boolean));
 
-const structuredPosting = nestedOrList({
-  title: text, url: text, description: text, datePosted: dateText, validThrough: dateText, salaryCurrency: text,
+const structuredPosting = nested({
+  title: text, url: text, description: text, datePosted: rawDate, validThrough: rawDate, salaryCurrency: text,
   employmentType: labels,
-  baseSalary: nestedOrList({ currency: text, value: nestedOrList({ minValue: money, maxValue: money }) }),
-  hiringOrganization: nestedOrList({ name: text }),
-  jobLocation: oneOrMany.pipe(rows(z.object({
+  baseSalary: nested({ currency: text, value: nested({ minValue: money, maxValue: money }) }),
+  hiringOrganization: nested({ name: text }),
+  jobLocation: oneOrMany(z.object({
     name: text,
-    address: nestedOrList({ addressLocality: text, addressRegion: text, addressCountry: text })
-  })))
+    address: nested({ addressLocality: text, addressRegion: text, addressCountry: text })
+  }))
 });
 
 const dailyJob = z.object({
-  portal: text, source: text, dateCreated: dateText, dateExpired: dateText, dateActive: dateText, isDirect: flag,
+  portal: text, source: text, dateCreated: rawDate, dateExpired: rawDate, dateActive: rawDate, isDirect: flag,
   minSalary: money, maxSalary: money, title: text, company: text, countryCode: text, state: text, city: text,
   industry: text, department: text, occupation: text, skills: labels, careerLevel: labels,
   workPlace: labels, workType: labels, contractType: labels,
@@ -64,7 +62,7 @@ type DailyJob = z.output<typeof dailyJob>;
  */
 const namesJob = z.object({
   title: flag, company: flag, url: flag, applyUrl: flag, externalApplyUrl: flag, jobUrl: flag,
-  jsonLD: firstPosting.pipe(nestedOrList({ title: flag, url: flag, hiringOrganization: nestedOrList({ name: flag }) }))
+  jsonLD: firstPosting.pipe(nested({ title: flag, url: flag, hiringOrganization: nested({ name: flag }) }))
 }).refine(({ jsonLD, ...raw }) =>
   [raw.title, jsonLD.title].some(Boolean)
   && [raw.company, jsonLD.hiringOrganization.name].some(Boolean)
@@ -88,7 +86,7 @@ function toCandidate(raw: DailyJob): SourceCandidate {
     location,
     workplace: workplaceMentionedIn([...raw.workPlace, location, jsonLD.description]),
     postedAt: [jsonLD.datePosted, raw.dateActive, raw.dateCreated].map(parseDateLike).find(Boolean),
-    staleAfter: parseDateLike(raw.dateExpired ?? jsonLD.validThrough),
+    lifetime: { kind: "closes", at: parseDateLike(raw.dateExpired ?? jsonLD.validThrough) },
     source: "RapidAPI Daily International Jobs",
     sourceUrl,
     attributionLabel: "Daily International Jobs via RapidAPI",
@@ -106,11 +104,6 @@ function toCandidate(raw: DailyJob): SourceCandidate {
     salary: jobSalary(raw),
     employmentType: normalizeFirstEmploymentType([...jsonLD.employmentType, ...raw.workType, ...raw.contractType])
   };
-}
-
-/** Compares instants, because the ISO text of a year above 9999 sorts before this year's. */
-function isOpen({ staleAfter }: SourceCandidate, fetchedAt: Date) {
-  return !staleAfter || new Date(staleAfter) > fetchedAt;
 }
 
 function jobLocation({ city, state, countryCode, jsonLD }: DailyJob) {
@@ -245,8 +238,7 @@ async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
     try {
       const found = await client.fetch(pageUrl(url, fetchedAt, search));
       succeeded += 1;
-      const open = found.map(toCandidate).filter((candidate) => isOpen(candidate, fetchedAt));
-      jobs.push(...open.map((candidate) => publish(candidate, fetchedAt)));
+      jobs.push(...found.map((raw) => publish(toCandidate(raw), fetchedAt)));
       console.log(`Fetched ${found.length} raw jobs from ${label}`);
       if (found.length > 0 && search.page < search.maxPages) queue.unshift({ ...search, page: search.page + 1 });
     } catch (error) {

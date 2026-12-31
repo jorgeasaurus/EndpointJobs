@@ -13,7 +13,8 @@ export function addDays(value: Date, days: number) {
   return new Date(value.getTime() + days * dayMs);
 }
 
-export function parseDateLike(value: string | undefined) {
+/** Reads date text or epoch milliseconds. */
+export function parseDateLike(value: string | number | undefined) {
   const parsed = new Date(value || Number.NaN);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
