@@ -67,3 +67,24 @@ test("Recruitee keeps jobs with well-formed three-letter currency codes", async 
   });
   assert.match(jobs[0]?.salary?.label ?? "", /ZZZ/);
 });
+
+test("Recruitee cleans the slug it builds a posting URL from and drops offers without one", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    offers: [" the slug ", "r&amp;d-lead", "  "].map((slug) => ({
+      id: 123, slug, title: "Endpoint Engineer", status: "published", published_at: "2026-07-10T00:00:00.000Z"
+    }))
+  }));
+  const originalEnv = { ...process.env };
+  process.env.JOB_RECRUITEE_ACCOUNTS = "example";
+  t.after(() => restoreProcessEnv(originalEnv));
+
+  const jobs = await recruiteeProvider.fetchJobs({
+    url: recruiteeProvider.defaultUrl,
+    fetchedAt: new Date("2026-07-14T12:00:00.000Z")
+  });
+
+  assert.deepEqual(jobs.map((job) => job?.sourceUrl), [
+    "https://example.recruitee.com/o/the%20slug",
+    "https://example.recruitee.com/o/r%26d-lead"
+  ]);
+});

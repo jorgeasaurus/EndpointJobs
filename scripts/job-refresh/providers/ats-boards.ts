@@ -1,100 +1,21 @@
-import type { Job } from "../../../src/types/job";
+import { z } from "zod";
+
+import { collectJobs, type SourceCandidate } from "../collect";
+import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
-  addDays,
-  getJobStaleDays,
-  toEndpointJob,
   cleanText,
   cleanUrl,
+  formatProviderError,
   getCsvConfig,
   getPositiveInteger,
-  getString,
   inferWorkplace,
   normalizeEmploymentTypeLabel,
-  stripHtml,
+  parseDateLike,
+  parseWorkplace,
+  stripHtml
 } from "../shared";
-
-type GreenhouseJob = {
-  id?: string | number;
-  title?: string;
-  updated_at?: string;
-  first_published?: string;
-  location?: {
-    name?: string;
-  };
-  absolute_url?: string;
-  content?: string;
-  departments?: Array<{ name?: string }>;
-  offices?: Array<{ name?: string; location?: string }>;
-};
-
-type LeverJob = {
-  id?: string;
-  text?: string;
-  hostedUrl?: string;
-  applyUrl?: string;
-  createdAt?: number;
-  categories?: {
-    team?: string;
-    department?: string;
-    location?: string;
-    commitment?: string;
-  };
-  description?: string;
-  descriptionPlain?: string;
-  lists?: Array<{ text?: string; content?: string }>;
-  additional?: string;
-  additionalPlain?: string;
-  workplaceType?: string;
-};
-
-type AshbyJob = {
-  id?: string;
-  title?: string;
-  department?: string;
-  team?: string;
-  employmentType?: string;
-  location?: string;
-  publishedAt?: string;
-  isRemote?: boolean;
-  workplaceType?: string;
-  jobUrl?: string;
-  applyUrl?: string;
-  descriptionHtml?: string;
-  descriptionPlain?: string;
-};
-
-type WorkableLocation = {
-  city?: string;
-  region?: string;
-  country?: string;
-  workplace?: string;
-};
-
-type WorkableJob = {
-  id?: string | number;
-  shortcode?: string;
-  title?: string;
-  location?: WorkableLocation;
-  department?: string | string[];
-  type?: string;
-  employment_type?: string;
-  published?: string;
-  published_on?: string;
-  remote?: boolean;
-  workplace?: string;
-  description?: string;
-  requirements?: string;
-  benefits?: string;
-  url?: string;
-};
-
-type WorkableAccount = {
-  name: string;
-  slug: string;
-};
-
-const staleDays = getJobStaleDays();
+import { flag, lenientList, names, nested, required, rows, text } from "../wire";
 
 const defaultGreenhouseBoards = [
   "jamf",
@@ -205,733 +126,330 @@ const defaultAshbyBoards = [
   "temporal"
 ];
 
-const defaultWorkableAccounts: WorkableAccount[] = [
-  { name: "BKF Engineers", slug: "bkfengineers" }
-];
+// Only names that title-casing the slug would get wrong.
+const accountNames = new Map([
+  ["a16z", "Andreessen Horowitz"],
+  ["andurilindustries", "Anduril"],
+  ["applied", "Applied Intuition"],
+  ["archer56", "Archer"],
+  ["boxinc", "Box"],
+  ["brightonjones", "Brighton Jones"],
+  ["cylake-inc", "Cylake"],
+  ["doordashusa", "DoorDash"],
+  ["drweng", "DRW"],
+  ["elevenlabs", "ElevenLabs"],
+  ["ent-security", "Ent"],
+  ["feldinc", "Feld Entertainment"],
+  ["hellofresh", "HelloFresh"],
+  ["jumpcloud", "JumpCloud"],
+  ["keepersecurity", "Keeper Security"],
+  ["kymeratherapeutics", "Kymera Therapeutics"],
+  ["langchain", "LangChain"],
+  ["matchgroup", "Match Group"],
+  ["mongodb", "MongoDB"],
+  ["mrbeastyoutube", "MrBeast"],
+  ["obsidiansecurity", "Obsidian Security"],
+  ["openai", "OpenAI"],
+  ["pagerduty", "PagerDuty"],
+  ["riotgames", "Riot Games"],
+  ["rocketlab", "Rocket Lab"],
+  ["scaleai", "Scale AI"],
+  ["snorkelai", "Snorkel AI"],
+  ["sonyinteractiveentertainmentglobal", "PlayStation"],
+  ["sumup", "SumUp"],
+  ["thetradedesk", "The Trade Desk"],
+  ["wizinc", "Wiz"]
+]);
+
+// Title-casing gets these right, but only from lower case, and an operator may write "OKTA".
+const titleCasedAccounts = new Set([
+  "anthropic", "automox", "cohere", "commvault", "cursor", "databricks", "datadog", "elastic", "instacart", "jamf",
+  "kaseya", "life360", "lyft", "okta", "perplexity", "robinhood", "samsara", "stripe", "tanium", "verkada",
+  "watershed", "zscaler"
+]);
+
+function accountName(slug: string) {
+  const key = slug.toLowerCase();
+  return accountNames.get(key) ?? (titleCasedAccounts.has(key) ? key : slug)
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+const date = z.string().transform(parseDateLike).optional().catch(undefined);
+
+const greenhouseJob = z.object({
+  id: required, title: required, absolute_url: required, first_published: date, updated_at: date, content: text,
+  location: nested({ name: text }), departments: names, offices: lenientList(z.object({ name: text, location: text }))
+});
+
+function greenhouseCandidate(raw: z.output<typeof greenhouseJob>, board: string): SourceCandidate {
+  const title = cleanText(raw.title);
+  const company = accountName(board);
+  const location = cleanText(raw.location.name);
+  const description = stripHtml(raw.content ?? "");
+  const sourceTags = [...raw.departments, ...raw.offices.flatMap((office) => [office.name, office.location])]
+    .map(cleanText);
+  const evidence = withoutWorkplaceLookalikes([title, company, ...sourceTags, description].join(" "));
+
+  return {
+    id: `greenhouse-${board}-${raw.id}`,
+    title,
+    company,
+    location,
+    workplace: locationWorkplace(location)
+      ?? parseWorkplace(description.match(/#LI-(Hybrid|Remote|Onsite)\b/i)?.[1])
+      ?? inferWorkplace(location, evidence),
+    postedAt: raw.first_published ?? raw.updated_at,
+    source: "Greenhouse",
+    sourceUrl: raw.absolute_url,
+    attributionLabel: `Greenhouse / ${company}`,
+    termsProfile: "public-api",
+    description,
+    descriptionFormat: "text",
+    sourceTags
+  };
+}
+
+/** Reads a marker such as "Boston, MA (Hybrid)"; the most office-bound one wins. */
+function locationWorkplace(location: string) {
+  const markers = [/\bon[\s-]?site\b/i, /\bhybrid\b/i, /\bremote\b/i].map((marker) => location.match(marker)?.[0]);
+  return parseWorkplace(markers.find(Boolean));
+}
+
+/** Drops "hybrid" and "remote" where they describe Exchange topology or the work itself, not where it is done. */
+function withoutWorkplaceLookalikes(value: string) {
+  return value
+    .replace(/\bExchange\s*\((?:on[ -]premis(?:e|es)|online|server|hybrid|[\s,/-])+\)/gi, "Exchange")
+    .replace(/\bremote\s+(?:(?:IT|technical)\s+)?support\b|\bremote\s+production\s+locations\b/gi, "offsite support");
+}
+
+const leverJob = z.object({
+  id: required, text: required, hostedUrl: required, applyUrl: text, workplaceType: text,
+  createdAt: z.number().positive().pipe(z.coerce.date()).transform((value) => value.toISOString())
+    .optional().catch(undefined),
+  categories: nested({ team: text, department: text, location: text, commitment: text }),
+  descriptionPlain: text, description: text, additionalPlain: text, additional: text,
+  lists: lenientList(z.object({ text, content: text }))
+});
+
+function leverCandidate(raw: z.output<typeof leverJob>, account: string): SourceCandidate {
+  const company = accountName(account);
+  const { team, department, location, commitment } = raw.categories;
+  const lists = raw.lists.map((list) => [list.text, list.content].join(" ")).join(" ");
+
+  return {
+    id: `lever-${account}-${raw.id}`,
+    title: raw.text,
+    company,
+    location,
+    postedAt: raw.createdAt,
+    lifetime: { kind: "fetched" },
+    source: "Lever",
+    sourceUrl: raw.hostedUrl,
+    applyUrl: raw.applyUrl,
+    attributionLabel: `Lever / ${company}`,
+    termsProfile: "public-api",
+    description: [raw.descriptionPlain, raw.description, lists, raw.additionalPlain, raw.additional].join(" "),
+    sourceTags: [team, department, commitment, raw.workplaceType],
+    employmentType: commitment
+  };
+}
+
+const ashbyJob = z.object({
+  id: required, title: required, jobUrl: required, applyUrl: text, department: text, team: text,
+  employmentType: text, location: text, publishedAt: date, isRemote: flag, workplaceType: text,
+  descriptionPlain: text, descriptionHtml: text
+});
+
+function ashbyCandidate(raw: z.output<typeof ashbyJob>, board: string): SourceCandidate {
+  const company = accountName(board);
+
+  return {
+    id: `ashby-${board}-${raw.id}`,
+    title: raw.title,
+    company,
+    location: raw.location,
+    workplace: parseWorkplace(raw.workplaceType) ?? (raw.isRemote ? "Remote" : undefined),
+    postedAt: raw.publishedAt,
+    lifetime: { kind: "fetched" },
+    source: "Ashby",
+    sourceUrl: raw.jobUrl,
+    applyUrl: raw.applyUrl,
+    attributionLabel: `Ashby / ${company}`,
+    termsProfile: "public-api",
+    description: raw.descriptionPlain ?? raw.descriptionHtml,
+    sourceTags: [raw.department, raw.team, raw.employmentType, raw.workplaceType],
+    employmentType: normalizeEmploymentTypeLabel(raw.employmentType)
+  };
+}
+
+type WorkableAccount = { name: string; slug: string };
+
+const shortcodeOf = ({ shortcode, id }: { shortcode?: string; id?: string }) => cleanText(shortcode ?? id);
+
+// Fields stay optional so that a sparse detail never blanks what the listing said.
+const workableJob = z.object({
+  id: required.optional().catch(undefined), shortcode: text, title: required, url: text, published: date,
+  location: z.object({ city: text, region: text, country: text, workplace: text }).optional().catch(undefined),
+  department: z.union([z.array(text).transform((parts) => parts.join("; ")), text]),
+  type: text, workplace: text, remote: z.boolean().optional().catch(undefined),
+  description: text, requirements: text, benefits: text
+}).refine(shortcodeOf, "names no job");
+type WorkableJob = z.output<typeof workableJob>;
+
+// A bare array has always read as an account with no openings.
+const workablePage = z.object({ results: lenientList(workableJob), nextPage: text })
+  .or(z.array(z.unknown()).transform(() => ({ results: [], nextPage: undefined })));
+
+/** Reads a "slug" or "Display Name|slug" entry; only the first bar separates. */
+function workableAccount(entry: string): WorkableAccount {
+  const [first = "", ...rest] = entry.split("|");
+  const isNamed = rest.length > 0;
+  const label = cleanText(first);
+  const slug = cleanText(isNamed ? rest.join("|") : first).toLowerCase();
+  if (!slug || !label) throw new Error(`Invalid JOB_WORKABLE_ACCOUNTS entry: ${entry}`);
+  return { name: isNamed ? label : accountName(slug), slug };
+}
+
+async function fetchWorkableListings(baseUrl: string, slug: string) {
+  const maxPages = getPositiveInteger(process.env.JOB_WORKABLE_MAX_PAGES, 25);
+  const url = buildUrl(baseUrl, {}, `${encodeURIComponent(slug)}/jobs`);
+  const listings: WorkableJob[] = [];
+  const seenTokens = new Set<string>();
+  let token: string | undefined;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const { results, nextPage } = await fetchJson(`Workable ${slug}`, url, workablePage, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+    listings.push(...results);
+    if (!nextPage) return listings;
+    if (seenTokens.has(nextPage)) throw new Error("repeated pagination token");
+    seenTokens.add(nextPage);
+    token = nextPage;
+  }
+
+  throw new Error(`incomplete after ${maxPages} pages`);
+}
+
+async function withWorkableDetail(listing: WorkableJob, slug: string) {
+  if (process.env.JOB_WORKABLE_FETCH_DETAILS === "false") return listing;
+  const shortcode = shortcodeOf(listing);
+  const baseUrl = process.env.JOB_WORKABLE_DETAIL_API_URL ?? "https://apply.workable.com/api/v1/accounts";
+  const path = `${encodeURIComponent(slug)}/jobs/${encodeURIComponent(shortcode)}`;
+
+  try {
+    return { ...listing, ...await fetchJson("Workable detail", buildUrl(baseUrl, {}, path), workableJob) };
+  } catch (error) {
+    console.warn(`Skipping Workable/${slug}/${shortcode} detail: ${formatProviderError(error)}`);
+    return listing;
+  }
+}
+
+function workableCandidate(raw: WorkableJob, { name, slug }: WorkableAccount): SourceCandidate {
+  const shortcode = shortcodeOf(raw);
+  const { city, region, country, workplace } = raw.location ?? {};
+  const employmentType = normalizeEmploymentTypeLabel(raw.type);
+
+  return {
+    id: `workable-${slug}-${shortcode}`,
+    title: raw.title,
+    company: name,
+    location: [city, region, country].map(cleanText).filter(Boolean).join(", "),
+    workplace: parseWorkplace(raw.workplace ?? workplace) ?? (raw.remote ? "Remote" : undefined),
+    postedAt: raw.published,
+    lifetime: { kind: "fetched" },
+    source: "Workable",
+    sourceUrl: cleanUrl(raw.url)
+      ?? `https://apply.workable.com/${encodeURIComponent(slug)}/j/${encodeURIComponent(shortcode)}/`,
+    attributionLabel: `Workable / ${name}`,
+    termsProfile: "public-api",
+    description: [raw.description, raw.requirements, raw.benefits].join(" "),
+    sourceTags: [raw.department, employmentType, raw.workplace, workplace],
+    employmentType
+  };
+}
+
+async function loadWorkableAccount(baseUrl: string, account: WorkableAccount) {
+  const candidates: SourceCandidate[] = [];
+  for (const listing of await fetchWorkableListings(baseUrl, account.slug)) {
+    candidates.push(workableCandidate(await withWorkableDetail(listing, account.slug), account));
+  }
+  return candidates;
+}
+
+/** Reads a list setting. One holding only separators is a mistake, not a request for nothing. */
+export function requiredList(envKey: string, fallback: string[]) {
+  const values = getCsvConfig(envKey, fallback);
+  if (values.length === 0) throw new Error(`${envKey} is set but lists nothing`);
+  return values;
+}
+
+type LoadBoard = (url: string, board: string, fetchedAt: Date) => Promise<SourceCandidate[]>;
+
+/** Collects one public board per employer slug; a broken board never costs the others. */
+export function eachBoard(
+  label: string,
+  envKey: string,
+  boards: string[],
+  load: LoadBoard
+): ProviderAdapter["fetchJobs"] {
+  return async ({ url, fetchedAt }) => collectJobs({
+    label,
+    fetchedAt,
+    targets: requiredList(envKey, boards),
+    describe: (board) => board,
+    onFailure: { kind: "skip" },
+    load: (board) => load(url, board, fetchedAt)
+  });
+}
 
 export const atsBoardProviders = [
   {
     id: "greenhouse",
     displayName: "Greenhouse",
     defaultUrl: "https://boards-api.greenhouse.io/v1/boards",
-    fetchJobs: ({ url, fetchedAt }) => fetchGreenhouseJobs(url, fetchedAt)
+    fetchJobs: eachBoard("Greenhouse", "JOB_GREENHOUSE_BOARDS", defaultGreenhouseBoards, async (baseUrl, board) => {
+      const url = buildUrl(baseUrl, { content: "true" }, `${encodeURIComponent(board)}/jobs`);
+      const { jobs } = await fetchJson(`Greenhouse ${board}`, url, z.object({ jobs: rows(greenhouseJob) }));
+      return jobs.map((raw) => greenhouseCandidate(raw, board));
+    })
   },
   {
     id: "lever",
     displayName: "Lever",
     defaultUrl: "https://api.lever.co/v0/postings",
-    fetchJobs: ({ url, fetchedAt }) => fetchLeverJobs(url, fetchedAt)
+    fetchJobs: eachBoard("Lever", "JOB_LEVER_COMPANIES", defaultLeverCompanies, async (baseUrl, company) => {
+      const url = buildUrl(baseUrl, { mode: "json" }, encodeURIComponent(company));
+      const jobs = await fetchJson(`Lever ${company}`, url, rows(leverJob));
+      return jobs.map((raw) => leverCandidate(raw, company));
+    })
   },
   {
     id: "ashby",
     displayName: "Ashby",
     defaultUrl: "https://api.ashbyhq.com/posting-api/job-board",
-    fetchJobs: ({ url, fetchedAt }) => fetchAshbyJobs(url, fetchedAt)
+    fetchJobs: eachBoard("Ashby", "JOB_ASHBY_BOARDS", defaultAshbyBoards, async (baseUrl, board) => {
+      const url = buildUrl(baseUrl, {}, encodeURIComponent(board));
+      const { jobs } = await fetchJson(`Ashby ${board}`, url, z.object({ jobs: rows(ashbyJob) }));
+      return jobs.map((raw) => ashbyCandidate(raw, board));
+    })
   },
   {
     id: "workable",
     displayName: "Workable",
     defaultUrl: "https://apply.workable.com/api/v3/accounts",
-    fetchJobs: ({ url, fetchedAt }) => fetchWorkableJobs(url, fetchedAt)
+    fetchJobs: async ({ url, fetchedAt }) => collectJobs({
+      label: "Workable",
+      fetchedAt,
+      targets: requiredList("JOB_WORKABLE_ACCOUNTS", ["BKF Engineers|bkfengineers"]).map(workableAccount),
+      describe: ({ slug }) => slug,
+      onFailure: { kind: "skip" },
+      load: (account) => loadWorkableAccount(url, account)
+    })
   }
 ] as const satisfies readonly ProviderAdapter[];
-
-async function fetchGreenhouseJobs(url: string, fetchedAt: Date) {
-  const boards = getCsvConfig("JOB_GREENHOUSE_BOARDS", defaultGreenhouseBoards);
-  const jobs: Array<Job | null> = [];
-  let successfulBoards = 0;
-
-  for (const board of boards) {
-    const boardUrl = buildGreenhouseBoardUrl(url, board);
-
-    try {
-      const payload = await fetchGreenhouseBoard(boardUrl, board);
-      successfulBoards += 1;
-      jobs.push(...payload.map((job) => normalizeGreenhouseJob(job, board, fetchedAt)));
-      console.log(`Fetched ${payload.length} raw jobs from Greenhouse/${board}`);
-    } catch (error) {
-      console.warn(
-        `Skipping Greenhouse/${board}: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
-  if (successfulBoards === 0) {
-    throw new Error("No Greenhouse boards returned jobs");
-  }
-
-  return jobs;
-}
-
-async function fetchLeverJobs(url: string, fetchedAt: Date) {
-  const companies = getCsvConfig("JOB_LEVER_COMPANIES", defaultLeverCompanies);
-  const jobs: Array<Job | null> = [];
-  let successfulCompanies = 0;
-
-  for (const company of companies) {
-    const companyUrl = buildLeverCompanyUrl(url, company);
-
-    try {
-      const payload = await fetchLeverCompany(companyUrl, company);
-      successfulCompanies += 1;
-      jobs.push(...payload.map((job) => normalizeLeverJob(job, company, fetchedAt)));
-      console.log(`Fetched ${payload.length} raw jobs from Lever/${company}`);
-    } catch (error) {
-      console.warn(
-        `Skipping Lever/${company}: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
-  if (successfulCompanies === 0) {
-    throw new Error("No Lever companies returned jobs");
-  }
-
-  return jobs;
-}
-
-async function fetchAshbyJobs(url: string, fetchedAt: Date) {
-  const boards = getCsvConfig("JOB_ASHBY_BOARDS", defaultAshbyBoards);
-  const jobs: Array<Job | null> = [];
-  let successfulBoards = 0;
-
-  for (const board of boards) {
-    const boardUrl = buildAshbyBoardUrl(url, board);
-
-    try {
-      const payload = await fetchAshbyBoard(boardUrl, board);
-      successfulBoards += 1;
-      jobs.push(...payload.map((job) => normalizeAshbyJob(job, board, fetchedAt)));
-      console.log(`Fetched ${payload.length} raw jobs from Ashby/${board}`);
-    } catch (error) {
-      console.warn(`Skipping Ashby/${board}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  if (successfulBoards === 0) {
-    throw new Error("No Ashby boards returned jobs");
-  }
-
-  return jobs;
-}
-
-async function fetchWorkableJobs(url: string, fetchedAt: Date) {
-  const accounts = getWorkableAccounts();
-  const jobs: Array<Job | null> = [];
-  let successfulAccounts = 0;
-
-  if (accounts.length === 0) {
-    throw new Error("JOB_WORKABLE_ACCOUNTS is required for the Workable provider");
-  }
-
-  for (const account of accounts) {
-    try {
-      const payload = await fetchWorkableAccount(url, account.slug);
-      successfulAccounts += 1;
-      jobs.push(...payload.map((job) => normalizeWorkableJob(job, account, fetchedAt)));
-      console.log(`Fetched ${payload.length} raw jobs from Workable/${account.slug}`);
-    } catch (error) {
-      console.warn(
-        `Skipping Workable/${account.slug}: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
-  if (successfulAccounts === 0) {
-    throw new Error("No Workable accounts returned jobs");
-  }
-
-  return jobs;
-}
-
-async function fetchWorkableAccount(baseUrl: string, slug: string) {
-  const jobs: WorkableJob[] = [];
-  const maxPages = getPositiveInteger(process.env.JOB_WORKABLE_MAX_PAGES, 25);
-  let token: string | undefined;
-  const seenTokens = new Set<string>();
-
-  for (let page = 0; page < maxPages; page += 1) {
-    const payload = await fetchWorkableListPage(buildWorkableListUrl(baseUrl, slug), slug, token);
-    const results = getWorkableResults(payload);
-    jobs.push(...results);
-
-    token = getString((payload as { nextPage?: unknown }).nextPage)
-      ?? getString((payload as { paging?: { next?: unknown } }).paging?.next);
-
-    if (!token) {
-      break;
-    }
-    if (seenTokens.has(token)) {
-      throw new Error(`Workable/${slug} repeated pagination token`);
-    }
-    seenTokens.add(token);
-  }
-
-  if (token) {
-    throw new Error(`Workable/${slug} incomplete after ${maxPages} pages`);
-  }
-
-  if (process.env.JOB_WORKABLE_FETCH_DETAILS === "false") {
-    return jobs;
-  }
-
-  const detailedJobs: WorkableJob[] = [];
-
-  for (const job of jobs) {
-    const shortcode = cleanText(job.shortcode ?? String(job.id ?? ""));
-
-    if (!shortcode) {
-      detailedJobs.push(job);
-      continue;
-    }
-
-    try {
-      const detail = await fetchWorkableDetail(slug, shortcode);
-      detailedJobs.push({ ...job, ...detail });
-    } catch (error) {
-      console.warn(
-        `Skipping Workable/${slug}/${shortcode} detail: ${error instanceof Error ? error.message : String(error)}`
-      );
-      detailedJobs.push(job);
-    }
-  }
-
-  return detailedJobs;
-}
-
-async function fetchWorkableListPage(url: string, slug: string, token?: string) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    },
-    body: JSON.stringify(token ? { token } : {})
-  });
-
-  if (!response.ok) {
-    throw new Error(`Workable ${slug} request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object") {
-    throw new Error(`Workable ${slug} response was not an object`);
-  }
-
-  return json;
-}
-
-async function fetchWorkableDetail(slug: string, shortcode: string) {
-  const response = await fetch(buildWorkableDetailUrl(slug, shortcode), {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Workable detail request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!isWorkableJob(json)) {
-    throw new Error("Workable detail response was not a job object");
-  }
-
-  return json;
-}
-
-async function fetchAshbyBoard(url: string, board: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Ashby ${board} request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { jobs?: unknown }).jobs)) {
-    throw new Error(`Ashby ${board} response did not include a jobs array`);
-  }
-
-  return (json as { jobs: unknown[] }).jobs.filter(isAshbyJob);
-}
-
-async function fetchGreenhouseBoard(url: string, board: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Greenhouse ${board} request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { jobs?: unknown }).jobs)) {
-    throw new Error(`Greenhouse ${board} response did not include a jobs array`);
-  }
-
-  return (json as { jobs: unknown[] }).jobs.filter(isGreenhouseJob);
-}
-
-async function fetchLeverCompany(url: string, company: string) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Lever ${company} request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!Array.isArray(json)) {
-    throw new Error(`Lever ${company} response was not an array`);
-  }
-
-  return json.filter(isLeverJob);
-}
-
-function normalizeGreenhouseJob(raw: GreenhouseJob, board: string, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.title);
-  const company = formatSourceAccountName(board);
-  const sourceJobUrl = cleanUrl(raw.absolute_url);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.content ?? "");
-  const location = cleanText(raw.location?.name);
-  const departments = Array.isArray(raw.departments)
-    ? raw.departments.map((department) => cleanText(department.name)).filter(Boolean)
-    : [];
-  const offices = Array.isArray(raw.offices)
-    ? raw.offices
-        .flatMap((office) => [cleanText(office.name), cleanText(office.location)])
-        .filter(Boolean)
-    : [];
-  const sourceTags = [...departments, ...offices];
-
-  const publicationDate = [raw.first_published, raw.updated_at].find(
-    (value) => value && !Number.isNaN(new Date(value).getTime())
-  );
-  const postedAt = publicationDate ? new Date(publicationDate).toISOString() : fetchedAt.toISOString();
-  const staleAfter = addDays(new Date(postedAt), staleDays).toISOString();
-
-  return toEndpointJob({
-    id: `greenhouse-${board}-${raw.id}`,
-    title,
-    company,
-    location,
-    workplace: getGreenhouseLocationWorkplace(location)
-      ?? getLinkedInWorkplaceTag(description)
-      ?? inferWorkplace(location, [title, company, ...sourceTags, description]
-        .join(" ")
-        .replace(/\bExchange\s*\((?:on[ -]premis(?:e|es)|online|server|hybrid|[\s,/-])+\)/gi, "Exchange")
-        .replace(/\bremote\s+(?:(?:IT|technical)\s+)?support\b|\bremote\s+production\s+locations\b/gi, "offsite support")),
-    postedAt,
-    fetchedAt,
-    staleAfter,
-    source: "Greenhouse",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: `Greenhouse / ${company}`,
-    termsProfile: "public-api",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-  });
-}
-
-function normalizeLeverJob(raw: LeverJob, companySlug: string, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.text);
-  const company = formatSourceAccountName(companySlug);
-  const sourceJobUrl = cleanUrl(raw.hostedUrl);
-  const applyUrl = cleanUrl(raw.applyUrl) ?? sourceJobUrl;
-
-  if (!title || !company || !sourceJobUrl || !applyUrl) {
-    return null;
-  }
-
-  const listText = Array.isArray(raw.lists)
-    ? raw.lists.map((list) => `${list.text ?? ""} ${list.content ?? ""}`).join(" ")
-    : "";
-  const description = stripHtml(
-    [raw.descriptionPlain, raw.description, listText, raw.additionalPlain, raw.additional]
-      .map((value) => value ?? "")
-      .join(" ")
-  );
-  const location = cleanText(raw.categories?.location);
-  const sourceTags = [
-    raw.categories?.team,
-    raw.categories?.department,
-    raw.categories?.commitment,
-    raw.workplaceType
-  ]
-    .map(cleanText)
-    .filter(Boolean);
-
-  const postedAt =
-    raw.createdAt && !Number.isNaN(new Date(raw.createdAt).getTime())
-      ? new Date(raw.createdAt).toISOString()
-      : fetchedAt.toISOString();
-  const staleAfter = addDays(fetchedAt, staleDays).toISOString();
-
-  return toEndpointJob({
-    id: `lever-${companySlug}-${raw.id}`,
-    title,
-    company,
-    location,
-    postedAt,
-    fetchedAt,
-    staleAfter,
-    source: "Lever",
-    sourceUrl: sourceJobUrl,
-    applyUrl,
-    attributionLabel: `Lever / ${company}`,
-    termsProfile: "public-api",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    employmentType: cleanText(raw.categories?.commitment)
-  });
-}
-
-function normalizeAshbyJob(raw: AshbyJob, board: string, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.title);
-  const company = formatSourceAccountName(board);
-  const sourceJobUrl = cleanUrl(raw.jobUrl);
-  const applyUrl = cleanUrl(raw.applyUrl) ?? sourceJobUrl;
-
-  if (!title || !company || !sourceJobUrl || !applyUrl) {
-    return null;
-  }
-
-  const description = stripHtml(raw.descriptionPlain ?? raw.descriptionHtml ?? "");
-  const sourceTags = [raw.department, raw.team, raw.employmentType, raw.workplaceType]
-    .map(cleanText)
-    .filter(Boolean);
-
-  const postedAt =
-    raw.publishedAt && !Number.isNaN(new Date(raw.publishedAt).getTime())
-      ? new Date(raw.publishedAt).toISOString()
-      : fetchedAt.toISOString();
-  const staleAfter = addDays(fetchedAt, staleDays).toISOString();
-  const workplace = normalizeAshbyWorkplace(raw.workplaceType)
-    ?? (raw.isRemote ? "Remote" : undefined);
-
-  return toEndpointJob({
-    id: `ashby-${board}-${raw.id}`,
-    title,
-    company,
-    location: cleanText(raw.location),
-    workplace,
-    postedAt,
-    fetchedAt,
-    staleAfter,
-    source: "Ashby",
-    sourceUrl: sourceJobUrl,
-    applyUrl,
-    attributionLabel: `Ashby / ${company}`,
-    termsProfile: "public-api",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    employmentType: normalizeEmploymentTypeLabel(raw.employmentType)
-  });
-}
-
-function normalizeAshbyWorkplace(value: string | undefined) {
-  switch (cleanText(value).toLowerCase().replace(/[\s_-]/g, "")) {
-    case "onsite": return "On-site";
-    case "hybrid": return "Hybrid";
-    case "remote": return "Remote";
-    default: return undefined;
-  }
-}
-
-function getGreenhouseLocationWorkplace(location: string) {
-  if (/\bon[\s-]?site\b/i.test(location)) return "On-site";
-  if (/\bhybrid\b/i.test(location)) return "Hybrid";
-  if (/\bremote\b/i.test(location)) return "Remote";
-  return undefined;
-}
-
-function getLinkedInWorkplaceTag(description: string) {
-  const tag = description.match(/#LI-(Hybrid|Remote|Onsite)\b/i)?.[1].toLowerCase();
-  if (tag === "hybrid") return "Hybrid";
-  if (tag === "remote") return "Remote";
-  if (tag === "onsite") return "On-site";
-  return undefined;
-}
-
-function normalizeWorkableJob(raw: WorkableJob, account: WorkableAccount, fetchedAt: Date): Job | null {
-  const title = cleanText(raw.title);
-  const company = account.name;
-  const shortcode = cleanText(raw.shortcode ?? String(raw.id ?? ""));
-  const sourceJobUrl = cleanUrl(raw.url) ?? buildWorkableJobUrl(account.slug, shortcode);
-
-  if (!title || !company || !shortcode || !sourceJobUrl) {
-    return null;
-  }
-
-  const locationParts = [raw.location?.city, raw.location?.region, raw.location?.country]
-    .map(cleanText)
-    .filter(Boolean);
-  const location = locationParts.join(", ");
-  const description = stripHtml([raw.description, raw.requirements, raw.benefits].join(" "));
-  const department = Array.isArray(raw.department) ? raw.department.join("; ") : raw.department;
-  const employmentType = normalizeWorkableEmploymentType(raw.type ?? raw.employment_type);
-  const sourceTags = [department, employmentType, raw.workplace, raw.location?.workplace]
-    .map(cleanText)
-    .filter(Boolean);
-
-  const published = raw.published ?? raw.published_on;
-  const postedAt = published && !Number.isNaN(new Date(published).getTime())
-    ? new Date(published).toISOString()
-    : fetchedAt.toISOString();
-
-  return toEndpointJob({
-    id: `workable-${account.slug}-${shortcode}`,
-    title,
-    company,
-    location,
-    workplace: normalizeAshbyWorkplace(raw.workplace ?? raw.location?.workplace)
-      ?? (raw.remote ? "Remote" : undefined),
-    postedAt,
-    fetchedAt,
-    staleAfter: addDays(fetchedAt, staleDays).toISOString(),
-    source: "Workable",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: `Workable / ${company}`,
-    termsProfile: "public-api",
-    description,
-    descriptionFormat: "text",
-    sourceTags,
-    employmentType: employmentType
-  });
-}
-
-function buildGreenhouseBoardUrl(baseUrl: string, board: string) {
-  const template = baseUrl.includes("{board}")
-    ? baseUrl.replace("{board}", encodeURIComponent(board))
-    : `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(board)}/jobs`;
-  const url = new URL(template);
-
-  if (!url.searchParams.has("content")) {
-    url.searchParams.set("content", "true");
-  }
-
-  return url.toString();
-}
-
-function buildLeverCompanyUrl(baseUrl: string, company: string) {
-  const template = baseUrl.includes("{company}")
-    ? baseUrl.replace("{company}", encodeURIComponent(company))
-    : `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(company)}`;
-  const url = new URL(template);
-
-  if (!url.searchParams.has("mode")) {
-    url.searchParams.set("mode", "json");
-  }
-
-  return url.toString();
-}
-
-function buildAshbyBoardUrl(baseUrl: string, board: string) {
-  if (baseUrl.includes("{board}")) {
-    return baseUrl.replace("{board}", encodeURIComponent(board));
-  }
-
-  return `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(board)}`;
-}
-
-function getWorkableAccounts() {
-  const configured = process.env.JOB_WORKABLE_ACCOUNTS;
-
-  if (!configured) {
-    return defaultWorkableAccounts;
-  }
-
-  return configured
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => parseWorkableAccountEntry(entry));
-}
-
-function parseWorkableAccountEntry(entry: string): WorkableAccount {
-  const separatorIndex = entry.indexOf("|");
-  const namePart = separatorIndex === -1 ? undefined : cleanText(entry.slice(0, separatorIndex));
-  const slug = cleanText(separatorIndex === -1 ? entry : entry.slice(separatorIndex + 1)).toLowerCase();
-
-  if (!slug || (separatorIndex !== -1 && !namePart)) {
-    throw new Error(`Invalid JOB_WORKABLE_ACCOUNTS entry: ${entry}`);
-  }
-
-  return {
-    name: namePart ?? formatSourceAccountName(slug),
-    slug
-  };
-}
-
-function buildWorkableListUrl(baseUrl: string, slug: string) {
-  return baseUrl.includes("{account}")
-    ? baseUrl.replace("{account}", encodeURIComponent(slug))
-    : `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(slug)}/jobs`;
-}
-
-function buildWorkableDetailUrl(slug: string, shortcode: string) {
-  const detailBaseUrl = process.env.JOB_WORKABLE_DETAIL_API_URL
-    ?? "https://apply.workable.com/api/v1/accounts";
-  return `${detailBaseUrl.replace(/\/+$/, "")}/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(shortcode)}`;
-}
-
-function buildWorkableJobUrl(slug: string, shortcode: string) {
-  if (!shortcode) {
-    return undefined;
-  }
-
-  return `https://apply.workable.com/${encodeURIComponent(slug)}/j/${encodeURIComponent(shortcode)}/`;
-}
-
-function normalizeWorkableEmploymentType(value: string | undefined) {
-  return normalizeEmploymentTypeLabel(value);
-}
-
-function getWorkableResults(payload: unknown) {
-  if (!payload || typeof payload !== "object") {
-    return [];
-  }
-
-  const candidate = payload as { results?: unknown; jobs?: unknown };
-  const values = Array.isArray(candidate.results)
-    ? candidate.results
-    : Array.isArray(candidate.jobs)
-      ? candidate.jobs
-      : [];
-
-  return values.filter(isWorkableJob);
-}
-
-function formatSourceAccountName(slug: string) {
-  const knownNames: Record<string, string> = {
-    a16z: "Andreessen Horowitz",
-    andurilindustries: "Anduril",
-    anthropic: "Anthropic",
-    applied: "Applied Intuition",
-    archer56: "Archer",
-    automox: "Automox",
-    boxinc: "Box",
-    brightonjones: "Brighton Jones",
-    cohere: "Cohere",
-    commvault: "Commvault",
-    cursor: "Cursor",
-    databricks: "Databricks",
-    datadog: "Datadog",
-    doordashusa: "DoorDash",
-    drweng: "DRW",
-    elastic: "Elastic",
-    elevenlabs: "ElevenLabs",
-    instacart: "Instacart",
-    jamf: "Jamf",
-    kaseya: "Kaseya",
-    keepersecurity: "Keeper Security",
-    jumpcloud: "JumpCloud",
-    kymeratherapeutics: "Kymera Therapeutics",
-    life360: "Life360",
-    lyft: "Lyft",
-    mongodb: "MongoDB",
-    mrbeastyoutube: "MrBeast",
-    okta: "Okta",
-    obsidiansecurity: "Obsidian Security",
-    openai: "OpenAI",
-    perplexity: "Perplexity",
-    robinhood: "Robinhood",
-    samsara: "Samsara",
-    scaleai: "Scale AI",
-    snorkelai: "Snorkel AI",
-    sonyinteractiveentertainmentglobal: "PlayStation",
-    stripe: "Stripe",
-    tanium: "Tanium",
-    verkada: "Verkada",
-    watershed: "Watershed",
-    wizinc: "Wiz",
-    zscaler: "Zscaler",
-    "cylake-inc": "Cylake",
-    "ent-security": "Ent",
-    feldinc: "Feld Entertainment",
-    hellofresh: "HelloFresh",
-    langchain: "LangChain",
-    matchgroup: "Match Group",
-    pagerduty: "PagerDuty",
-    riotgames: "Riot Games",
-    rocketlab: "Rocket Lab",
-    sumup: "SumUp",
-    thetradedesk: "The Trade Desk"
-  };
-  const normalized = slug.trim().toLowerCase();
-
-  if (knownNames[normalized]) {
-    return knownNames[normalized];
-  }
-
-  return slug
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join(" ");
-}
-
-function isGreenhouseJob(value: unknown): value is GreenhouseJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as GreenhouseJob;
-  return Boolean(candidate.id && candidate.title && candidate.absolute_url);
-}
-
-function isLeverJob(value: unknown): value is LeverJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as LeverJob;
-  return Boolean(candidate.id && candidate.text && candidate.hostedUrl);
-}
-
-function isAshbyJob(value: unknown): value is AshbyJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as AshbyJob;
-  return Boolean(candidate.id && candidate.title && candidate.jobUrl);
-}
-
-function isWorkableJob(value: unknown): value is WorkableJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as WorkableJob;
-  return Boolean((candidate.shortcode || candidate.id) && candidate.title);
-}

@@ -17,7 +17,7 @@ function listing(title: string, description = "") {
   };
 }
 
-async function fetchJibeJobs(query: string, job = listing("IT Engineer", "Support corporate systems and internal business applications.")) {
+async function fetchJibeJobs(query: string, job: unknown = listing("IT Engineer", "Support corporate systems and internal business applications.")) {
   assert.ok(jibeProvider);
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...process.env };
@@ -58,4 +58,40 @@ test("Jibe still publishes genuine listing evidence", async () => {
   assert.ok(job.tags.includes("Intune"));
   assert.deepEqual(job.platforms, ["Windows"]);
   assert.match(job.description ?? "", /Intune/);
+});
+
+test("The Jibe API URL override reaches the default site", async (t) => {
+  assert.ok(jibeProvider);
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    assert.equal(new URL(String(input)).origin, "https://staging.example.com");
+    return Response.json({ jobs: [] });
+  });
+  assert.deepEqual(await jibeProvider.fetchJobs({ url: "https://staging.example.com/api/jobs", fetchedAt }), []);
+});
+
+test("Separators in an API URL override stay part of the default site's URL", async (t) => {
+  const requested: URL[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    requested.push(new URL(String(input)));
+    return Response.json({ jobs: [], jobsHtml: "" });
+  });
+
+  for (const [id, parameter, queries] of [
+    ["jibe", "keywords", ["Endpoint Engineering Lead", "Endpoint Engineer", "Jamf", "Intune"]],
+    ["activate", "Keyword", ["Senior Engineer, IT Client Services", "IT Client Services", "Endpoint"]]
+  ] as const) {
+    requested.length = 0;
+    const provider = companyAtsProviders.find((entry) => entry.id === id);
+    await provider?.fetchJobs({ url: "https://staging.example.com/v;;2/jobs?tags=a|b", fetchedAt });
+    assert.deepEqual(requested.map((url) => url.searchParams.get(parameter)), queries);
+    assert.ok(requested.every((url) => url.pathname === "/v;;2/jobs" && url.searchParams.get("tags") === "a|b"));
+  }
+});
+
+test("A zero Jibe requisition ID is a placeholder, so the slug identifies the job", async () => {
+  const { data } = listing("Endpoint Engineer");
+  const [placeholder] = await fetchJibeJobs("Intune", { data: { ...data, req_id: 0 } });
+  const [blank] = await fetchJibeJobs("Intune", { data: { ...data, req_id: "" } });
+  assert.ok(placeholder);
+  assert.equal(placeholder.id, blank?.id);
 });

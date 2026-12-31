@@ -1,76 +1,24 @@
-import type { Job, Workplace } from "../../../src/types/job";
+import { z } from "zod";
 
+import type { SourceCandidate } from "../collect";
+import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
   addDays,
-  getJobStaleDays,
   buildStableJobId,
   cleanText,
   cleanUrl,
   deriveTools,
-  getCsvConfig,
+  formatProviderError,
+  getJobStaleDays,
   getPositiveInteger,
   isEndpointRelevant,
   normalizeEmploymentTypeLabel,
   normalizeSearchText,
-  parseDateLike,
-  toEndpointJob
+  parseDateLike
 } from "../shared";
-
-type SmartRecruitersLabel = {
-  id?: string | number;
-  label?: string;
-  description?: string;
-};
-
-type SmartRecruitersLocation = {
-  city?: string;
-  region?: string;
-  country?: string;
-  fullLocation?: string;
-  remote?: boolean;
-  hybrid?: boolean;
-  hybridDescription?: string;
-};
-
-type SmartRecruitersCustomField = {
-  fieldLabel?: string;
-  valueLabel?: string;
-};
-
-type SmartRecruitersSection = {
-  title?: string;
-  text?: string;
-};
-
-type SmartRecruitersPosting = {
-  id?: string;
-  uuid?: string;
-  name?: string;
-  ref?: string;
-  applyUrl?: string;
-  releasedDate?: string;
-  company?: {
-    name?: string;
-    identifier?: string;
-  };
-  location?: SmartRecruitersLocation;
-  department?: SmartRecruitersLabel;
-  function?: SmartRecruitersLabel;
-  typeOfEmployment?: SmartRecruitersLabel;
-  experienceLevel?: SmartRecruitersLabel;
-  customField?: SmartRecruitersCustomField[];
-  jobAd?: {
-    sections?: Record<string, SmartRecruitersSection>;
-  };
-};
-
-type SmartRecruitersPage = {
-  content: unknown[];
-  limit: number;
-  offset: number;
-  totalFound: number;
-};
+import { flag, nested, required, rows, text } from "../wire";
+import { eachBoard, requiredList } from "./ats-boards";
 
 const defaultCompanies = ["Continental", "BoschGroup"];
 const defaultQueries = [
@@ -88,404 +36,163 @@ const defaultQueries = [
   "unified endpoint",
   "digital workplace"
 ];
-const defaultPageLimit = 100;
-const defaultMaxPages = 3;
+const pageSize = 100;
 const staleDays = getJobStaleDays();
 
-export const smartRecruitersProvider: ProviderAdapter<"smartrecruiters"> = {
-  id: "smartrecruiters",
-  displayName: "SmartRecruiters",
-  defaultUrl: "https://api.smartrecruiters.com/v1/companies",
-  fetchJobs: ({ url, fetchedAt }) => fetchSmartRecruitersJobs(url, fetchedAt)
-};
+const date = z.string().transform(parseDateLike).optional().catch(undefined);
+const label = z.object({ label: text }).optional().catch(undefined);
 
-async function fetchSmartRecruitersJobs(baseUrl: string, fetchedAt: Date) {
-  const companies = getCsvConfig("JOB_SMARTRECRUITERS_COMPANIES", defaultCompanies);
-  const queries = getCsvConfig("JOB_SMARTRECRUITERS_QUERIES", defaultQueries);
-  const pageLimit = Math.min(
-    100,
-    getPositiveInteger(process.env.JOB_SMARTRECRUITERS_PAGE_LIMIT, defaultPageLimit)
-  );
-  const maxPages = getPositiveInteger(
-    process.env.JOB_SMARTRECRUITERS_MAX_PAGES,
-    defaultMaxPages
-  );
-  const jobs: Array<Job | null> = [];
-  let successfulCompanies = 0;
+// Fields stay optional so that a sparse detail never blanks what the listing said.
+const smartPosting = z.object({
+  id: required.transform(cleanText).pipe(z.string().min(1)), name: required, applyUrl: text, releasedDate: date,
+  company: z.object({ name: text, identifier: text }).optional().catch(undefined),
+  location: z.object({
+    city: text, region: text, country: text, fullLocation: text, remote: flag, hybrid: flag, hybridDescription: text
+  }).optional().catch(undefined),
+  department: label, function: label, typeOfEmployment: label, experienceLevel: label,
+  customField: z.array(nested({ valueLabel: text })).optional().catch(undefined),
+  jobAd: z.object({ sections: z.record(z.string(), nested({ title: text, text })) }).optional().catch(undefined)
+});
+type SmartPosting = z.output<typeof smartPosting>;
 
-  for (const company of companies) {
-    const postings = new Map<string, SmartRecruitersPosting>();
-    let successfulQueries = 0;
-
-    for (const query of queries) {
-      try {
-        const queryPostings = await fetchSmartRecruitersQuery(
-          baseUrl,
-          company,
-          query,
-          pageLimit,
-          maxPages
-        );
-        successfulQueries += 1;
-
-        for (const posting of queryPostings) {
-          const postingId = getPostingId(posting);
-
-          if (
-            postingId
-            && isFreshPosting(posting, fetchedAt)
-            && isPromisingListPosting(posting)
-          ) {
-            postings.set(postingId, posting);
-          }
-        }
-
-        console.log(
-          `Fetched ${queryPostings.length} raw jobs from SmartRecruiters/${company} query ${query}`
-        );
-      } catch (error) {
-        console.warn(
-          `Skipping SmartRecruiters/${company} query ${query}: ${formatError(error)}`
-        );
-      }
-    }
-
-    if (successfulQueries === 0) {
-      console.warn(`Skipping SmartRecruiters/${company}: all queries failed`);
-      continue;
-    }
-
-    successfulCompanies += 1;
-
-    for (const posting of postings.values()) {
-      const postingId = getPostingId(posting);
-
-      if (!postingId) {
-        continue;
-      }
-
-      try {
-        const detail = await fetchSmartRecruitersDetail(baseUrl, company, postingId);
-        jobs.push(normalizeSmartRecruitersPosting({ ...posting, ...detail }, company, fetchedAt));
-      } catch (error) {
-        console.warn(
-          `Skipping SmartRecruiters/${company}/${postingId} detail: ${formatError(error)}`
-        );
-        jobs.push(normalizeSmartRecruitersPosting(posting, company, fetchedAt));
-      }
-    }
-  }
-
-  if (successfulCompanies === 0) {
-    throw new Error("No SmartRecruiters companies returned jobs");
-  }
-
-  return jobs;
+function labelsOf({ department, function: role, typeOfEmployment, experienceLevel }: SmartPosting) {
+  return [department, role, typeOfEmployment, experienceLevel].map((entry) => entry?.label);
 }
 
-async function fetchSmartRecruitersQuery(
-  baseUrl: string,
-  company: string,
-  query: string,
-  pageLimit: number,
-  maxPages: number
-) {
-  const postings: SmartRecruitersPosting[] = [];
+function fetchPublic<Schema extends z.ZodType>(source: string, url: string, schema: Schema) {
+  const apiKey = process.env.SMARTRECRUITERS_API_KEY ?? process.env.JOB_SMARTRECRUITERS_API_KEY;
+  return fetchJson(source, url, schema, { headers: apiKey ? { "x-smarttoken": apiKey } : {} });
+}
+
+const postingPage = z.object({ content: z.array(z.unknown()), offset: z.number(), totalFound: z.number() });
+
+async function searchPostings(postingsUrl: string, company: string, query: string) {
+  const maxPages = getPositiveInteger(process.env.JOB_SMARTRECRUITERS_MAX_PAGES, 3);
+  const postings: SmartPosting[] = [];
 
   for (let page = 0; page < maxPages; page += 1) {
-    const offset = page * pageLimit;
-    const pageUrl = buildSmartRecruitersListUrl(baseUrl, company, query, pageLimit, offset);
-    const payload = await fetchSmartRecruitersPage(pageUrl, company);
-    postings.push(...payload.content.filter(isSmartRecruitersPosting));
-
-    const nextOffset = payload.offset + payload.content.length;
-
-    if (payload.content.length === 0 || nextOffset >= payload.totalFound) {
-      break;
-    }
+    const url = buildUrl(postingsUrl, { q: query, limit: pageSize, offset: page * pageSize, destination: "PUBLIC" });
+    const { content, offset, totalFound } = await fetchPublic(`SmartRecruiters ${company}`, url, postingPage);
+    postings.push(...rows(smartPosting).parse(content));
+    if (content.length === 0 || offset + content.length >= totalFound) break;
   }
 
   return postings;
 }
 
-async function fetchSmartRecruitersPage(url: string, company: string) {
-  const response = await fetch(url, { headers: getRequestHeaders() });
-
-  if (!response.ok) {
-    throw new Error(
-      `SmartRecruiters ${company} request failed: ${response.status} ${response.statusText}`
-    );
-  }
-
-  const json: unknown = await response.json();
-
-  if (!isSmartRecruitersPage(json)) {
-    throw new Error(`SmartRecruiters ${company} response was not a posting list`);
-  }
-
-  return json;
+function isStale({ releasedDate }: SmartPosting, fetchedAt: Date) {
+  return releasedDate !== undefined && addDays(new Date(releasedDate), staleDays) < fetchedAt;
 }
 
-async function fetchSmartRecruitersDetail(
-  baseUrl: string,
-  company: string,
-  postingId: string
-) {
-  const detailUrl = buildSmartRecruitersDetailUrl(baseUrl, company, postingId);
-  const response = await fetch(detailUrl, { headers: getRequestHeaders() });
+/** Details cost one request each, so only listings that could be published get one. */
+function deservesDetail(posting: SmartPosting, fetchedAt: Date) {
+  if (isStale(posting, fetchedAt)) return false;
 
-  if (!response.ok) {
-    throw new Error(
-      `SmartRecruiters detail request failed: ${response.status} ${response.statusText}`
-    );
-  }
-
-  const json: unknown = await response.json();
-
-  if (!isSmartRecruitersPosting(json)) {
-    throw new Error("SmartRecruiters detail response was not a posting");
-  }
-
-  return json;
-}
-
-function normalizeSmartRecruitersPosting(
-  raw: SmartRecruitersPosting,
-  companyIdentifier: string,
-  fetchedAt: Date
-) {
-  const postingId = getPostingId(raw);
-  const title = cleanText(raw.name);
-  const company = cleanText(raw.company?.name) || formatCompanyIdentifier(companyIdentifier);
-  const sourceJobUrl = cleanUrl(raw.applyUrl) ?? buildSmartRecruitersJobUrl(
-    raw.company?.identifier ?? companyIdentifier,
-    postingId,
-    title
+  const title = normalizeSearchText(posting.name);
+  const listing = normalizeSearchText([posting.name, ...labelsOf(posting)].join(" "));
+  return isEndpointRelevant(listing, title, deriveTools(listing)) || (
+    /client environment|windows client|mobile device|managed devices/.test(title)
+    && /administrator|architect|engineer|expert|lead|manager|specialist/.test(title)
   );
+}
 
-  if (!postingId || !title || !company || !sourceJobUrl) {
-    return null;
+async function withDetail(posting: SmartPosting, postingsUrl: string, company: string) {
+  try {
+    const url = buildUrl(postingsUrl, {}, encodeURIComponent(posting.id));
+    return { ...posting, ...await fetchPublic("SmartRecruiters detail", url, smartPosting) };
+  } catch (error) {
+    console.warn(`Skipping SmartRecruiters/${company}/${posting.id} detail: ${formatProviderError(error)}`);
+    return posting;
   }
+}
 
-  const postedAt = parseDateLike(raw.releasedDate) ?? fetchedAt.toISOString();
+async function loadCompany(baseUrl: string, company: string, fetchedAt: Date) {
+  const postingsUrl = buildUrl(baseUrl, {}, `${encodeURIComponent(company)}/postings`);
+  const queries = requiredList("JOB_SMARTRECRUITERS_QUERIES", defaultQueries);
+  const postings = new Map<string, SmartPosting>();
+  const failures: string[] = [];
 
-  if (new Date(postedAt).getTime() < addDays(fetchedAt, -staleDays).getTime()) {
-    return null;
+  for (const query of queries) {
+    try {
+      const found = await searchPostings(postingsUrl, company, query);
+      const promising = found.filter((posting) => deservesDetail(posting, fetchedAt));
+      promising.forEach((posting) => postings.set(posting.id, posting));
+    } catch (error) {
+      failures.push(`query ${query}: ${formatProviderError(error)}`);
+      console.warn(`Skipping SmartRecruiters/${company} ${failures.at(-1)}`);
+    }
   }
+  if (failures.length === queries.length) throw new Error(failures.join("; "));
 
-  const location = formatLocation(raw.location);
-  const sourceTags = [
-    raw.department?.label,
-    raw.function?.label,
-    raw.typeOfEmployment?.label,
-    raw.experienceLevel?.label,
-    raw.location?.hybridDescription,
-    ...(raw.customField ?? []).map((field) => field.valueLabel)
-  ].map(cleanText).filter(Boolean);
+  const candidates: SourceCandidate[] = [];
+  for (const posting of postings.values()) {
+    const detailed = await withDetail(posting, postingsUrl, company);
+    if (!isStale(detailed, fetchedAt)) candidates.push(smartCandidate(detailed, company));
+  }
+  return candidates;
+}
 
-  return toEndpointJob({
-    id: buildStableJobId("smartrecruiters", companyIdentifier, title, sourceJobUrl),
+function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
+  const title = cleanText(raw.name);
+  const company = cleanText(raw.company?.name) || cleanText(companyId.replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
+  const sourceUrl = postingUrl(raw, companyId, title);
+  const location = formatPlace(raw.location);
+
+  return {
+    id: buildStableJobId("smartrecruiters", companyId, title, sourceUrl),
     title,
     company,
     location,
-    workplace: normalizeWorkplace(raw.location),
-    postedAt,
-    fetchedAt,
+    workplace: postedWorkplace(raw.location, location),
+    postedAt: raw.releasedDate,
     source: "SmartRecruiters",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
+    sourceUrl,
     attributionLabel: `SmartRecruiters / ${company}`,
     termsProfile: "public-api",
-    description: getFullDescription(raw.jobAd?.sections),
-    sourceTags,
+    description: describePosting(raw.jobAd?.sections ?? {}),
+    sourceTags: [
+      ...labelsOf(raw),
+      raw.location?.hybridDescription,
+      ...(raw.customField ?? []).map((field) => field.valueLabel)
+    ],
     employmentType: normalizeEmploymentTypeLabel(raw.typeOfEmployment?.label)
-  });
+  };
 }
 
-function getFullDescription(sections: Record<string, SmartRecruitersSection> | undefined) {
-  if (!sections) {
-    return undefined;
-  }
+/** Empty when the posting names a blank employer, which has no public page. */
+function postingUrl({ id, applyUrl, company }: SmartPosting, companyId: string, title: string) {
+  const owner = company?.identifier ?? companyId;
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleanUrl(applyUrl)
+    ?? (owner && `https://jobs.smartrecruiters.com/${encodeURIComponent(owner)}/${encodeURIComponent(id)}-${slug}`);
+}
 
-  const preferredOrder = [
-    "jobDescription",
-    "qualifications",
-    "additionalInformation",
-    "companyDescription"
-  ];
-  const orderedKeys = [
-    ...preferredOrder.filter((key) => sections[key]),
-    ...Object.keys(sections).filter((key) => !preferredOrder.includes(key))
-  ];
+function formatPlace(place: SmartPosting["location"]) {
+  return cleanText(place?.fullLocation).replace(/,\s*,/g, ",")
+    || [place?.city, place?.region, place?.country].map(cleanText).filter(Boolean).join(", ");
+}
 
-  return orderedKeys
-    .map((key) => {
-      const section = sections[key];
-      const title = cleanText(section?.title);
-      const text = section?.text?.trim();
+function postedWorkplace(place: SmartPosting["location"], location: string) {
+  if (place?.remote) return "Remote";
+  if (place?.hybrid) return "Hybrid";
+  return location ? "On-site" : "Unknown";
+}
 
-      if (!text) {
-        return "";
-      }
+type Sections = NonNullable<SmartPosting["jobAd"]>["sections"];
 
-      return title ? `<h2>${title}</h2>${text}` : text;
-    })
-    .filter(Boolean)
+/** Puts the role before the employer's boilerplate. */
+function describePosting(
+  { jobDescription, qualifications, additionalInformation, companyDescription, ...others }: Sections
+) {
+  return [jobDescription, qualifications, additionalInformation, companyDescription, ...Object.values(others)]
+    .filter((section) => section?.text?.trim())
+    .map((section) => `${section?.title ? `<h2>${cleanText(section.title)}</h2>` : ""}${section?.text?.trim()}`)
     .join("\n\n");
 }
 
-function buildSmartRecruitersListUrl(
-  baseUrl: string,
-  company: string,
-  query: string,
-  limit: number,
-  offset: number
-) {
-  const url = new URL(`${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(company)}/postings`);
-
-  url.searchParams.set("q", query);
-  url.searchParams.set("limit", String(limit));
-  url.searchParams.set("offset", String(offset));
-  url.searchParams.set("destination", "PUBLIC");
-
-  return url.toString();
-}
-
-function buildSmartRecruitersDetailUrl(
-  baseUrl: string,
-  company: string,
-  postingId: string
-) {
-  return `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(company)}/postings/${encodeURIComponent(postingId)}`;
-}
-
-function buildSmartRecruitersJobUrl(
-  company: string,
-  postingId: string,
-  title: string
-) {
-  if (!company || !postingId || !title) {
-    return undefined;
-  }
-
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  return cleanUrl(
-    `https://jobs.smartrecruiters.com/${encodeURIComponent(company)}/${encodeURIComponent(postingId)}-${slug}`
-  );
-}
-
-function formatLocation(location: SmartRecruitersLocation | undefined) {
-  const fullLocation = cleanText(location?.fullLocation).replace(/,\s*,/g, ",");
-
-  if (fullLocation) {
-    return fullLocation;
-  }
-
-  return [location?.city, location?.region, location?.country]
-    .map(cleanText)
-    .filter(Boolean)
-    .join(", ");
-}
-
-function normalizeWorkplace(location: SmartRecruitersLocation | undefined): Workplace {
-  if (location?.remote) return "Remote";
-  if (location?.hybrid) return "Hybrid";
-  if (formatLocation(location)) return "On-site";
-  return "Unknown";
-}
-
-function getPostingId(posting: SmartRecruitersPosting) {
-  return cleanText(posting.id ?? posting.uuid);
-}
-
-function isFreshPosting(posting: SmartRecruitersPosting, fetchedAt: Date) {
-  const releasedDate = parseDateLike(posting.releasedDate);
-
-  return !releasedDate || new Date(releasedDate).getTime() >= addDays(fetchedAt, -staleDays).getTime();
-}
-
-function isPromisingListPosting(posting: SmartRecruitersPosting) {
-  const title = cleanText(posting.name);
-  const listText = normalizeSearchText([
-    title,
-    posting.department?.label,
-    posting.function?.label,
-    posting.typeOfEmployment?.label,
-    posting.experienceLevel?.label
-  ].join(" "));
-  const tools = deriveTools(listText);
-
-  if (isEndpointRelevant(listText, title, tools)) {
-    return true;
-  }
-
-  const normalizedTitle = normalizeSearchText(title);
-  const clientTitleSignals = [
-    "client environment",
-    "windows client",
-    "mobile device",
-    "managed devices"
-  ];
-  const technicalTitleSignals = [
-    "administrator",
-    "architect",
-    "engineer",
-    "expert",
-    "lead",
-    "manager",
-    "specialist"
-  ];
-
-  return clientTitleSignals.some((signal) => normalizedTitle.includes(signal))
-    && technicalTitleSignals.some((signal) => normalizedTitle.includes(signal));
-}
-
-function getRequestHeaders() {
-  const apiKey = process.env.SMARTRECRUITERS_API_KEY
-    ?? process.env.JOB_SMARTRECRUITERS_API_KEY;
-
-  return {
-    accept: "application/json",
-    "user-agent": "EndpointJobs/1.0 (+https://github.com/jorgeasaurus/EndpointJobs)",
-    ...(apiKey ? { "x-smarttoken": apiKey } : {})
-  };
-}
-
-function isSmartRecruitersPage(value: unknown): value is SmartRecruitersPage {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-
-  const candidate = value as {
-    content?: unknown;
-    limit?: unknown;
-    offset?: unknown;
-    totalFound?: unknown;
-  };
-
-  return Array.isArray(candidate.content)
-    && typeof candidate.limit === "number"
-    && typeof candidate.offset === "number"
-    && typeof candidate.totalFound === "number";
-}
-
-function isSmartRecruitersPosting(value: unknown): value is SmartRecruitersPosting {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-
-  const posting = value as SmartRecruitersPosting;
-  return Boolean((posting.id || posting.uuid) && posting.name);
-}
-
-function formatCompanyIdentifier(value: string) {
-  return cleanText(value.replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
-}
-
-function formatError(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+export const smartRecruitersProvider: ProviderAdapter<"smartrecruiters"> = {
+  id: "smartrecruiters",
+  displayName: "SmartRecruiters",
+  defaultUrl: "https://api.smartrecruiters.com/v1/companies",
+  fetchJobs: eachBoard("SmartRecruiters", "JOB_SMARTRECRUITERS_COMPANIES", defaultCompanies, loadCompany)
+};
