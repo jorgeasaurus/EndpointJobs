@@ -1,5 +1,5 @@
-import feedData from "@/data/jobs.json";
 import { getActiveBoardFeed } from "@/lib/board-page";
+import { bundledFeed } from "@/lib/bundled-feed";
 import type { JobsFeed } from "@/types/job";
 
 const hourMs = 3_600_000;
@@ -18,6 +18,6 @@ const activeBoardFeed = memoizeHourly((source, now) =>
   getActiveBoardFeed(source, new Date(Math.floor(now.getTime() / hourMs) * hourMs))
 );
 
-export function getMemoizedActiveBoardFeed(now = new Date(), source: JobsFeed = feedData as JobsFeed): JobsFeed {
+export function getMemoizedActiveBoardFeed(now = new Date(), source = bundledFeed): JobsFeed {
   return activeBoardFeed(source, now);
 }

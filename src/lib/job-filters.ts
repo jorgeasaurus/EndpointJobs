@@ -63,29 +63,40 @@ function accepts(filter: string, value: string) {
 export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
   const query = filters.query.trim().toLowerCase();
   const location = foldTokens(filters.locationQuery);
-  const { minimumSalary, freshness, selectedMetroAreas } = filters;
   return jobs.filter((job) => {
     if (query && !getSearchText(job).includes(query)) return false;
     if (location) {
-      const locationHaystack = foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`);
+      const locationHaystack = searchableLocation(job);
       if (!matchesLocationQuery(locationHaystack, location)) return false;
     }
-    return accepts(filters.workplace, getJobWorkplace(job))
-      && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated")
-      && accepts(filters.seniority, job.seniority)
-      && accepts(filters.roleFamily, job.roleFamily)
-      && overlaps(filters.selectedPlatforms, job.platforms)
-      && overlaps(filters.selectedTools, job.tools)
-      && (selectedMetroAreas.length === 0 || selectedMetroAreas.some((metro) => metroAreaMatcher.matches(job, metro)))
-      && (!filters.salaryOnly || typeof (job.salary?.min ?? job.salary?.max) === "number")
-      && (!filters.leadershipOnly || isLeadershipJob(job))
-      && (minimumSalary === "Any" || paysAtLeast(job, Number(minimumSalary)))
-      && (freshness === "Any" || (isPostedDateKnown(job) && isPostedWithinDays(job.postedAt, Number(freshness), now)));
+    return matchesChoices(job, filters) && matchesPay(job, filters) && matchesAge(job, filters, now)
+      && (!filters.leadershipOnly || isLeadershipJob(job));
   }).sort(jobOrders[filters.sort]);
 }
 
-function paysAtLeast({ salary }: Job, minimum: number) {
-  return salary?.currency === "USD" && (salary.max ?? salary.min ?? 0) >= minimum;
+function searchableLocation(job: Job) {
+  return foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`);
+}
+
+function matchesChoices(job: Job, filters: JobFilters) {
+  const metros = filters.selectedMetroAreas;
+  return accepts(filters.workplace, getJobWorkplace(job))
+    && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated")
+    && accepts(filters.seniority, job.seniority)
+    && accepts(filters.roleFamily, job.roleFamily)
+    && overlaps(filters.selectedPlatforms, job.platforms)
+    && overlaps(filters.selectedTools, job.tools)
+    && (metros.length === 0 || metros.some((metro) => metroAreaMatcher.matches(job, metro)));
+}
+
+function matchesPay({ salary }: Job, { minimumSalary, salaryOnly }: JobFilters) {
+  const ceiling = salary?.max ?? salary?.min;
+  if (salaryOnly && ceiling === undefined) return false;
+  return minimumSalary === "Any" || (salary?.currency === "USD" && (ceiling ?? 0) >= Number(minimumSalary));
+}
+
+function matchesAge(job: Job, { freshness }: JobFilters, now: Date) {
+  return freshness === "Any" || (isPostedDateKnown(job) && isPostedWithinDays(job.postedAt, Number(freshness), now));
 }
 
 const jobOrders: Record<SortKey, (a: Job, b: Job) => number> = {

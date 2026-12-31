@@ -22,7 +22,11 @@ export default async function AccountPage() {
   const session = await loadAccount();
 
   return (
-    <SitePage className="site-frame job-detail-frame" topbarUpdatedAt={feedData.updatedAt} updatedAt={feedData.updatedAt}>
+    <SitePage
+      className="site-frame job-detail-frame"
+      topbarUpdatedAt={feedData.updatedAt}
+      updatedAt={feedData.updatedAt}
+    >
       <article className="account-page">
         <header>
           <h1>Account</h1>

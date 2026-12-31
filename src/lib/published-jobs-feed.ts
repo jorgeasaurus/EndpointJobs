@@ -2,7 +2,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { z } from "zod";
 
-import bundledFeedData from "@/data/jobs.json";
+import { bundledFeed } from "@/lib/bundled-feed";
 import {
   jobsFeedCacheTag,
   jobsFeedMemoryTtlMs,
@@ -14,7 +14,6 @@ import {
 } from "@/lib/jobs-feed-config";
 import type { JobsFeed } from "@/types/job";
 
-const bundledFeed = bundledFeedData as JobsFeed;
 const maximumFeedBytes = 20_000_000;
 
 type FeedResponse = { body: string; etag: string | null; status: number };
@@ -71,10 +70,14 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
   const isNewVersion = snapshotTime(version) > snapshotTime(state.snapshot?.remote.updatedAt);
   if (now < nextReadAt(state, isNewVersion ? version : undefined)) return currentFeed();
 
-  const key = `${url} ${version} ${isNewVersion}`;
-  if (flight?.key === key) return flight.promise;
+  const etag = isNewVersion ? undefined : state.snapshot?.etag;
+  return joinFlight(`${url} ${version} ${isNewVersion}`, () => refreshPublishedFeed({ url, env, now, version, etag }));
+}
 
-  const promise = refreshPublishedFeed({ url, env, now, version, etag: isNewVersion ? undefined : state.snapshot?.etag });
+/** Concurrent readers of the same version share one request. */
+async function joinFlight(key: string, read: () => Promise<JobsFeed>) {
+  if (flight?.key === key) return flight.promise;
+  const promise = read();
   flight = { key, promise };
   try {
     return await promise;
@@ -131,7 +134,7 @@ export async function revalidatePublishedFeed(
   expectedUpdatedAt: string | undefined,
   revalidate: () => void,
   env: FeedEnv = currentFeedEnv(),
-  { attempts = 4, delayMs = 200 }: { attempts?: number; delayMs?: number } = {}
+  retries?: { attempts?: number; delayMs?: number }
 ): Promise<{ revalidated: boolean; updatedAt?: string }> {
   const url = jobsFeedReadUrl(env);
   if (!url) {
@@ -142,23 +145,28 @@ export async function revalidatePublishedFeed(
 
   const { snapshot } = state;
   state = { status: "unread" };
+  // The feed body is the readiness check. revalidateTag then refills the shared
+  // version from the newer of the pointer and this timestamp, including custom
+  // feed URLs, so warm instances bypass their in-memory snapshot.
+  const loaded = await waitForSnapshot(url, expectedUpdatedAt, retries);
+  if (!loaded) {
+    state = snapshot ? { status: "read", snapshot } : { status: "unread" };
+    return { revalidated: false, updatedAt: snapshot?.feed.updatedAt };
+  }
+  const feed = rememberFeed(loaded, source.now() + memoryTtlMs(env));
+  revalidate();
+  return { revalidated: true, updatedAt: feed.updatedAt };
+}
+
+async function waitForSnapshot(url: string, updatedAt: string | undefined, { attempts = 4, delayMs = 200 } = {}) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    // The feed body is the readiness check. revalidateTag then refills the shared
-    // version from the newer of the pointer and this timestamp, including custom
-    // feed URLs, so warm instances bypass their in-memory snapshot.
     const loaded = await valueOrLog("Published jobs snapshot was not readable for revalidation.", () => (
-      readRemoteFeed(url, expectedUpdatedAt)
+      readRemoteFeed(url, updatedAt)
     ));
-    if (loaded && isSnapshotCurrent(loaded.remote, expectedUpdatedAt)) {
-      const feed = rememberFeed(loaded, source.now() + memoryTtlMs(env));
-      revalidate();
-      return { revalidated: true, updatedAt: feed.updatedAt };
-    }
+    if (loaded && isSnapshotCurrent(loaded.remote, updatedAt)) return loaded;
     if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-
-  state = snapshot ? { status: "read", snapshot } : { status: "unread" };
-  return { revalidated: false, updatedAt: snapshot?.feed.updatedAt };
+  return undefined;
 }
 
 const feedShape = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });

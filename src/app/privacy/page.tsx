@@ -18,7 +18,11 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <SitePage className="site-frame job-detail-frame" topbarUpdatedAt={feedData.updatedAt} updatedAt={feedData.updatedAt}>
+    <SitePage
+      className="site-frame job-detail-frame"
+      topbarUpdatedAt={feedData.updatedAt}
+      updatedAt={feedData.updatedAt}
+    >
       <article className="privacy-policy">
         <header>
           <p className="privacy-kicker">Endpoint Jobs</p>

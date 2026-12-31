@@ -84,20 +84,7 @@ export default async function JobPage(props: JobPageProps) {
   if (!job) notFound();
   if (canonicalJobId !== job.id) permanentRedirect(getJobPath(canonicalJobId));
 
-  const applicationUrl = job.applyUrl ?? job.sourceUrl;
   const descriptionBlocks = getJobDescriptionBlocks(job);
-  const summary = presentSummary(job.summary);
-  const salary = presentSalary(job);
-  const language = listingLanguage(job);
-  const postedDateKnown = isPostedDateKnown(job);
-  const details: [term: string, detail: ReactNode][] = [
-    ["Location", job.location],
-    ["Workplace", getJobWorkplace(job)],
-    ["Employment", job.employmentType],
-    ["Seniority", job.seniority],
-    ["Posted", postedDateKnown ? <time dateTime={job.postedAt}>{getJobPostedDateLabel(job)}</time> : "Date unknown"]
-  ];
-  if (salary) details.push(["Salary", salaryLabelWithCurrency(salary)]);
   const similarJobs = getMemoizedSimilarJobs(feed, job, { ...similarJobOptions, now });
 
   return (
@@ -114,33 +101,7 @@ export default async function JobPage(props: JobPageProps) {
       </nav>
 
       <article className="job-detail">
-        <header className="job-detail-header">
-          <div className="job-detail-kicker">
-            <span className="source-pill">{job.source}</span>
-            {language ? <span className="language-pill">{language}</span> : null}
-            {postedDateKnown ? (
-              <time dateTime={job.postedAt}>{getJobFreshnessLabel(job)}</time>
-            ) : (
-              <span>Date unknown</span>
-            )}
-          </div>
-
-          <h1>{job.title}</h1>
-          <p className="job-detail-company">{job.company}</p>
-          <ul aria-label="Key facts" className="job-detail-facts">
-            {salary ? <li className="job-detail-salary">{salaryLabelWithCurrency(salary)}</li> : null}
-            <li>{getJobWorkplace(job)}</li>
-            <li>{job.location}</li>
-            <li>{job.employmentType}</li>
-          </ul>
-
-          <div className="job-detail-actions">
-            <ApplyLink className="job-detail-apply" href={applicationUrl} placement="job-header">
-              Apply for this role
-            </ApplyLink>
-            <JobAccountActions jobId={job.id} />
-          </div>
-        </header>
+        <JobHeader job={job} />
 
         <div className="job-detail-layout">
           <section aria-labelledby="job-description-heading" className="job-detail-description">
@@ -148,34 +109,11 @@ export default async function JobPage(props: JobPageProps) {
             {descriptionBlocks.length > 0 ? (
               <DescriptionContent blocks={descriptionBlocks} />
             ) : (
-              <p>{summary}</p>
+              <p>{presentSummary(job.summary)}</p>
             )}
           </section>
 
-          <aside aria-label="Job details" className="job-detail-sidebar">
-            <div className="job-detail-sidebar-body">
-              <h2>Role details</h2>
-              <ApplyLink
-                className="job-detail-apply job-detail-apply--sidebar"
-                href={applicationUrl}
-                placement="job-sidebar"
-              >
-                Apply
-                <span className="sr-only"> for {job.title}</span>
-              </ApplyLink>
-              <dl>
-                {details.map(([term, detail]) => (
-                  <div key={term}>
-                    <dt>{term}</dt>
-                    <dd>{detail}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              <VisaSponsorship sponsorship={job.visaSponsorship} expanded />
-              <JobContextCards job={job} />
-            </div>
-          </aside>
+          <JobSidebar job={job} />
         </div>
       </article>
 
@@ -188,6 +126,79 @@ export default async function JobPage(props: JobPageProps) {
         now={now}
       />
     </SitePage>
+  );
+}
+
+function JobHeader({ job }: { job: Job }) {
+  const salary = presentSalary(job);
+  const language = listingLanguage(job);
+  return (
+    <header className="job-detail-header">
+      <div className="job-detail-kicker">
+        <span className="source-pill">{job.source}</span>
+        {language ? <span className="language-pill">{language}</span> : null}
+        {isPostedDateKnown(job) ? (
+          <time dateTime={job.postedAt}>{getJobFreshnessLabel(job)}</time>
+        ) : (
+          <span>Date unknown</span>
+        )}
+      </div>
+
+      <h1>{job.title}</h1>
+      <p className="job-detail-company">{job.company}</p>
+      <ul aria-label="Key facts" className="job-detail-facts">
+        {salary ? <li className="job-detail-salary">{salaryLabelWithCurrency(salary)}</li> : null}
+        <li>{getJobWorkplace(job)}</li>
+        <li>{job.location}</li>
+        <li>{job.employmentType}</li>
+      </ul>
+
+      <div className="job-detail-actions">
+        <ApplyLink className="job-detail-apply" href={job.applyUrl ?? job.sourceUrl} placement="job-header">
+          Apply for this role
+        </ApplyLink>
+        <JobAccountActions jobId={job.id} />
+      </div>
+    </header>
+  );
+}
+
+function JobSidebar({ job }: { job: Job }) {
+  const salary = presentSalary(job);
+  const posted = <time dateTime={job.postedAt}>{getJobPostedDateLabel(job)}</time>;
+  const details: [term: string, detail: ReactNode][] = [
+    ["Location", job.location],
+    ["Workplace", getJobWorkplace(job)],
+    ["Employment", job.employmentType],
+    ["Seniority", job.seniority],
+    ["Posted", isPostedDateKnown(job) ? posted : "Date unknown"]
+  ];
+  if (salary) details.push(["Salary", salaryLabelWithCurrency(salary)]);
+  return (
+    <aside aria-label="Job details" className="job-detail-sidebar">
+      <div className="job-detail-sidebar-body">
+        <h2>Role details</h2>
+        <ApplyLink
+          className="job-detail-apply job-detail-apply--sidebar"
+          href={job.applyUrl ?? job.sourceUrl}
+          placement="job-sidebar"
+        >
+          Apply
+          <span className="sr-only"> for {job.title}</span>
+        </ApplyLink>
+        <dl>
+          {details.map(([term, detail]) => (
+            <div key={term}>
+              <dt>{term}</dt>
+              <dd>{detail}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <VisaSponsorship sponsorship={job.visaSponsorship} expanded />
+        <JobContextCards job={job} />
+      </div>
+    </aside>
   );
 }
 

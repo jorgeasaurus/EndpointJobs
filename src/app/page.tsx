@@ -56,25 +56,7 @@ export default async function Home() {
             <div className="landing-tools-block">
               <p className="landing-tools-caption" id="landing-tools-caption">Open roles by tool</p>
               <ul className="landing-tools" aria-labelledby="landing-tools-caption">
-                {toolCounts.map(({ tool, count }) => {
-                  const label = getEndpointToolLabel(tool);
-                  const formatted = countFormat.format(count);
-
-                  return (
-                    <li key={tool}>
-                      <Link
-                        aria-label={`${formatted} ${label} open ${count === 1 ? "role" : "roles"}`}
-                        href={getEndpointToolPath(tool)}
-                      >
-                        <span className="landing-tool-count">{formatted}</span>
-                        <span className="landing-tool-name">
-                          {label}
-                          <ArrowRight aria-hidden="true" size={14} strokeWidth={2.25} />
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
+                {toolCounts.map((item) => <ToolCount key={item.tool} {...item} />)}
               </ul>
             </div>
           ) : null}
@@ -98,35 +80,7 @@ export default async function Home() {
             <p className="landing-preview-empty">No roles with a posted salary yet.</p>
           ) : (
             <ol>
-              {preview.map(({ job, managementTools }) => {
-                const place = formatRolePlace(job.location);
-                const posted = formatRelativePosted(job);
-                const tools = managementTools.slice(0, previewToolTags).map(getEndpointToolLabel);
-
-                return (
-                  <li key={job.id}>
-                    <Link href={getJobPath(job.id)}>
-                      <strong>{job.title}</strong>
-                      <span className="landing-company">
-                        {job.company}
-                        {place ? <span className="landing-place"> · {place}</span> : null}
-                      </span>
-                      {tools.length > 0 ? <span className="landing-matched-tools">{tools.join(" · ")}</span> : null}
-                      <span className="landing-role-facts">
-                        <span className="landing-salary">{formatShownSalary(job)}</span>
-                        <span className="landing-role-tags">
-                          {posted ? (
-                            <time className="landing-posted" dateTime={job.postedAt} title={formatUpdatedAt(job.postedAt)}>
-                              {posted}
-                            </time>
-                          ) : null}
-                          <span className="landing-workplace">{getJobWorkplace(job)}</span>
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
+              {preview.map((role) => <PreviewRole key={role.job.id} {...role} />)}
             </ol>
           )}
         </aside>
@@ -134,5 +88,55 @@ export default async function Home() {
 
       <LandingSignIn />
     </SitePage>
+  );
+}
+
+function PreviewRole({ job, managementTools }: ReturnType<typeof selectLanding>["preview"][number]) {
+  const place = formatRolePlace(job.location);
+  const posted = formatRelativePosted(job);
+  const tools = managementTools.slice(0, previewToolTags).map(getEndpointToolLabel);
+
+  return (
+    <li>
+      <Link href={getJobPath(job.id)}>
+        <strong>{job.title}</strong>
+        <span className="landing-company">
+          {job.company}
+          {place ? <span className="landing-place"> · {place}</span> : null}
+        </span>
+        {tools.length > 0 ? <span className="landing-matched-tools">{tools.join(" · ")}</span> : null}
+        <span className="landing-role-facts">
+          <span className="landing-salary">{formatShownSalary(job)}</span>
+          <span className="landing-role-tags">
+            {posted ? (
+              <time className="landing-posted" dateTime={job.postedAt} title={formatUpdatedAt(job.postedAt)}>
+                {posted}
+              </time>
+            ) : null}
+            <span className="landing-workplace">{getJobWorkplace(job)}</span>
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function ToolCount({ count, tool }: ReturnType<typeof selectLanding>["toolCounts"][number]) {
+  const label = getEndpointToolLabel(tool);
+  const formatted = countFormat.format(count);
+
+  return (
+    <li>
+      <Link
+        aria-label={`${formatted} ${label} open ${count === 1 ? "role" : "roles"}`}
+        href={getEndpointToolPath(tool)}
+      >
+        <span className="landing-tool-count">{formatted}</span>
+        <span className="landing-tool-name">
+          {label}
+          <ArrowRight aria-hidden="true" size={14} strokeWidth={2.25} />
+        </span>
+      </Link>
+    </li>
   );
 }
