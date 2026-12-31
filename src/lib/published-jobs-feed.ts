@@ -76,7 +76,8 @@ export async function getPublishedJobsFeed(env: FeedEnv = currentFeedEnv()): Pro
   if (now < nextReadAt(state, isNewVersion ? version : undefined)) return currentFeed();
 
   const etag = isNewVersion ? undefined : state.snapshot?.etag;
-  return joinFlight(`${url} ${version} ${isNewVersion}`, () => refreshPublishedFeed({ url, env, now, version, etag }));
+  const key = [url, version, isNewVersion].join(" ");
+  return joinFlight(key, () => refreshPublishedFeed({ url, env, now, version, etag }));
 }
 
 /** Concurrent readers of the same version share one request. */

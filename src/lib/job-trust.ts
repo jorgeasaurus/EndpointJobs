@@ -261,7 +261,7 @@ function duplicateScore(job: Job) {
   const descriptionLength = job.description?.length ?? 0;
   return Number(job.postedAt !== job.fetchedAt) * 4
     + Number(descriptionLength > 0) * 2
-    + Number(job.salary !== undefined)
+    + Number(Boolean(job.salary))
     + Number(isDirectSource(job)) * 2
     + Math.min(descriptionLength, 4000) / 4000;
 }

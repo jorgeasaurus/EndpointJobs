@@ -17,6 +17,7 @@ import {
   resetPublishedJobsFeedForTests,
   revalidatePublishedFeed
 } from "../../src/lib/published-jobs-feed";
+import { dedupeJobs } from "../../src/lib/job-trust";
 import { queryJobs } from "../../src/lib/jobs-api";
 import { createJobsRssResponse } from "../../src/lib/jobs-rss";
 import { isRevalidateAuthorized } from "../../src/lib/revalidate-auth";
@@ -438,6 +439,28 @@ test("concurrent readers share one feed request until the snapshot version chang
   }
 });
 
+test("a missing and an empty version pointer share one feed request", async () => {
+  const release = Promise.withResolvers<void>();
+  const versions = [undefined, ""];
+  let requests = 0;
+  resetPublishedJobsFeedForTests(async () => {
+    requests += 1;
+    await release.promise;
+    return { status: 200, etag: "", body: feedBody(atOffset(hour)) };
+  }, { now: () => 5_000, sharedVersion: async () => versions.shift() });
+  const env = { JOBS_FEED_URL: "https://cdn.example/feed.json" };
+  try {
+    const readers = [getPublishedJobsFeed(env), getPublishedJobsFeed(env)];
+    await new Promise((resolve) => setImmediate(resolve));
+    release.resolve();
+    await Promise.all(readers);
+    assert.equal(requests, 1);
+  } finally {
+    release.resolve();
+    resetPublishedJobsFeedForTests();
+  }
+});
+
 test("the tagged version cache uses the daily route lifetime", () => {
   const profile = jobsFeedVersionCacheProfile();
   assert.equal(profile.revalidate, jobsFeedRevalidateSeconds);
@@ -692,6 +715,12 @@ test("a feed is checked by its envelope, and empty listing fields keep their mea
   const noAmount = { salary: { min: null, max: null, currency: "USD", label: "Competitive" } };
   assert.deepEqual(await totals(noAmount), { api: 1, rss: 1 });
   assert.deepEqual(await totals(noAmount, "salary=1"), { api: 0, rss: 0 }, "a salary without an amount is not shown");
+
+  const twins = parsePublishedJobsFeed(JSON.stringify({
+    updatedAt: "2026-11-06T00:00:00Z",
+    jobs: [{ ...listing, id: "b", salary: null }, { ...listing, id: "a" }]
+  }));
+  assert.deepEqual(twins && dedupeJobs(twins.jobs).map((job) => job.id), ["a"], "a null salary earns no preference");
 });
 
 test("revalidate authorization requires the full bearer secret", () => {
