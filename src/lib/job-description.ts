@@ -36,15 +36,18 @@ const protectedTerms = [
   "iPhone",
   "iPad",
   "macOS",
+  "osQuery",
+  "pfSense",
+  "swiftDialog",
   "tvOS",
   "visionOS",
   "watchOS",
   "iOS"
 ].sort((left, right) => right.length - left.length);
 
-// Names that start with capitals and continue as a word. Earlier refreshes stored
+// Names whose first letters run into a capitalized word. Earlier refreshes stored
 // these with a line break in the middle ("NBC\nUniversal"), so repair rejoins them.
-const capitalLedNames = [
+const joinedNames = [
   "AIOps",
   "CMPivot",
   "COREtec",
@@ -66,10 +69,13 @@ const capitalLedNames = [
   "TEKsystems",
   "VBScript",
   "VMWare",
-  "XCTest"
+  "XCTest",
+  "osQuery",
+  "pfSense",
+  "swiftDialog"
 ];
-const brokenNames = capitalLedNames.flatMap((name) => {
-  const parts = name.match(/^([A-Z]+)([A-Z][a-z].*)$/);
+const brokenNames = joinedNames.flatMap((name) => {
+  const parts = name.match(/^([A-Z]+|[a-z]+)([A-Z][a-z].*)$/);
   return parts ? [{ name, pattern: new RegExp(`(?<![A-Za-z0-9])${parts[1]}\\n${parts[2]}`, "g") }] : [];
 });
 
