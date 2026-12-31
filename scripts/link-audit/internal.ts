@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { extractLinks, mapBounded, normalizeLink, request, type Observation } from "./check";
 
-export type InternalResult = Observation & { observations: Observation[] };
+type InternalResult = Observation & { observations: Observation[] };
 
 const maxCrawledUrls = 10_000;
 const robotsNoindex = /<meta\b[^>]*name="robots"[^>]*content="[^"]*noindex/i;

@@ -6,7 +6,7 @@ import { initialFilterState } from "../../src/components/job-board/filter-model"
 import { filterJobs } from "../../src/lib/job-filters";
 import { isPostedDateKnown } from "../../src/lib/jobs";
 import { workdayProvider, WorkdayDetailError, WorkdayIncompleteSnapshotError } from "../job-refresh/providers/workday";
-import { defaultWorkdaySites } from "../job-refresh/providers/workday-sites";
+import { getWorkdaySites } from "../job-refresh/providers/workday-sites";
 import { itemAt } from "./item-at";
 
 test("Workday details preserve original dates, qualify generic titles, and exclude closed or stale postings", async () => {
@@ -108,11 +108,12 @@ test("Workday detail locations ignore blanks and fall back to search metadata", 
 
 test("Workday defaults include GEICO's focused endpoint searches", () => {
   assert.deepEqual(
-    defaultWorkdaySites.find((site) => site.name === "GEICO"),
+    getWorkdaySites().find((site) => site.name === "GEICO"),
     {
       name: "GEICO",
       url: "https://geico.wd1.myworkdayjobs.com/wday/cxs/geico/External/jobs",
-      queries: ["Endpoint", "Intune"]
+      queries: ["Endpoint", "Intune"],
+      details: "preferred"
     }
   );
 });
@@ -547,7 +548,7 @@ test("Workday stops retrying timeouts when the site deadline leaves no room for 
 });
 
 test("Workday detail overrides honor explicit false and inherit defaults only when omitted", async () => {
-  const site = defaultWorkdaySites.find((site) => "fetchDetails" in site && site.fetchDetails);
+  const site = getWorkdaySites().find((site) => site.details === "required");
   assert.ok(site);
   const originalFetch = globalThis.fetch;
   const originalSites = process.env.JOB_WORKDAY_SITES;
@@ -742,7 +743,7 @@ for (const malformed of [{ additionalLocations: 42, location: "Chicago" }, { add
 
 for (const suffix of ["/", "///"]) {
   test(`Workday inherits detail-enabled defaults for URL suffix ${suffix}`, async (t) => {
-      const site = defaultWorkdaySites.find((site) => "fetchDetails" in site && site.fetchDetails);
+      const site = getWorkdaySites().find((site) => site.details === "required");
     assert.ok(site);
     const originalSites = process.env.JOB_WORKDAY_SITES;
     process.env.JOB_WORKDAY_SITES = `${site.name}|${site.url}${suffix}|Endpoint`;

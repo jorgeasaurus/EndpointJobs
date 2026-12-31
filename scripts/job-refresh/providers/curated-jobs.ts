@@ -3,9 +3,9 @@ import type { ProviderAdapter } from "../provider";
 import { buildStableJobId, formatProviderError, normalizeSearchText, stripHtml, toEndpointJob, type Lifetime } from "../shared";
 import { linkedinCuratedListings, type LinkedInCuratedListing } from "./curated-linkedin-jobs";
 
-export type CuratedAvailabilityCheck = { requiredText: readonly [string, ...string[]] };
-
-type CuratedJob = CuratedAvailabilityCheck & {
+type CuratedJob = {
+  /** What the source page says while the role is open. */
+  requiredText: readonly [string, ...string[]];
   title: string;
   company: string;
   location: string;
@@ -226,15 +226,12 @@ async function checkCuratedJobAvailability(job: CuratedJob): Promise<Availabilit
   }
 }
 
-export function classifyCuratedHttpStatus(status: number, ok: boolean): AvailabilityResult | undefined {
+function classifyCuratedHttpStatus(status: number, ok: boolean): AvailabilityResult | undefined {
   if (status === 404 || status === 410) return { status: "unavailable", reason: `source returned ${status}` };
   return ok ? undefined : { status: "unknown", reason: `availability check returned ${status}` };
 }
 
-export function evaluateCuratedAvailability(
-  { requiredText }: CuratedAvailabilityCheck,
-  body: string
-): AvailabilityResult {
+function evaluateCuratedAvailability({ requiredText }: CuratedJob, body: string): AvailabilityResult {
   const text = normalizeSearchText(stripHtml(body));
   const closed = unavailableText.find((phrase) => text.includes(phrase));
   if (closed) return { status: "unavailable", reason: `source contained "${closed}"` };

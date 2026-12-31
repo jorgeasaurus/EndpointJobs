@@ -3,10 +3,8 @@ import test from "node:test";
 
 import type { Job } from "../../src/types/job";
 import { isThrottled } from "../job-refresh/collect";
-import {
-  prioritizeRapidApiCountryCodes,
-  rapidApiDailyJobsProvider
-} from "../job-refresh/providers/rapidapi-daily-jobs";
+import { prioritizeRapidApiCountryCodes } from "../job-refresh/high-volume-countries";
+import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 
 const defaultTitle = "intune,jamf,mdm,uem,endpoint";
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { collectPages, type SourceCandidate } from "../collect";
-import { markets } from "../high-volume-countries";
+import { getRapidApiLinkedInLocationFilters } from "../high-volume-countries";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import { powerShellSysadminTitleFilters } from "../search-config";
@@ -131,14 +131,6 @@ const linkedInResponse = z.unknown().transform((payload) => {
 
 function quoted(title: string) {
   return title.startsWith('"') && title.endsWith('"') ? title : `"${title}"`;
-}
-
-export function getRapidApiLinkedInLocationFilters() {
-  return markets
-    .map(({ linkedIn }) => linkedIn)
-    .toSorted((a, b) => a.rank - b.rank)
-    .map(({ locationsEnv, defaultLocations }) => process.env[locationsEnv]?.trim() || defaultLocations)
-    .filter(Boolean);
 }
 
 export const rapidApiLinkedInProvider: ProviderAdapter<"rapidapilinkedin"> = {

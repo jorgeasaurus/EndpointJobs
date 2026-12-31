@@ -9,12 +9,12 @@ import { providerUrl, selectProviders, type ProviderId } from "./job-refresh/reg
 import { mergeRetainedSerpApiJobs } from "./job-refresh/retained-jobs";
 import {
   readPreviousFeedJobs,
-  readPreviousFeedSourceJobs,
   resolveRetentionFeedPath
 } from "./job-refresh/retention-snapshot";
 import { extractSalaryFromText, formatProviderError, getPositiveInteger } from "./job-refresh/shared";
 
 import { isExcludedJobSourceUrl, isSourceFreshnessExpired, normalizeJobSourceUrl } from "../src/lib/job-exclusions";
+import { serpApiJobSourceName } from "../src/lib/job-sources";
 import { withResolvedWorkplace } from "../src/lib/workplace";
 import type { Job, JobsFeed } from "../src/types/job";
 
@@ -33,14 +33,16 @@ async function main() {
     .filter((url) => url !== undefined);
   const previousFeedPath = await resolveRetentionFeedPath(outputPath);
   const isSelected = (id: ProviderId) => providers.some((provider) => provider.id === id);
-  const previousSerpApiJobs = isSelected("serpapi") ? await readPreviousFeedJobs(previousFeedPath) : [];
+  const previousSerpApiJobs = isSelected("serpapi")
+    ? await readPreviousFeedJobs(previousFeedPath, serpApiJobSourceName)
+    : undefined;
 
   const runs = await runProviders(providers, fetchedAt, previousFeedPath);
   const reservedJobIds = new Set(
     runs.filter(({ provider }) => provider.reserveFeedSlots).flatMap(({ jobs }) => jobs.map((job) => job.id))
   );
   const fetchedJobs = runs.flatMap(({ jobs }) => jobs);
-  const candidates = mergeRetainedSerpApiJobs(fetchedJobs, previousSerpApiJobs, fetchedAt);
+  const candidates = mergeRetainedSerpApiJobs(fetchedJobs, previousSerpApiJobs ?? [], fetchedAt);
   const current = candidates.filter((job) =>
     !isExcludedJobSourceUrl(job.sourceUrl, excludedSourceUrls)
     && !isSourceFreshnessExpired(job, fetchedAt)
@@ -78,7 +80,7 @@ async function runProviders(providers: Provider[], fetchedAt: Date, previousFeed
   for (const provider of providers) {
     const url = providerUrl(provider, env, providers.length === 1);
     const previousJobs = provider.id === "workday"
-      ? await readPreviousFeedSourceJobs(previousFeedPath, "Workday")
+      ? await readPreviousFeedJobs(previousFeedPath, "Workday")
       : undefined;
 
     try {

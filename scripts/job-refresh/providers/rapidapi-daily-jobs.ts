@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { collectPages, isThrottled, type SourceCandidate } from "../collect";
 import { formatQualifiedCountry, joinUniqueLocationParts, qualifyLocationForCountry } from "../country-location";
-import { marketOf } from "../high-volume-countries";
+import { marketOf, prioritizeRapidApiCountryCodes } from "../high-volume-countries";
 import { buildUrl, HttpError } from "../http";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
 import {
@@ -119,10 +119,6 @@ function jobSalary({ minSalary, maxSalary, jsonLD: { baseSalary, salaryCurrency 
   const salary = normalizeSalary(minSalary ?? baseSalary.value.minValue, maxSalary ?? baseSalary.value.maxValue);
   const currency = cleanText(salaryCurrency ?? baseSalary.currency);
   return salary && currency ? { ...salary, currency } : salary;
-}
-
-export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
-  return countryCodes.toSorted((a, b) => marketOf(a).daily.rank - marketOf(b).daily.rank);
 }
 
 function searchFor(country: string) {

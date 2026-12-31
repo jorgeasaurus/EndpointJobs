@@ -6,18 +6,13 @@ import {
   defaultCompanyJobQueries,
   defaultEndpointSearchQueries,
   monitoredCompanyNames,
-  powerShellSysadminSearchQueries,
   powerShellSysadminTitleFilters
 } from "../job-refresh/search-config";
 import {
   formatProviderError,
   normalizeSearchText
 } from "../job-refresh/shared";
-import {
-  classifyCuratedHttpStatus,
-  curatedJobProvider,
-  evaluateCuratedAvailability
-} from "../job-refresh/providers/curated-jobs";
+import { curatedJobProvider } from "../job-refresh/providers/curated-jobs";
 import { limitFeedJobs } from "../job-refresh/job-selection";
 import { aiDevBoardProvider } from "../job-refresh/providers/aidevboard";
 import { atsBoardProviders } from "../job-refresh/providers/ats-boards";
@@ -25,10 +20,10 @@ import { companyAtsProviders } from "../job-refresh/providers/company-ats";
 import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
 import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
-import { normalizeSerpApiGoogleJob, serpApiProvider } from "../job-refresh/providers/serpapi";
+import { serpApiProvider } from "../job-refresh/providers/serpapi";
 import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
 import { theirStackProvider } from "../job-refresh/providers/theirstack";
-import { defaultWorkdaySites } from "../job-refresh/providers/workday-sites";
+import { getWorkdaySites } from "../job-refresh/providers/workday-sites";
 import { oracleHcmProvider } from "../job-refresh/providers/oracle-hcm";
 
 import {
@@ -44,6 +39,7 @@ import {
   type AuditContext
 } from "./shared";
 import { greenhousePosting, runProvider, runRefresh } from "./refresh-run";
+import { publishSerpApiJob } from "./serpapi-job";
 
 const registeredIds = providerAdapters.map(({ id }) => id);
 
@@ -169,7 +165,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertEqual(formatProviderError({ message: "quota exceeded", code: 429 }), "quota exceeded");
     assertEqual(formatProviderError({ code: 429, title: "Too Many Requests" }), "{\"code\":429,\"title\":\"Too Many Requests\"}");
 
-    const florenceOnsiteJob = normalizeSerpApiGoogleJob(
+    const florenceOnsiteJob = await publishSerpApiJob(
       {
         job_id: "gohpt-florence-ky-senior-windows-endpoint-engineer",
         title: "Senior Windows Endpoint Engineer – MECM/SCCM & Test Lab",
@@ -193,7 +189,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     );
     assertEqual(florenceOnsiteJob?.workplace, "On-site", "SerpAPI work_from_home must not beat explicit onsite text");
 
-    const serpApiJob = normalizeSerpApiGoogleJob(
+    const serpApiJob = await publishSerpApiJob(
       {
         job_id: "serpapi-line-break-audit",
         title: "Endpoint Engineer",
@@ -219,7 +215,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
       "Automate endpoint operations with PowerShell.",
       " Equal opportunity employer."
     ].join("");
-    const flattenedSerpApiJob = normalizeSerpApiGoogleJob(
+    const flattenedSerpApiJob = await publishSerpApiJob(
       {
         job_id: "serpapi-highlight-audit",
         title: "Endpoint Engineer",
@@ -249,7 +245,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     );
 
     const repeatedHighlightText = "Manage Intune endpoints. ".repeat(25);
-    const ambiguousSerpApiJob = normalizeSerpApiGoogleJob(
+    const ambiguousSerpApiJob = await publishSerpApiJob(
       {
         job_id: "serpapi-ambiguous-highlight-audit",
         title: "Endpoint Engineer",
@@ -274,7 +270,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
       [{ items: [null] }, "non-string highlight item"],
       [{ items: "Manage Intune endpoints." }, "non-array highlight items"]
     ] as const) {
-      const malformedHighlightJob = normalizeSerpApiGoogleJob(
+      const malformedHighlightJob = await publishSerpApiJob(
         {
           job_id: `serpapi-malformed-highlight-${label}`,
           title: "Endpoint Engineer",
@@ -295,28 +291,24 @@ export async function auditProviders({ run, sources }: AuditContext) {
     }
   });
 
-  await run("FEAT-043", "Curated jobs reserve slots and normalize reviewed listings", () => {
+  await run("FEAT-043", "Curated jobs reserve slots and normalize reviewed listings", async () => {
     assertEqual(curatedJobProvider.reserveFeedSlots, true);
     const olderCuratedJob = makeJob({ id: "curated", postedAt: daysAgo(30) });
     const newerJobs = [1, 2, 3].map((age) => makeJob({ id: `newer-${age}`, postedAt: daysAgo(age) }));
     assertIds(limitFeedJobs([...newerJobs, olderCuratedJob], 2, new Set(["curated"])), ["newer-1", "curated"]);
-    const availability = { requiredText: ["Endpoint Engineer", "Example Company"] } as const;
-    assertEqual(
-      evaluateCuratedAvailability(availability, "<h1>Endpoint Engineer</h1><p>Example Company</p>").status,
-      "available"
-    );
-    assertEqual(
-      evaluateCuratedAvailability(availability, "Endpoint Engineer — this job is no longer available").status,
-      "unavailable"
-    );
-    assertEqual(
-      evaluateCuratedAvailability(availability, "Endpoint Engineer at another employer").status,
-      "unavailable"
-    );
-    assertEqual(classifyCuratedHttpStatus(404, false)?.status, "unavailable");
-    assertEqual(classifyCuratedHttpStatus(410, false)?.status, "unavailable");
-    assertEqual(classifyCuratedHttpStatus(503, false)?.status, "unknown");
-    assertEqual(classifyCuratedHttpStatus(200, true), undefined);
+    const reviewed = "Software Packaging Engineer";
+    const live = "Director, IT";
+    const published = async (respond: () => Response) =>
+      (await runProvider(curatedJobProvider, { respond })).jobs.map(({ title }) => title);
+    const page = `<h1>${reviewed}</h1><p>NinjaOne</p><h1>${live}</h1><p>Life360, endpoint management</p>`;
+    assertEqual((await published(() => new Response(page))).toSorted().join("; "), `${live}; ${reviewed}`);
+    assertEqual((await published(() => new Response(`${page} This job is no longer available`))).length, 0);
+    assertEqual((await published(() => new Response(`${reviewed} at another employer`))).length, 0);
+    assertEqual((await published(() => new Response(page, { status: 404 }))).length, 0);
+    assertEqual((await published(() => new Response(page, { status: 410 }))).length, 0);
+    const unconfirmed = await published(() => new Response(page, { status: 503 }));
+    assertTruthy(unconfirmed.includes(reviewed), "a reviewed listing survives an unanswered check");
+    assertEqual(unconfirmed.includes(live), false, "a live listing needs its source to confirm it");
   });
 
   await run("FEAT-058", "Expanded direct ATS sources are configured", async () => {
@@ -335,6 +327,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     ]) {
       assertTruthy(ashby.split(/[/?\s]/).includes(board), `default Ashby board ${board}`);
     }
+    const workdaySites = getWorkdaySites();
     for (const [company, hostname, tenant, site, queries] of [
       ["SC Johnson", "scj.wd5.myworkdayjobs.com", "scj", "External_Career_Site", ["Endpoint"]],
       ["U.S. Bank", "usbank.wd1.myworkdayjobs.com", "usbank", "US_Bank_Careers", ["Intune"]],
@@ -343,14 +336,14 @@ export async function auditProviders({ run, sources }: AuditContext) {
       ["Morgan Stanley", "ms.wd5.myworkdayjobs.com", "ms", "External", ["Windows Infrastructure", "Endpoint"]],
       ["Tempus AI", "tempus.wd5.myworkdayjobs.com", "tempus", "Tempus_Careers", ["Endpoint"]]
     ] as const) {
-      const configured = defaultWorkdaySites.find((entry) => entry.name === company);
+      const configured = workdaySites.find((entry) => entry.name === company);
       assertEqual(configured?.url, `https://${hostname}/wday/cxs/${tenant}/${site}/jobs`, `discovered Workday site ${company}`);
-      assertEqual(configured && "fetchDetails" in configured && configured.fetchDetails, true, `${company} requires employer details`);
+      assertEqual(configured?.details, "required", `${company} requires employer details`);
       assertArrayIncludes(configured?.queries ?? [], queries);
     }
     assertEqual(oracleHcmProvider.defaultUrl, "https://fa-etum-saasfaprod1.fa.ocs.oraclecloud.com/hcmRestApi/resources/latest");
     assertIncludes(await requestedUrls("oraclehcm"), "floridablue", "discovered Oracle HCM employer");
-    assertArrayIncludes(defaultWorkdaySites.map(({ name }) => name), [
+    assertArrayIncludes(workdaySites.map(({ name }) => name), [
       "Booz Allen", "HP", "NVIDIA", "Adobe", "F5", "Allstate", "Gartner", "Nordic Consulting", "SHI", "Circle", "Jabil",
       "Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO"
     ]);
@@ -513,7 +506,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
       "tecnico intune",
       "especialista intune"
     ]);
-    assertArrayIncludes(powerShellSysadminSearchQueries, [
+    assertArrayIncludes(defaultEndpointSearchQueries, [
       "powershell systems administrator",
       "powershell sysadmin"
     ]);

@@ -70,11 +70,13 @@ export function greenhousePosting(id: number, title: string, ageInDays: number) 
 type ProviderRequest = { url: string; body: string };
 type ProviderStub = {
   env?: Record<string, string | undefined>;
+  fetchedAt?: Date;
+  /** The JSON body, a whole Response, or undefined for a server error. */
   respond: (request: ProviderRequest) => unknown;
 };
 
 /** Runs one provider in this process and records what it asked for. Provider logs stay out of the audit report. */
-export async function runProvider(provider: ProviderAdapter, { env = {}, respond }: ProviderStub) {
+export async function runProvider(provider: ProviderAdapter, { env = {}, fetchedAt = new Date(), respond }: ProviderStub) {
   const requests: ProviderRequest[] = [];
   const original = { fetch: globalThis.fetch, env: process.env, log: console.log, warn: console.warn };
   process.env = { ...original.env, ...env };
@@ -83,13 +85,14 @@ export async function runProvider(provider: ProviderAdapter, { env = {}, respond
     const request = { url: String(input), body: String(init?.body ?? "") };
     requests.push(request);
     const response = respond(request);
+    if (response instanceof Response) return response;
     return response === undefined ? new Response(null, { status: 500 }) : Response.json(response);
   };
   console.log = () => undefined;
   console.warn = () => undefined;
 
   try {
-    const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt: new Date() });
+    const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
     return { requests, jobs: jobs.filter((job) => job !== null), error: undefined };
   } catch (error) {
     return { requests, jobs: [], error: formatProviderError(error) };

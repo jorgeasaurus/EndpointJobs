@@ -32,7 +32,7 @@ const otherCountries: Market = {
   linkedIn: { rank: 2, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER", defaultLocations: "" }
 };
 
-export const markets: readonly Market[] = [
+const markets: readonly Market[] = [
   {
     countries: ["us", "ch", "it", "fr", "de"],
     theirStack: { rank: 0 },
@@ -93,4 +93,16 @@ export function partitionJobCountryCodes(countryCodes: string[]) {
     .toSorted((a, b) => a.theirStack.rank - b.theirStack.rank)
     .map((market) => countryCodes.filter((code) => marketOf(code) === market))
     .filter((batch) => batch.length > 0);
+}
+
+export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
+  return countryCodes.toSorted((a, b) => marketOf(a).daily.rank - marketOf(b).daily.rank);
+}
+
+export function getRapidApiLinkedInLocationFilters() {
+  return markets
+    .map(({ linkedIn }) => linkedIn)
+    .toSorted((a, b) => a.rank - b.rank)
+    .map(({ locationsEnv, defaultLocations }) => process.env[locationsEnv]?.trim() || defaultLocations)
+    .filter(Boolean);
 }

@@ -1,12 +1,3 @@
-export const powerShellSysadminSearchQueries = [
-  "powershell administrator",
-  "powershell systems administrator",
-  "powershell system administrator",
-  "powershell systems engineer",
-  "powershell sysadmin",
-  "windows sysadmin powershell"
-];
-
 export const powerShellSysadminTitleFilters = [
   "PowerShell Administrator",
   "PowerShell Systems Administrator",
@@ -58,7 +49,12 @@ export const defaultEndpointSearchQueries = [
   "tecnico intune",
   "especialista intune",
   "system engineer workplace",
-  ...powerShellSysadminSearchQueries,
+  "powershell administrator",
+  "powershell systems administrator",
+  "powershell system administrator",
+  "powershell systems engineer",
+  "powershell sysadmin",
+  "windows sysadmin powershell",
   "intune engineer",
   "jamf engineer",
   "sccm engineer",

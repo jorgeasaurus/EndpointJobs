@@ -34,7 +34,7 @@ type PagedCollection<Query> = Omit<Collection<Query>, "targets" | "load"> & {
   load: (target: Page<Query>) => Promise<{ candidates: SourceCandidate[]; hasMore: boolean }>;
 };
 
-export function publish({ finish, ...candidate }: SourceCandidate, fetchedAt: Date) {
+function publish({ finish, ...candidate }: SourceCandidate, fetchedAt: Date) {
   const job = toEndpointJob({ ...candidate, fetchedAt });
   return job && finish ? finish(job) : job;
 }

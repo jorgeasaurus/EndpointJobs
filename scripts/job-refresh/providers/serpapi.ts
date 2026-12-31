@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { serpApiJobSourceName } from "../../../src/lib/job-sources";
 import type { Job } from "../../../src/types/job";
-import { collectJobs, publish, type SourceCandidate } from "../collect";
+import { collectJobs, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import { correctVerifiedJobLocation } from "../location-corrections";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
@@ -144,11 +144,6 @@ function toCandidate(
       detail(detected.schedule_type, /full-time|part-time|contract|temporary|intern/i)
     )
   };
-}
-
-export function normalizeSerpApiGoogleJob(raw: unknown, query: string, fetchedAt: Date, marketCurrency = "USD") {
-  const parsed = googleJob.safeParse(raw);
-  return parsed.success ? publish(toCandidate(parsed.data, query, fetchedAt, marketCurrency), fetchedAt) : null;
 }
 
 function configuredMarkets(): GoogleMarket[] {

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  normalizeSerpApiGoogleJob,
-  serpApiProvider
-} from "../job-refresh/providers/serpapi";
+import type { Job } from "../../src/types/job";
+import { serpApiProvider } from "../job-refresh/providers/serpapi";
+import { publishSerpApiJob } from "./serpapi-job";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   for (const key of Object.keys(process.env)) {
@@ -16,8 +15,8 @@ function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   Object.assign(process.env, originalEnv);
 }
 
-test("SerpAPI does not classify explicit onsite Florence KY listings as Remote", () => {
-  const job = normalizeSerpApiGoogleJob({
+test("SerpAPI does not classify explicit onsite Florence KY listings as Remote", async () => {
+  const job = await publishSerpApiJob({
     job_id: "gohpt-florence-ky-senior-windows-endpoint-engineer",
     title: "Senior Windows Endpoint Engineer – MECM/SCCM & Test Lab",
     company_name: "GoHPT",
@@ -44,8 +43,8 @@ test("SerpAPI does not classify explicit onsite Florence KY listings as Remote",
   assert.equal(job.location, "Florence, KY");
 });
 
-test("SerpAPI applies verified location corrections without changing stable job IDs", () => {
-  const job = normalizeSerpApiGoogleJob({
+test("SerpAPI applies verified location corrections without changing stable job IDs", async () => {
+  const job = await publishSerpApiJob({
     job_id: "lowes-technology-operations-engineer",
     title: "Technology Operations Engineer",
     company_name: "Lowes",
@@ -335,9 +334,10 @@ test("SerpAPI rotates a bounded US query batch across runs", async () => {
   ]);
 });
 
-test("SerpAPI preserves numeric bounds from explicit Australian salary labels", () => {
-  const jobs = ["AUD 120K–140K a year", "A$120K–A$140K a year"].map((salary, index) =>
-    normalizeSerpApiGoogleJob({
+test("SerpAPI preserves numeric bounds from explicit Australian salary labels", async () => {
+  const jobs: Array<Job | null> = [];
+  for (const [index, salary] of ["AUD 120K–140K a year", "A$120K–A$140K a year"].entries()) {
+    jobs.push(await publishSerpApiJob({
       job_id: `endpoint-au-${index}`,
       title: "Endpoint Engineer",
       company_name: "Example Company",
@@ -348,8 +348,8 @@ test("SerpAPI preserves numeric bounds from explicit Australian salary labels", 
         title: "Example Company",
         link: `https://example.com/jobs/endpoint-au-${index}`
       }]
-    }, "endpoint engineer", new Date("2026-07-15T12:00:00.000Z"), "AUD")
-  );
+    }, "endpoint engineer", new Date("2026-07-15T12:00:00.000Z"), "au"));
+  }
 
   assert.deepEqual(jobs.map((job) => job?.salary), [
     { currency: "AUD", currencySource: "source", label: "AUD 120K–140K a year", max: 140_000, min: 120_000 },
@@ -696,6 +696,6 @@ test("SerpAPI skips a listing without a usable link and keeps the rest of its pa
       serpapi_pagination: index === 0 ? { next_page_token: "next" } : {}
     }));
     assert.equal(urls.length, 2);
-    assert.deepEqual(jobs.map((job) => job?.title), [undefined, endpointJob.title, undefined, endpointJob.title]);
+    assert.deepEqual(jobs.map((job) => job?.title), [endpointJob.title, endpointJob.title]);
   }
 });

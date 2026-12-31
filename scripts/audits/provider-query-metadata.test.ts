@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { aiDevBoardProvider } from "../job-refresh/providers/aidevboard";
 import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
-import { normalizeSerpApiGoogleJob } from "../job-refresh/providers/serpapi";
+import { publishSerpApiJob } from "./serpapi-job";
 
 const fetchedAt = new Date("2026-09-11T12:00:00.000Z");
 const listings = [
@@ -40,7 +40,9 @@ for (const name of ["AI Dev Board", "SerpAPI", "RapidAPI LinkedIn"] as const) {
     delete process.env.JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER;
     const fetchJobs = async (query: string) => {
       if (name === "SerpAPI") {
-        return listings.map((listing) => normalizeSerpApiGoogleJob(listing, query, fetchedAt));
+        const jobs = [];
+        for (const listing of listings) jobs.push(await publishSerpApiJob(listing, query, fetchedAt));
+        return jobs;
       }
       process.env.JOB_AIDEVBOARD_QUERIES = query;
       process.env.JOB_RAPIDAPI_LINKEDIN_TITLE_FILTERS = query;

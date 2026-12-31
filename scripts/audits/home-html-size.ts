@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const homeHtmlByteBudget = 100_000;
+const homeHtmlByteBudget = 100_000;
 
 export const prerenderedHomeHtmlPath = fileURLToPath(
   new URL("../../.next/server/app/index.html", import.meta.url)

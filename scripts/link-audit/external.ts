@@ -5,7 +5,7 @@ import { mapBounded, normalizeLink, request, type Observation } from "./check";
 import { classifyProviderPayload, getProviderProbe, type ProviderProbe } from "./providers";
 
 type Destination = { url: string; jobIds: string[]; sources: string[] };
-export type ExternalResult = Destination & { outcome: Observation["outcome"]; observations: Observation[] };
+type ExternalResult = Destination & { outcome: Observation["outcome"]; observations: Observation[] };
 
 export async function auditExternal(jobs: readonly Job[], navigationUrls: readonly string[] = []) {
   const listed = collectDestinations(jobs);

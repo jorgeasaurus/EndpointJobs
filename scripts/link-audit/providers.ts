@@ -6,7 +6,7 @@ export type ProviderProbe = {
   url: string;
   payloads: { open: z.ZodType; closed: z.ZodType; missing: (status: number) => z.ZodType };
 };
-export type ProviderResult = { status: "ok" | "dead" | "unverified"; reason: string };
+type ProviderResult = { status: "ok" | "dead" | "unverified"; reason: string };
 
 type JobBoard = {
   provider: string;
