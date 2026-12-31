@@ -111,13 +111,8 @@ function useBoard({ initialPage, initialSelectedTools, initialWorkplace = "Any" 
   const debouncedFilterKey = JSON.stringify(debouncedFilters);
   const requestedPage = pagination.filterKey === debouncedFilterKey ? pagination.page : 1;
   const map = useBoardMap(debouncedFilters, mapExpanded, savedQuery);
-  const board = useBoardPage({
-    filters: debouncedFilters,
-    initialFilters,
-    initialPage,
-    page: requestedPage,
-    saved: savedQuery
-  });
+  const query = { filters: debouncedFilters, page: requestedPage, saved: savedQuery };
+  const board = useBoardPage({ ...query, initialFilters, initialPage });
   const results = presentBoardResults({
     ...board.page,
     hideViewed: account.hideViewed,
