@@ -4,9 +4,7 @@ import { writeFeed } from "./job-refresh/feed-safety";
 import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
 import { limitFeedJobs, selectFeedJobs } from "./job-refresh/job-selection";
 import { resolveJobMapLocation } from "./job-refresh/map-location";
-import type { ProviderAdapter } from "./job-refresh/provider";
-import { OracleHcmIncompleteSnapshotError } from "./job-refresh/providers/oracle-hcm";
-import { WorkdayIncompleteSnapshotError } from "./job-refresh/providers/workday";
+import { IncompleteSnapshotError, type ProviderAdapter } from "./job-refresh/provider";
 import { providerUrl, selectProviders, type ProviderId } from "./job-refresh/registry";
 import { mergeRetainedSerpApiJobs } from "./job-refresh/retained-jobs";
 import {
@@ -88,10 +86,7 @@ async function runProviders(providers: Provider[], fetchedAt: Date, previousFeed
       runs.push({ provider, jobs: jobs.filter((job) => job !== null) });
       console.log(`Fetched ${jobs.length} raw jobs from ${provider.displayName}`);
     } catch (error) {
-      // Publishing without a strict company's jobs would look like the company closed them.
-      if (error instanceof WorkdayIncompleteSnapshotError || error instanceof OracleHcmIncompleteSnapshotError) {
-        throw error;
-      }
+      if (error instanceof IncompleteSnapshotError) throw error;
       console.warn(`Skipping ${provider.id}: ${formatProviderError(error)}`);
     }
   }

@@ -3,10 +3,9 @@ import { z } from "zod";
 import type { Job, Workplace } from "../../../src/types/job";
 import { closingDate, parseResponse, publicationDate, timeLeft, toEmployerJob } from "../employer-snapshot";
 import { buildUrl, HttpError } from "../http";
-import type { ProviderAdapter } from "../provider";
+import { IncompleteSnapshotError, type ProviderAdapter } from "../provider";
 import {
   buildStableJobId,
-  formatProviderError,
   normalizeEmploymentTypeLabel,
   stripHtml
 } from "../shared";
@@ -18,13 +17,7 @@ const pageSize = 25;
 const maxDetails = 50;
 const workplaces: Workplace[] = ["Remote", "Hybrid", "On-site"];
 
-/** Stops the whole refresh: a partial Oracle HCM snapshot must never be published. */
-export class OracleHcmIncompleteSnapshotError extends Error {
-  constructor(cause: unknown) {
-    super(`Oracle HCM incomplete snapshot: ${formatProviderError(cause)}`, { cause });
-    this.name = "OracleHcmIncompleteSnapshotError";
-  }
-}
+export class OracleHcmIncompleteSnapshotError extends IncompleteSnapshotError {}
 
 export const oracleHcmProvider: ProviderAdapter<"oraclehcm"> = {
   id: "oraclehcm",
@@ -41,7 +34,7 @@ export const oracleHcmProvider: ProviderAdapter<"oraclehcm"> = {
       }
       return jobs;
     } catch (error) {
-      throw new OracleHcmIncompleteSnapshotError(error);
+      throw new OracleHcmIncompleteSnapshotError("Oracle HCM incomplete snapshot", error);
     }
   }
 };
