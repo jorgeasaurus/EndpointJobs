@@ -22,7 +22,7 @@ export function rows<Schema extends z.ZodType>(schema: Schema) {
 
 /** Like `rows`, but a missing or malformed array reads as empty. */
 export function lenientList<Schema extends z.ZodType>(schema: Schema) {
-  return anything.transform((value) => Array.isArray(value) ? value : []).pipe(rows(schema));
+  return z.array(z.unknown()).catch([]).pipe(rows(schema));
 }
 
 /** A nested object whose absence reads as every field being absent. */

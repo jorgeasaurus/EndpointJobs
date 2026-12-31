@@ -223,16 +223,17 @@ function withoutTracking(value: string) {
 
 function summarizeAdzunaListing(job: Job, location: string, sourceTags: string[]) {
   const labels = sourceTags.map(contextLabel);
-  const keys = labels.map(normalizeSearchText);
   const context = [
     location,
-    ...labels.filter((_, index) => keys.indexOf(keys[index]) === index).slice(0, 2),
+    ...labels.filter((label, index) => labels.findIndex(sameText(label)) === index).slice(0, 2),
     ...job.platforms.map((platform) => `${platform} platform`).slice(0, 2),
     ...job.tools.slice(0, 2)
   ].filter(Boolean);
   const detail = context.length > 0 ? `: ${[...new Set(context)].join(" · ")}.` : ".";
   return `Adzuna listing preview for ${job.company.replace(/\.+$/, "")}${detail} Full description is available on the source posting.`;
 }
+
+const sameText = (label: string) => (other: string) => normalizeSearchText(other) === normalizeSearchText(label);
 
 function contextLabel(tag: string) {
   const label = cleanText(tag.replace(/[_-]+/g, " "));
