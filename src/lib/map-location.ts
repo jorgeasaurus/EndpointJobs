@@ -537,6 +537,12 @@ const locationCoordinates: Coordinate[] = [
       "latinoamerica"
     ]
   },
+  {
+    label: "East London, South Africa",
+    latitude: -33.0153,
+    longitude: 27.9116,
+    keys: ["east london buffalo city", "east london eastern cape", "east london za"]
+  },
   { label: "London, UK", latitude: 51.5072, longitude: -0.1276, keys: ["london", "england united kingdom"] },
   {
     label: "Manchester, UK",
@@ -874,6 +880,13 @@ function isInternationalCityWithExplicitUsState(
   }
 
   if (label === "Canada" && isLaCanadaUsCity(normalizedLocation)) {
+    return true;
+  }
+
+  if (
+    label === "London, UK" &&
+    containsNormalizedLocationKey(normalizedLocation, "south africa")
+  ) {
     return true;
   }
 

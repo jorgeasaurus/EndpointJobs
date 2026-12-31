@@ -238,6 +238,11 @@ test("Map pins, country inference, and currencies handle new markets without US 
   assert.equal(inferLocationCurrency("London SE"), undefined);
   assert.equal(resolveJobMapLocation("London, Canada")?.label, "London, Canada");
   assert.equal(resolveJobMapLocation("London, On-site")?.label, "London, UK");
+  assert.equal(resolveJobMapLocation("East London, Buffalo City, South Africa")?.label, "East London, South Africa");
+  assert.equal(resolveJobMapLocation("East London, South Africa")?.label, "East London, South Africa");
+  assert.equal(resolveJobMapLocation("East London, Eastern Cape, South Africa")?.label, "East London, South Africa");
+  assert.equal(resolveJobMapLocation("East London, Amathole, South Africa")?.label, "South Africa");
+  assert.equal(resolveJobMapLocation("East London, UK")?.label, "London, UK");
   assert.equal(resolveJobMapLocation("Toronto, CA")?.label, "Toronto, Canada");
   assert.equal(resolveJobMapLocation("Toronto, ON, CA")?.label, "Toronto, Canada");
   assert.equal(resolveJobMapLocation("Vancouver, BC, CA")?.label, "Vancouver, Canada");
