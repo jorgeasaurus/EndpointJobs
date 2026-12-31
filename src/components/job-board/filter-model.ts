@@ -159,7 +159,16 @@ export type ActiveFilterItem = {
   variant?: "salary";
 };
 
+export const maximumSearchLength = 200;
+
+/** What the URL parameter of a filter accepts. The API checks it; the board turns anything else off. */
+export type FilterText =
+  | { kind: "text"; minimumLength: number; maximumLength: number }
+  | { kind: "multi"; values: readonly string[]; separator: string }
+  | { kind: "enum"; values: readonly string[]; default?: string };
+
 type FilterSpec<Value> = {
+  text: FilterText;
   /** Reads the URL text. Unknown text turns the filter off. */
   parse: (text: string) => Value;
   /** The URL text, "" while the filter is off. */
@@ -171,6 +180,7 @@ type FilterSpec<Value> = {
 
 function text(noun: string, chip: ActiveFilterItem): FilterSpec<string> {
   return {
+    text: { kind: "text", minimumLength: 1, maximumLength: maximumSearchLength },
     parse: (value) => value,
     format: (value) => (value.trim() ? value : ""),
     chips: (value) => [{ ...chip, label: `${chip.label}${value.trim()}` }],
@@ -180,6 +190,7 @@ function text(noun: string, chip: ActiveFilterItem): FilterSpec<string> {
 
 function flag(reason: string, chip: ActiveFilterItem): FilterSpec<boolean> {
   return {
+    text: { kind: "enum", values: ["1"] },
     parse: (value) => value === "1",
     format: (value) => (value ? "1" : ""),
     chips: () => [chip],
@@ -195,6 +206,7 @@ function choice<Value extends string>(
   chip: ActiveFilterItem
 ): FilterSpec<Value> {
   return {
+    text: { kind: "enum", values: options.map(({ value }) => value).filter((value) => value !== off) },
     parse: (value) => options.find((option) => option.value === value)?.value ?? off,
     format: (value) => (value === off ? "" : value),
     chips: (value) =>
@@ -212,6 +224,7 @@ function list<Value extends string>(
   chip: (value: Value) => ActiveFilterItem
 ): FilterSpec<Value[]> {
   return {
+    text: { kind: "multi", values: options, separator },
     parse: (value) => {
       const items = new Set(value.split(separator).map((item) => item.trim()));
       return [...items].flatMap((item) => options.find((option) => option === item) ?? []);
@@ -287,11 +300,14 @@ export const filterTable: { [Key in FilterKey]: FilterSpec<FilterState[Key]> } =
     label: "",
     clearAction: { type: "setFreshness", value: "Any" }
   }),
-  sort: choice(sortOptions, initialFilterState.sort, () => "sorting", {
-    id: "sort",
-    label: "Sort: ",
-    clearAction: { type: "setSort", value: "newest" }
-  })
+  sort: {
+    ...choice(sortOptions, initialFilterState.sort, () => "sorting", {
+      id: "sort",
+      label: "Sort: ",
+      clearAction: { type: "setSort", value: "newest" }
+    }),
+    text: { kind: "enum", values: sortOptions.map(({ value }) => value), default: initialFilterState.sort }
+  }
 };
 
 export function formatFilter<Key extends FilterKey>(filters: FilterState, key: Key) {

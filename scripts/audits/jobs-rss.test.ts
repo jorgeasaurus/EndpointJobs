@@ -334,7 +334,7 @@ test("L1: pubDate is omitted when posted date is unknown or invalid, and emitted
   };
   const collection = queryRssJobs(invalidUpdatedFeed, new URLSearchParams(), now);
   assert.ok(collection.ok);
-  const fallbackXml = buildJobsRssXml(collection.body, { now });
+  const fallbackXml = buildJobsRssXml(collection, { now });
   assert.equal(XMLValidator.validate(fallbackXml), true);
   assert.equal(fallbackXml.includes("<pubDate>"), false);
   assert.match(fallbackXml, /<lastBuildDate>Sun, 04 Oct 2026 12:00:00 GMT<\/lastBuildDate>/);

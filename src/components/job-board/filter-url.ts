@@ -1,27 +1,16 @@
 import type { Route } from "next";
 
-import { filterSearchParamKeys, filterSearchParams } from "@/lib/board-search-params";
+import { filterParams, filterSearchParamKeys } from "@/lib/board-search-params";
 import { getEndpointToolBySlug, getEndpointToolSlug } from "@/lib/job-taxonomy";
 
-import { filterTable, formatFilter, initialFilterState, type FilterKey, type FilterState } from "./filter-model";
-
-/** In URL order. */
-const filterKeys = [
-  "query",
-  "locationQuery",
-  "selectedPlatforms",
-  "selectedTools",
-  "selectedMetroAreas",
-  "workplace",
-  "sponsorship",
-  "salaryOnly",
-  "leadershipOnly",
-  "minimumSalary",
-  "seniority",
-  "roleFamily",
-  "freshness",
-  "sort"
-] as const satisfies readonly FilterKey[];
+import {
+  filterTable,
+  formatFilter,
+  initialFilterState,
+  maximumSearchLength,
+  type FilterKey,
+  type FilterState
+} from "./filter-model";
 
 export function getBoardPathnameForFilters({ selectedTools: [tool, ...others] }: FilterState): `/${string}` {
   return tool && others.length === 0 ? `/${getEndpointToolSlug(tool)}` : "/board";
@@ -47,14 +36,14 @@ export function boardLocationForFilters(
   if (currentPathname !== "/remote" || pathname !== "/board" || filters.workplace !== "Remote") {
     return { pathname, searchParams };
   }
-  searchParams.delete(filterSearchParams.workplace);
+  searchParams.delete("workplace");
   return { pathname: "/remote" as const, searchParams };
 }
 
 export function filterStateFromLocation(pathname: string, searchParams: URLSearchParams): FilterState {
   const filters = filterStateFromSearchParams(searchParams);
   const segment = pathname.replace(/^\/+|\/+$/g, "");
-  if (segment === "remote" && !searchParams.has(filterSearchParams.workplace)) {
+  if (segment === "remote" && !searchParams.has("workplace")) {
     return { ...filters, workplace: "Remote" };
   }
   const tool = getEndpointToolBySlug(segment);
@@ -64,9 +53,9 @@ export function filterStateFromLocation(pathname: string, searchParams: URLSearc
 
 export function filterStateFromSearchParams(searchParams: URLSearchParams): FilterState {
   const filters = { ...initialFilterState };
-  for (const key of filterKeys) parseFilter(filters, key, searchParams.get(filterSearchParams[key]) ?? "");
+  for (const [key, param] of filterParams) parseFilter(filters, key, searchParams.get(param) ?? "");
   // Links from before the workplace filter say `remote=1`.
-  if (!searchParams.has(filterSearchParams.workplace) && searchParams.get("remote") === "1") {
+  if (!searchParams.has("workplace") && searchParams.get("remote") === "1") {
     filters.workplace = "Remote";
   }
   return filters;
@@ -86,28 +75,26 @@ export function mergeFilterStateIntoSearchParams(currentSearchParams: URLSearchP
 /** A single tool is left out: on the board its page's pathname names it. */
 function filterStateToSearchParams(filters: FilterState) {
   const params = new URLSearchParams();
-  for (const key of filterKeys) {
+  for (const [key, param] of filterParams) {
     const text = formatFilter(filters, key);
-    if (text) params.set(filterSearchParams[key], text);
+    if (text) params.set(param, text);
   }
-  if (filters.selectedTools.length === 1) params.delete(filterSearchParams.selectedTools);
+  if (filters.selectedTools.length === 1) params.delete("tools");
   return params;
 }
 
 export function filterStateToBoardSearchParams(filters: FilterState, page = 1) {
   const params = filterStateToSearchParams(filters);
-  if (filters.selectedTools.length === 1) params.set(filterSearchParams.selectedTools, filters.selectedTools.join());
+  if (filters.selectedTools.length === 1) params.set("tools", filters.selectedTools.join());
   if (page > 1) params.set("page", String(page));
   return params;
 }
 
-const maxRssTextParamLength = 200;
-
 export function filterStateToRssSearchParams(filters: FilterState) {
   const params = filterStateToBoardSearchParams({
     ...filters,
-    query: filters.query.trim().slice(0, maxRssTextParamLength),
-    locationQuery: filters.locationQuery.trim().slice(0, maxRssTextParamLength),
+    query: filters.query.trim().slice(0, maximumSearchLength),
+    locationQuery: filters.locationQuery.trim().slice(0, maximumSearchLength),
     sort: "newest"
   });
   params.sort();
@@ -147,7 +134,7 @@ export function getRssFeedLinkMetadata(
   const hasFilters = rssPath.includes("?");
   const hasAccountViewFilters = hideViewed || savedOnly;
   const isTextTruncated = [filters.query, filters.locationQuery]
-    .some((text) => text.trim().length > maxRssTextParamLength);
+    .some((text) => text.trim().length > maximumSearchLength);
   const labels = rssFeedLabels[hasFilters ? "filtered" : "all"][hasAccountViewFilters ? "account" : "board"];
   const caveats = rssFeedCaveats(savedOnly, hideViewed, isTextTruncated);
   const suffix = caveats.length > 0 ? ` (${caveats.join("; ")})` : "";
@@ -168,6 +155,6 @@ function rssFeedCaveats(savedOnly: boolean, hideViewed: boolean, isTextTruncated
   if (savedOnly && hideViewed) caveats.push("excludes saved-only and hide-viewed toggles");
   else if (savedOnly) caveats.push("excludes saved-only toggle");
   else if (hideViewed) caveats.push("excludes hide-viewed toggle");
-  if (isTextTruncated) caveats.push(`search text truncated to ${maxRssTextParamLength} characters`);
+  if (isTextTruncated) caveats.push(`search text truncated to ${maximumSearchLength} characters`);
   return caveats;
 }

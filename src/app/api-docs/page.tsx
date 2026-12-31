@@ -6,7 +6,7 @@ import { ApiCodeBlock } from "@/components/api-code-block";
 import { getOpenApiPath, getMcpDocsPath, getRssFeedPath, rssFeedAlternates, siteUrl } from "@/app/site-metadata";
 import { SitePage } from "@/app/site-page";
 import { bundledFeed } from "@/lib/bundled-feed";
-import { jobsApiQueryContract, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
+import { jobsApiQueryDefinitions, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
 import type { JobsApiCollection } from "@/lib/jobs-api";
 import type { Job } from "@/types/job";
 
@@ -59,8 +59,6 @@ const responseExample = JSON.stringify({
     updatedAt: bundledFeed.updatedAt
   }
 } satisfies JobsApiCollectionExample, null, 2);
-
-const queryParameters: [string, JobsApiQueryDefinition][] = Object.entries(jobsApiQueryContract);
 
 export default function ApiDocsPage() {
   return (
@@ -156,7 +154,7 @@ function ParameterTable() {
           <tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Accepted values</th></tr>
         </thead>
         <tbody>
-          {queryParameters.map(([name, definition]) => (
+          {[...jobsApiQueryDefinitions].map(([name, definition]) => (
             <tr key={name}>
               <th scope="row"><code>{name}</code></th>
               <td>{definition.kind}</td>

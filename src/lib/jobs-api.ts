@@ -1,9 +1,12 @@
+import { filterStateFromSearchParams } from "@/components/job-board/filter-url";
 import { filterJobs, type JobFilters } from "@/lib/job-filters";
-import { jobsApiQueryContract as contract, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
+import {
+  jobsApiQueryContract as contract,
+  jobsApiQueryDefinitions,
+  type JobsApiQueryDefinition
+} from "@/lib/jobs-api-contract";
 import { isActiveJob } from "@/lib/jobs";
 import type { Job, JobsFeed } from "@/types/job";
-
-const queryDefinitions = new Map<string, JobsApiQueryDefinition>(Object.entries(contract));
 
 export type JobsApiAppliedFilters = ReturnType<typeof toAppliedFilters>;
 
@@ -22,7 +25,7 @@ export type JobsApiCollection = {
 };
 
 export type JobsApiQueryResult =
-  | { ok: true; body: JobsApiCollection }
+  | { ok: true; body: JobsApiCollection; query: JobFilters }
   | { ok: false; body: JobsApiError; status: 400 };
 
 export type JobsQuerySurface = { defaultLimit: number; unknownParams: "reject" | "ignore" };
@@ -47,12 +50,14 @@ export function answerJobsQuery(
     return { ok: false, status: 400, body: createJobsApiError("INVALID_QUERY", message, errors) };
   }
 
-  const filters = readFilters(searchParams);
-  const page = Number(searchParams.get("page") ?? contract.page.default);
-  const limit = Number(searchParams.get("limit") ?? surface.defaultLimit);
+  const params = normalizedParams(searchParams);
+  const filters = filterStateFromSearchParams(params);
+  const page = Number(params.get("page") ?? contract.page.default);
+  const limit = Number(params.get("limit") ?? surface.defaultLimit);
   const jobs = select(filters);
   return {
     ok: true,
+    query: filters,
     body: {
       data: jobs.slice((page - 1) * limit, page * limit),
       filters: toAppliedFilters(filters),
@@ -90,7 +95,7 @@ export function getJobsApiHeaders(cacheable = true) {
 }
 
 function queryErrors(searchParams: URLSearchParams, key: string, { unknownParams }: JobsQuerySurface): string[] {
-  const definition = queryDefinitions.get(key);
+  const definition = jobsApiQueryDefinitions.get(key);
   if (!definition) return unknownParams === "reject" ? [`Unknown parameter: ${key}`] : [];
   const [value = "", ...repeated] = searchParams.getAll(key);
   if (repeated.length > 0) return [`Parameter may only be specified once: ${key}`];
@@ -125,32 +130,19 @@ function requirement(definition: JobsApiQueryDefinition) {
   }
 }
 
-/** Reads a query that `queryErrors` accepted. */
-function readFilters(searchParams: URLSearchParams): JobFilters {
-  const text = (key: string) => searchParams.get(key)?.trim() ?? "";
-  const options = <T extends string>(key: string, multi: { values: readonly T[]; separator: string }) => {
-    const selected = splitValues(text(key), multi.separator);
-    return multi.values.filter((value) => selected.includes(value));
-  };
-  const option = <T extends string, F extends string>(key: string, { values }: { values: readonly T[] }, unset: F) => (
-    values.find((value) => value === text(key)) ?? unset
-  );
-  return {
-    query: text("q"),
-    locationQuery: text("location"),
-    selectedPlatforms: options("platforms", contract.platforms),
-    selectedTools: options("tools", contract.tools),
-    selectedMetroAreas: options("metroAreas", contract.metroAreas),
-    workplace: option("workplace", contract.workplace, "Any"),
-    sponsorship: option("sponsorship", contract.sponsorship, "Any"),
-    salaryOnly: searchParams.has("salary"),
-    leadershipOnly: searchParams.has("leadership"),
-    minimumSalary: option("minSalary", contract.minSalary, "Any"),
-    seniority: option("seniority", contract.seniority, "All"),
-    roleFamily: option("family", contract.family, "All"),
-    freshness: option("freshness", contract.freshness, "Any"),
-    sort: option("sort", contract.sort, contract.sort.default)
-  };
+/** The known parameters, trimmed, with the values of each list in the order the API documents them. */
+function normalizedParams(searchParams: URLSearchParams) {
+  const params = new URLSearchParams();
+  for (const [name, definition] of jobsApiQueryDefinitions) {
+    const text = searchParams.get(name)?.trim();
+    if (text) params.set(name, definition.kind === "multi" ? inDocumentedOrder(text, definition) : text);
+  }
+  return params;
+}
+
+function inDocumentedOrder(text: string, { separator, values }: { separator: string; values: readonly string[] }) {
+  const items = splitValues(text, separator);
+  return values.filter((value) => items.includes(value)).join(separator);
 }
 
 function splitValues(value: string, separator: string) {
@@ -176,10 +168,6 @@ function toAppliedFilters(filters: JobFilters) {
   };
 }
 
-function orNull<T extends string>(value: T) {
-  return isChosen(value) ? value : null;
-}
-
-function isChosen<T extends string>(value: T): value is Exclude<T, "Any" | "All"> {
-  return value !== "Any" && value !== "All";
+function orNull<Value extends string>(value: Value | "Any" | "All") {
+  return value === "Any" || value === "All" ? null : value;
 }

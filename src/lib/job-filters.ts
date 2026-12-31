@@ -7,12 +7,8 @@ import { getJobWorkplace } from "@/lib/workplace";
 import type { EndpointTool, Job, Platform, RoleFamily, Seniority, Workplace } from "@/types/job";
 
 export type SortKey = "newest" | "salary" | "company";
-export const freshnessFilterDayValues = ["1", "7", "14", "30"] as const;
-export const freshnessFilterValues = ["Any", ...freshnessFilterDayValues] as const;
-export type FreshnessFilter = (typeof freshnessFilterValues)[number];
-const freshnessFilterValueSet: ReadonlySet<string> = new Set(freshnessFilterValues);
-export const minimumSalaryFilterValues = ["Any", "80000", "100000", "120000", "150000", "180000", "200000"] as const;
-export type MinimumSalaryFilter = (typeof minimumSalaryFilterValues)[number];
+export type FreshnessFilter = "Any" | "1" | "7" | "14" | "30";
+export type MinimumSalaryFilter = "Any" | "80000" | "100000" | "120000" | "150000" | "180000" | "200000";
 
 export { metroAreaOptions } from "@/lib/metro-areas";
 export type { MetroAreaFilter } from "@/lib/metro-areas";
@@ -33,10 +29,6 @@ export type JobFilters = {
   freshness: FreshnessFilter;
   sort: SortKey;
 };
-
-export function isFreshnessFilter(value: string): value is FreshnessFilter {
-  return freshnessFilterValueSet.has(value);
-}
 
 export function isLeadershipJob(job: Pick<Job, "title">) {
   return isLeadershipTitle(job.title);

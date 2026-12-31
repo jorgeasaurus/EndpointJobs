@@ -1,15 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { jobsApiQueryContract, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
+import { jobsApiQueryDefinitions, type JobsApiQueryDefinition } from "@/lib/jobs-api-contract";
 import { createJobResponse, createJobsApiError, findActiveJob, queryJobs } from "@/lib/jobs-api";
 import type { Job, JobsFeed } from "@/types/job";
 
 type SearchValue = string | number | string[] | undefined;
 
-const queryEntries: [string, JobsApiQueryDefinition][] = Object.entries(jobsApiQueryContract);
-
 export const jobsMcpSearchSchema = z.strictObject(Object.fromEntries(
-  queryEntries.map(([key, definition]) => [key, querySchema(definition).optional()])
+  [...jobsApiQueryDefinitions].map(([key, definition]) => [key, querySchema(definition).optional()])
 ));
 
 function querySchema(definition: JobsApiQueryDefinition): z.ZodType<SearchValue> {
@@ -30,7 +28,7 @@ function querySchema(definition: JobsApiQueryDefinition): z.ZodType<SearchValue>
 }
 
 function toSearchParams(input: Record<string, SearchValue>) {
-  return new URLSearchParams(queryEntries.flatMap(([key, definition]) => {
+  return new URLSearchParams([...jobsApiQueryDefinitions].flatMap(([key, definition]) => {
     const value = input[key];
     if (value === undefined) return [];
     const separator = definition.kind === "multi" ? definition.separator : "";

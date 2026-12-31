@@ -1,14 +1,14 @@
 import {
   getBoardPath,
-  getEndpointToolPath,
   getJobUrl,
   getRemoteJobsPath,
   getRssFeedPath,
   siteName,
   siteUrl
 } from "@/app/site-metadata";
+import { boardLocationForFilters, filterStateToBoardSearchParams } from "@/components/job-board/filter-url";
 import { getCanonicalSeoJobs } from "@/lib/canonical-jobs";
-import { filterJobs } from "@/lib/job-filters";
+import { filterJobs, type JobFilters } from "@/lib/job-filters";
 import { getEndpointToolLabel } from "@/lib/job-taxonomy";
 import { dedupeWorkplaceJobs, prepareBoardFeed } from "@/lib/job-trust";
 import { isPostedDateKnown } from "@/lib/jobs";
@@ -99,7 +99,10 @@ export function queryRssJobs(feed: JobsFeed, searchParams: URLSearchParams, now 
   });
 }
 
-export function buildJobsRssXml({ data, filters, meta }: JobsApiCollection, { now }: { now: Date }): string {
+export function buildJobsRssXml(
+  { body: { data, filters, meta }, query }: { body: JobsApiCollection; query: JobFilters },
+  { now }: { now: Date }
+): string {
   const labels = describeAppliedFilters(filters);
   const title = truncateText(nonEmpty([siteName, labels.join(", ")]).join(" — "), maximumFeedTitleLength);
   const scope = labels.length > 0
@@ -113,12 +116,12 @@ export function buildJobsRssXml({ data, filters, meta }: JobsApiCollection, { no
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
     "  <channel>",
     `    <title>${escapeXml(title)}</title>`,
-    `    <link>${escapeXml(canonicalBoardUrl(filters))}</link>`,
+    `    <link>${escapeXml(canonicalBoardUrl(query))}</link>`,
     `    <description>${escapeXml(description)}</description>`,
     `    <lastBuildDate>${formatRfc2822Date(meta.updatedAt) ?? now.toUTCString()}</lastBuildDate>`,
     "    <ttl>60</ttl>",
     `    <generator>${escapeXml(siteName)}</generator>`,
-    `    <atom:link href="${escapeXml(canonicalFeedUrl(filters, meta))}" rel="self" type="application/rss+xml" />`,
+    `    <atom:link href="${escapeXml(canonicalFeedUrl(query, meta))}" rel="self" type="application/rss+xml" />`,
     ...data.map(renderJobItem),
     "  </channel>",
     "</rss>",
@@ -134,43 +137,29 @@ export function createJobsRssResponse(feed: JobsFeed, requestUrl: string | URL, 
     "X-Content-Type-Options": "nosniff"
   };
   if (!result.ok) return Response.json(result.body, { status: result.status, headers });
-  return new Response(buildJobsRssXml(result.body, { now }), {
+  return new Response(buildJobsRssXml(result, { now }), {
     headers: { ...headers, "Content-Type": rssContentType }
   });
 }
 
-/** Writes applied filters back as API query parameters, without the ones left at their default. */
-function canonicalParams({ salaryShown, sort, ...filters }: JobsApiAppliedFilters): Map<string, string> {
-  const values = { ...filters, salary: salaryShown, sort: sort === "newest" ? null : sort };
-  return new Map(Object.entries(values).flatMap(([key, value]): [string, string][] => {
-    const text = Array.isArray(value) ? value.join(key === "metroAreas" ? "|" : ",") : value === true ? "1" : value;
-    return text ? [[key, text]] : [];
-  }));
-}
-
-function canonicalUrl(pathname: string, params: Map<string, string>): string {
+/** The board or feed URL of a query, without the filters left at their default. */
+function canonicalUrl(pathname: string, params: URLSearchParams): string {
   const url = new URL(pathname, siteUrl);
-  url.search = new URLSearchParams([...params]).toString();
+  url.search = params.toString();
   url.searchParams.sort();
   return url.toString();
 }
 
-function canonicalFeedUrl(filters: JobsApiAppliedFilters, { page, limit }: JobsApiCollection["meta"]): string {
-  const params = canonicalParams(filters);
-  if (page > 1) params.set("page", String(page));
+function canonicalFeedUrl(query: JobFilters, { page, limit }: JobsApiCollection["meta"]): string {
+  const params = filterStateToBoardSearchParams(query, page);
   if (limit !== rssDefaultLimit) params.set("limit", String(limit));
   return canonicalUrl(getRssFeedPath(), params);
 }
 
-function canonicalBoardUrl(filters: JobsApiAppliedFilters): string {
-  const [tool, ...otherTools] = filters.tools;
-  if (tool && otherTools.length === 0) {
-    return canonicalUrl(getEndpointToolPath(tool), canonicalParams({ ...filters, tools: [] }));
-  }
-  if (!tool && filters.workplace === "Remote") {
-    return canonicalUrl(getRemoteJobsPath(), canonicalParams({ ...filters, workplace: null }));
-  }
-  return canonicalUrl(getBoardPath(), canonicalParams(filters));
+function canonicalBoardUrl(query: JobFilters): string {
+  const page = query.selectedTools.length === 0 ? getRemoteJobsPath() : getBoardPath();
+  const { pathname, searchParams } = boardLocationForFilters(page, new URLSearchParams(), query);
+  return canonicalUrl(pathname, searchParams);
 }
 
 function renderJobItem(job: Job): string {
