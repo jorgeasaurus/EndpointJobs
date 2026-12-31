@@ -769,7 +769,7 @@ test("ranked roles drop non-canonical copies and twins of the target job", () =>
   const input = [direct, aggregatedTwin, otherOpenRole];
   const allCanonical = getFallbackOpenRoles(input, { now });
   assert.deepEqual(
-    allCanonical.map((job) => job.id).sort(),
+    allCanonical.map((job) => job.id),
     ["direct-jamf", "other-open"]
   );
 
