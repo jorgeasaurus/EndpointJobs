@@ -679,3 +679,12 @@ test("SerpAPI cuts to the query limit when every query is pinned", async () => {
   });
   assert.deepEqual(urls.map(({ searchParams }) => searchParams.get("q")), ["endpoint engineer", "endpoint administrator"]);
 });
+
+test("SerpAPI keeps a job, and its next page, when a list stands in for its detected extensions", async () => {
+  const { urls, jobs } = await runWith({ JOB_SERPAPI_MAX_PAGES: "2" }, () => ({
+    jobs_results: [{ ...endpointJob, detected_extensions: [] }],
+    serpapi_pagination: { next_page_token: "next" }
+  }));
+  assert.equal(urls.length, 2);
+  assert.equal(jobs.filter(Boolean).length, 2);
+});

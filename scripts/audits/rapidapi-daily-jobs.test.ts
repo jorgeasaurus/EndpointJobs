@@ -736,6 +736,13 @@ test("RapidAPI Daily asks for another page only while the raw rows name a title,
       assert.equal((await run({ [field]: truthy })).urls.length, 3, `${field}=${JSON.stringify(truthy)}`);
     }
   }
+  for (const list of [[], ["x"]]) {
+    for (const jsonLD of [{ baseSalary: list }, { baseSalary: { value: list } }, { hiringOrganization: list }]) {
+      const { urls, jobs } = await run({ jsonLD });
+      assert.equal(urls.length, 3, JSON.stringify(jsonLD));
+      assert.equal(jobs.length, 3, "a list in place of an object reads as absent");
+    }
+  }
   assert.equal((await run({ title: 0, jsonLD: { title: "Endpoint Engineer" } })).urls.length, 3);
   assert.equal((await run({ company: 0, jsonLD: { hiringOrganization: { name: "Acme" } } })).urls.length, 3);
   assert.equal((await run({ url: 0, jsonLD: { url: "https://example.com/jobs/1" } })).urls.length, 3);

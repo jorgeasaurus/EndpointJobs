@@ -443,3 +443,7 @@ test("Only the ASCII country code on its own reads as the country", () => {
   assert.equal(qualifyLocationForCountry("\u0131n", "IN"), "\u0131n, India");
   assert.equal(qualifyLocationForCountry("\u017Fg", "SG"), "\u017Fg, Singapore");
 });
+
+test("TheirStack keeps a job when a list stands in for its company object", async () => {
+  assert.equal((await publishedFrom([{ company_object: [] }])).length, 1);
+});

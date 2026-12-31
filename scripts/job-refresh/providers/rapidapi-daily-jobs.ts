@@ -22,8 +22,8 @@ import {
   summarize,
   toArray
 } from "../shared";
-import { flag, lenientList, nested, required, rows, text } from "../wire";
-import { dateText } from "../wire-dates";
+import { flag, lenientList, required, rows, text } from "../wire";
+import { dateText, nestedOrList } from "../paid-wire";
 import { rapidApiHeaders, workplaceMentionedIn } from "./rapidapi";
 
 const maxPageSize = 10;
@@ -36,14 +36,14 @@ const money = z.union([z.number(), z.string().transform((value) => Number(value.
 
 const firstPosting = oneOrMany.transform((postings) => postings.find(Boolean));
 
-const structuredPosting = nested({
+const structuredPosting = nestedOrList({
   title: text, url: text, description: text, datePosted: dateText, validThrough: dateText, salaryCurrency: text,
   employmentType: labels,
-  baseSalary: nested({ currency: text, value: nested({ minValue: money, maxValue: money }) }),
-  hiringOrganization: nested({ name: text }),
+  baseSalary: nestedOrList({ currency: text, value: nestedOrList({ minValue: money, maxValue: money }) }),
+  hiringOrganization: nestedOrList({ name: text }),
   jobLocation: oneOrMany.pipe(rows(z.object({
     name: text,
-    address: nested({ addressLocality: text, addressRegion: text, addressCountry: text })
+    address: nestedOrList({ addressLocality: text, addressRegion: text, addressCountry: text })
   })))
 });
 
@@ -64,7 +64,7 @@ type DailyJob = z.output<typeof dailyJob>;
  */
 const namesJob = z.object({
   title: flag, company: flag, url: flag, applyUrl: flag, externalApplyUrl: flag, jobUrl: flag,
-  jsonLD: firstPosting.pipe(nested({ title: flag, url: flag, hiringOrganization: nested({ name: flag }) }))
+  jsonLD: firstPosting.pipe(nestedOrList({ title: flag, url: flag, hiringOrganization: nestedOrList({ name: flag }) }))
 }).refine(({ jsonLD, ...raw }) =>
   [raw.title, jsonLD.title].some(Boolean)
   && [raw.company, jsonLD.hiringOrganization.name].some(Boolean)

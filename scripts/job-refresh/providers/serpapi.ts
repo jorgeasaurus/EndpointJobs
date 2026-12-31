@@ -6,6 +6,7 @@ import { publish, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson, HttpError } from "../http";
 import { correctVerifiedJobLocation } from "../location-corrections";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
+import { nestedOrList } from "../paid-wire";
 import { defaultCompanyJobQueries, defaultEndpointSearchQueries } from "../search-config";
 import {
   buildStableJobId,
@@ -19,7 +20,7 @@ import {
   normalizeEmploymentTypeLabel,
   parseRelativeAgeDate
 } from "../shared";
-import { flag, lenientList, nested, required, text, texts } from "../wire";
+import { flag, lenientList, required, text, texts } from "../wire";
 
 type GoogleMarket = {
   code: string;
@@ -55,14 +56,14 @@ const googleJob = z.object({
   title: required, company_name: required, location: text, via: text, share_link: text, description: text,
   job_highlights: z.array(z.object({ items: z.array(z.string()) })).optional().catch(undefined),
   extensions: texts,
-  detected_extensions: nested({ posted_at: text, schedule_type: text, salary: text, work_from_home: flag }),
+  detected_extensions: nestedOrList({ posted_at: text, schedule_type: text, salary: text, work_from_home: flag }),
   apply_options: lenientList(z.object({ link: text }))
 });
 
 const searchResponse = z.object({
   error: z.unknown().optional().transform((error) => error ? cleanText(error) : undefined),
   jobs_results: lenientList(googleJob.extend({ job_id: required })),
-  serpapi_pagination: nested({ next_page_token: text })
+  serpapi_pagination: nestedOrList({ next_page_token: text })
 });
 
 const count = z.number().nonnegative();

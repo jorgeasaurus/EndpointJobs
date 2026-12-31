@@ -25,12 +25,12 @@ import {
   normalizeSalary,
   parseDateLike
 } from "../shared";
-import { amount, flag, lenientList, nested, required, rows, text, texts } from "../wire";
-import { dateText } from "../wire-dates";
+import { amount, flag, lenientList, required, rows, text, texts } from "../wire";
+import { dateText, nestedOrList } from "../paid-wire";
 
 const theirStackJob = z.object({
   id: required, job_title: required, company: text, company_domain: text,
-  company_object: nested({ name: text, domain: text, technology_names: texts, technology_slugs: texts }),
+  company_object: nestedOrList({ name: text, domain: text, technology_names: texts, technology_slugs: texts }),
   location: text, short_location: text, long_location: text, city: text, cities: texts,
   state_code: text, country: text, country_code: text,
   locations: lenientList(z.object({
