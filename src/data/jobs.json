@@ -3064,6 +3064,11 @@
       "title": "IT Windows Systems Engineer",
       "company": "Spacex",
       "location": "Memphis, TN",
+      "mapLocation": {
+        "label": "Memphis, TN",
+        "latitude": 35.1495,
+        "longitude": -90.049
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-11-04T18:59:43.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -5311,6 +5316,11 @@
       "title": "Principal Engineer/Microsoft Endpoint for Defender Enterprise",
       "company": "Fuse Engineering",
       "location": "Maryland",
+      "mapLocation": {
+        "label": "Maryland",
+        "latitude": 39.0458,
+        "longitude": -76.6413
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-11-04T00:22:13.721Z",
       "postedAtEvidence": "11 hours ago",
@@ -9899,6 +9909,11 @@
       "title": "Sr. IT Windows Engineer",
       "company": "Spacex",
       "location": "Memphis, TN",
+      "mapLocation": {
+        "label": "Memphis, TN",
+        "latitude": 35.1495,
+        "longitude": -90.049
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-11-02T17:59:29.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -11509,6 +11524,11 @@
       "title": "Endpoint Enablement Specialist - Windows & Mac Deployments",
       "company": "Presidio Networked Solutions, LLC",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-11-01T18:08:32.170Z",
       "postedAtEvidence": "4 days ago",
@@ -12604,6 +12624,11 @@
       "title": "Ingeniero principal de MDM - Datos maestros del cliente (Gestión de activos y patrimonio)",
       "company": "NavitsPartners",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-11-01T11:21:18.420Z",
       "postedAtEvidence": "2 days ago",
@@ -17725,6 +17750,11 @@
       "title": "Intune Engineer",
       "company": "Leidos",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-30T11:21:21.234Z",
       "postedAtEvidence": "1 day ago",
@@ -18410,6 +18440,11 @@
       "title": "Senior Principal Systems Engineer – On-Site Desktop",
       "company": "DAn Solutions, Inc.",
       "location": "Maryland",
+      "mapLocation": {
+        "label": "Maryland",
+        "latitude": 39.0458,
+        "longitude": -76.6413
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-30T11:20:43.335Z",
       "postedAtEvidence": "2 days ago",
@@ -18625,6 +18660,11 @@
       "title": "Lead Infrastructure Engineer",
       "company": "Accenture",
       "location": "Pittsburgh, PA",
+      "mapLocation": {
+        "label": "Pittsburgh, PA",
+        "latitude": 40.4406,
+        "longitude": -79.9959
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-10-30T11:20:43.335Z",
       "postedAtEvidence": "2 days ago",
@@ -24656,6 +24696,11 @@
       "title": "Windows Client Engineer – Endpoint & Vulnerability Remediation",
       "company": "Apex Systems",
       "location": "Pittsburgh, Allegheny County",
+      "mapLocation": {
+        "label": "Pittsburgh, PA",
+        "latitude": 40.4406,
+        "longitude": -79.9959
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-29T07:01:50.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -25731,6 +25776,11 @@
       "title": "Windows Endpoint Engineer",
       "company": "Nesco Resource, LLC",
       "location": "Pittsburgh, PA",
+      "mapLocation": {
+        "label": "Pittsburgh, PA",
+        "latitude": 40.4406,
+        "longitude": -79.9959
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-28T18:08:32.170Z",
       "postedAtEvidence": "8 days ago",
@@ -26188,6 +26238,11 @@
       "title": "Workplace Engineer – Microsoft Intune & Microsoft 365",
       "company": "Trail Blazer Consulting LLC",
       "location": "Memphis, TN",
+      "mapLocation": {
+        "label": "Memphis, TN",
+        "latitude": 35.1495,
+        "longitude": -90.049
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-28T11:22:13.721Z",
       "postedAtEvidence": "7 days ago",
@@ -26454,6 +26509,11 @@
       "title": "End-User Computing Engineer",
       "company": "Gotham Technology Group",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-10-28T11:21:32.866Z",
       "postedAtEvidence": "5 days ago",
@@ -27730,6 +27790,11 @@
       "title": "Lead Modern Workplace Engineer",
       "company": "The D. E. Shaw Group",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-28T11:21:01.058Z",
       "postedAtEvidence": "2 days ago",
@@ -30529,6 +30594,11 @@
       "title": "Ingeniero Senior de Seguridad, Ejecutivo y Endpoint Security",
       "company": "Circle",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-27T11:21:18.420Z",
       "postedAtEvidence": "7 days ago",
@@ -30957,6 +31027,11 @@
       "title": "Digital Workplace Engineer Microsoft Intune || Memphis, Tennessee",
       "company": "Stellent IT LLC",
       "location": "Memphis, TN",
+      "mapLocation": {
+        "label": "Memphis, TN",
+        "latitude": 35.1495,
+        "longitude": -90.049
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-27T11:20:43.335Z",
       "postedAtEvidence": "5 days ago",
@@ -31059,6 +31134,11 @@
       "title": "Mac Systems Engineer: Security, IAM & Automation",
       "company": "Simons Foundation",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-27T11:20:43.335Z",
       "postedAtEvidence": "5 days ago",
@@ -32164,6 +32244,11 @@
       "title": "Associate Systems Engineer-JAMF & Okta ARE A MUST!",
       "company": "PRI Technology",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-10-26T11:21:21.234Z",
       "postedAtEvidence": "5 days ago",
@@ -32322,6 +32407,11 @@
       "title": "JAMF Engineer II — Enterprise macOS Management",
       "company": "775 Chickasaw Strategic Pointe, LLC",
       "location": "Maryland",
+      "mapLocation": {
+        "label": "Maryland",
+        "latitude": 39.0458,
+        "longitude": -76.6413
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-26T11:21:18.420Z",
       "postedAtEvidence": "8 days ago",
@@ -33772,6 +33862,11 @@
       "title": "Gerente, Seguridad de Endpoint y Ingeniería M365",
       "company": "Columbia University in the City of New York",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-25T11:21:18.420Z",
       "postedAtEvidence": "9 days ago",
@@ -36312,6 +36407,11 @@
       "title": "Endpoint Enablement Specialist – Zero-Touch Provisioning",
       "company": "Presidio",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-23T11:21:32.866Z",
       "postedAtEvidence": "10 days ago",
@@ -39878,6 +39978,11 @@
       "title": "Desktop Engineer - SCCM & Endpoint Systems",
       "company": "M&T Bank Corp",
       "location": "Buffalo, NY",
+      "mapLocation": {
+        "label": "Buffalo, NY",
+        "latitude": 42.8864,
+        "longitude": -78.8784
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-22T11:21:18.420Z",
       "postedAtEvidence": "12 days ago",
@@ -43808,6 +43913,11 @@
       "title": "Systems Engineer - Enterprise Application Systems",
       "company": "Bloomberg",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-21T11:20:43.335Z",
       "postedAtEvidence": "11 days ago",
@@ -44735,9 +44845,9 @@
       "company": "MongoDB",
       "location": "New York, New York, United States",
       "mapLocation": {
-        "label": "United States",
-        "latitude": 39.8283,
-        "longitude": -98.5795
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
       },
       "workplace": "Hybrid",
       "postedAt": "2026-10-20T21:18:32.000Z",
@@ -45187,6 +45297,11 @@
       "title": "Digital Workplace Project Manager (AI & End User Computing)",
       "company": "Pyramid Consulting, Inc",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-10-20T18:08:32.170Z",
       "postedAtEvidence": "16 days ago",
@@ -51352,6 +51467,11 @@
       "title": "End User Computing Engineer",
       "company": "Chemours",
       "location": "Wilmington, New Castle County",
+      "mapLocation": {
+        "label": "Wilmington, DE",
+        "latitude": 39.7391,
+        "longitude": -75.5398
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-15T00:14:50.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -52019,6 +52139,11 @@
       "title": "End User Computing Engineer",
       "company": "Chemours",
       "location": "Wilmington, DE",
+      "mapLocation": {
+        "label": "Wilmington, DE",
+        "latitude": 39.7391,
+        "longitude": -75.5398
+      },
       "workplace": "Remote",
       "postedAt": "2026-10-14T11:22:13.721Z",
       "postedAtEvidence": "21 days ago",
@@ -59086,6 +59211,11 @@
       "title": "Workplace IT Solutions Engineer (Onsite)",
       "company": "IQVIA",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-10-07T11:21:01.058Z",
       "postedAtEvidence": "23 days ago",
@@ -60627,6 +60757,11 @@
       "title": "Full-stack Engineer 4, Cyber Endpoint Security",
       "company": "Capital One",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-06T18:08:32.170Z",
       "postedAtEvidence": "Posted 30+ Days Ago",
@@ -63054,6 +63189,11 @@
       "title": "Sr. Systems Engineer, Client Engineering",
       "company": "Harvey AI",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-08-28T19:59:49.596Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -63160,6 +63300,11 @@
       "title": "Senior IT Platform and Automation Engineer",
       "company": "Snorkel AI",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-08-21T18:28:13.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -63342,6 +63487,11 @@
       "title": "Staff Corporate Security Engineer",
       "company": "Harvey AI",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-08-01T00:44:42.658Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -65505,6 +65655,11 @@
       "title": "IT SYSTEMS ENGINEER (SERVER ENGINEER)",
       "company": "Employee Benefits Fund",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-11-05T18:08:32.170Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -67257,6 +67412,11 @@
       "title": "SCCM Engineer",
       "company": "ABI RESOURCES",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "On-site",
       "postedAt": "2026-11-03T11:21:18.420Z",
       "fetchedAt": "2026-11-03T11:21:18.420Z",
@@ -67412,6 +67572,11 @@
       "title": "AI-Ready Endpoint & MDM Engineer",
       "company": "V2X Inc",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Remote",
       "postedAt": "2026-11-03T11:21:18.420Z",
       "fetchedAt": "2026-11-03T11:21:18.420Z",
@@ -67683,6 +67848,11 @@
       "title": "Sr. Manager, Digital Workplace",
       "company": "NBCUniversal",
       "location": "New York, NY",
+      "mapLocation": {
+        "label": "New York, NY",
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-11-02T11:21:32.866Z",
       "fetchedAt": "2026-11-02T11:21:32.866Z",

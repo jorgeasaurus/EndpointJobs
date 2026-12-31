@@ -32,7 +32,7 @@ const locationCoordinates: Coordinate[] = [
     label: "New York, NY",
     latitude: 40.7128,
     longitude: -74.006,
-    keys: ["nyc", "new york city", "grand central", "manhattan", "brooklyn", "flatbush"]
+    keys: ["nyc", "new york city", "new york new york", "grand central", "manhattan", "brooklyn", "flatbush"]
   },
   {
     label: "San Francisco, CA",
@@ -98,7 +98,7 @@ const locationCoordinates: Coordinate[] = [
     label: "Salt Lake City, UT",
     latitude: 40.7608,
     longitude: -111.891,
-    keys: ["sandy salt lake"]
+    keys: ["salt lake city", "sandy salt lake"]
   },
   {
     label: "Denver, CO",
@@ -191,7 +191,7 @@ const locationCoordinates: Coordinate[] = [
     label: "Memphis, TN",
     latitude: 35.1495,
     longitude: -90.049,
-    keys: ["bartlett shelby"]
+    keys: ["memphis", "bartlett shelby"]
   },
   {
     label: "Chicago, IL",
@@ -237,7 +237,7 @@ const locationCoordinates: Coordinate[] = [
     longitude: -75.1652,
     keys: ["philadelphia", "elkins park", "william penn annex", "southeastern chester"]
   },
-  { label: "Pittsburgh, PA", latitude: 40.4406, longitude: -79.9959, keys: ["pennsylvania us"] },
+  { label: "Pittsburgh, PA", latitude: 40.4406, longitude: -79.9959, keys: ["pittsburgh", "pennsylvania us"] },
   { label: "Buffalo, NY", latitude: 42.8864, longitude: -78.8784, keys: ["cheektowaga", "erie county"] },
   {
     label: "Jersey City, NJ",
@@ -258,7 +258,7 @@ const locationCoordinates: Coordinate[] = [
     label: "Wilmington, DE",
     latitude: 39.7391,
     longitude: -75.5398,
-    keys: ["newark new castle", "manor new castle"]
+    keys: ["wilmington delaware", "wilmington new castle", "newark new castle", "manor new castle"]
   },
   {
     label: "Boston, MA",
@@ -630,16 +630,18 @@ const locationCoordinates: Coordinate[] = [
 
 export const mapLocationLabels = locationCoordinates.map(({ label }) => label);
 
-const searchableLocationCoordinates: Array<Coordinate & { normalizedKeys: string[] }> = [];
+const searchableLocationCoordinates: Array<Coordinate & { normalizedKeys: string[]; normalizedLabel: string }> = [];
 const germanLocationKeys: string[] = [];
 
 for (const coordinate of locationCoordinates) {
   const normalizedKeys: string[] = [];
-  for (const key of coordinate.keys) {
+  // A city label is also a key. A region label is not, because "Kochi, Japan" is not the Japan pin.
+  const keys = coordinate.label.includes(",") ? [coordinate.label, ...coordinate.keys] : coordinate.keys;
+  for (const key of keys) {
     const normalized = normalizeLocation(key);
     if (normalized) normalizedKeys.push(normalized);
   }
-  searchableLocationCoordinates.push({ ...coordinate, normalizedKeys });
+  searchableLocationCoordinates.push({ ...coordinate, normalizedKeys, normalizedLabel: normalizeLocation(coordinate.label) });
   if (isGermanMapLocation(coordinate.label)) germanLocationKeys.push(...normalizedKeys);
 }
 // Unmapped German cities still used as country evidence for DE suffixes.
@@ -700,11 +702,11 @@ function resolveSingleJobMapLocation(
 
   const coordinate = searchableLocationCoordinates.find((candidate) =>
     !isInternationalCityWithExplicitUsState(candidate.label, normalizedCollisionContext, normalizedFullLocation, hasAdjacentUsState) &&
-    candidate.normalizedKeys.some((key) =>
+    (candidate.normalizedLabel === normalized || candidate.normalizedKeys.some((key) =>
       containsNormalizedLocationKey(normalized, key)
       || (containsNormalizedLocationKey(normalizedFullLocation, key)
         && containsNormalizedLocationKey(key, normalized))
-    )
+    ))
   );
 
   return coordinate ? toMapLocation(coordinate) : undefined;
