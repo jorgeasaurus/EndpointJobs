@@ -96,6 +96,7 @@ export function queryBoardPage(
   const pageSize = requestedSize > 0 ? requestedSize : boardPageSize;
   const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
   const page = Math.min(Math.max(Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1, 1), totalPages);
+  const start = (page - 1) * pageSize;
 
   return {
     updatedAt: feed.updatedAt,
@@ -106,7 +107,7 @@ export function queryBoardPage(
     pageSize,
     totalPages,
     metrics: measureBoardStats(visibleJobs),
-    jobs: visibleJobs.slice((page - 1) * pageSize, page * pageSize).map(toBoardListing)
+    jobs: visibleJobs.slice(start, start + pageSize).map(toBoardListing)
   };
 }
 

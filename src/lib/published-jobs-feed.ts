@@ -214,7 +214,7 @@ export function collectFeedResponse(
     let received = 0;
     const fail = (error: Error) => {
       destroyRequest(error);
-      reject(error);
+      reject(error instanceof Error ? error : new Error("Jobs feed response failed"));
     };
     response.on("data", (chunk: Buffer | string) => {
       if (received > maximumFeedBytes) return;

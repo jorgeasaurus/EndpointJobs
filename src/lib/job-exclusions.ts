@@ -5,8 +5,10 @@ const excludedJobSourceUrls = new Set([
   "https://www.adzuna.com/details/5763079616",
   // Confirmed HTTP 404/410 or ATS removal in docs/link-audit-60.json (2026-09-23).
   "https://aidevboard.com/job/6ed45b53-3ebe-41a1-9dcf-a596a72d3249",
-  "https://bebee.com/us/jobs/mdm-data-engineer-enexus-global-dallas-tx-united-states--oneredce-6874_1c53d6123a147dc9d89b8d28447b8875",
-  "https://bebee.com/us/jobs/senior-endpoint-engineer-dual-platform-zero-touch-deploy-swiftcruit-chicago--pureheal-28528_23106_404a0f78131ffafa994b586d0b3598d4",
+  "https://bebee.com/us/jobs/mdm-data-engineer-enexus-global-dallas-tx-united-states"
+    + "--oneredce-6874_1c53d6123a147dc9d89b8d28447b8875",
+  "https://bebee.com/us/jobs/senior-endpoint-engineer-dual-platform-zero-touch-deploy-swiftcruit-chicago"
+    + "--pureheal-28528_23106_404a0f78131ffafa994b586d0b3598d4",
   "https://br.jobsora.com/oferta-53473781806",
   "https://careers.teksystems.com/us/en/job/JP-006261912/Intune-Engineer",
   "https://careers.usbank.com/global/en/job/UBNAGLOBAL20260025708EXTERNALENGLOBAL/Senior-Windows-Endpoint-Engineer",

@@ -690,6 +690,11 @@ test("a feed body is read from text chunks, and an oversized one is destroyed on
   for (let chunk = 0; chunk < 4; chunk += 1) large.emit("data", Buffer.alloc(11_000_000));
   await rejected;
   assert.equal(destroyed.length, 1);
+
+  const broken = respond();
+  const failed = assert.rejects(collectFeedResponse(broken, () => undefined), /^Error: Jobs feed response failed$/);
+  broken.emit("error", "plain string");
+  await failed;
 });
 
 test("an unreadable version pointer is kept while the feed has no timestamp", () => {
