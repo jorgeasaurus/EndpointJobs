@@ -18,115 +18,42 @@ export const fixedAuditNow = new Date("2026-06-28T20:55:00.000Z");
 const fixtureTimestamp = fixedAuditNow.getTime();
 export const feed = feedData as JobsFeed;
 
+/** Text the audits read because importing it is not possible or would not show the fact. */
 const sourcePaths = {
-  activeFilters: "src/components/job-board/active-filters.ts",
-  animatedNumber: "src/components/job-board/animated-number.tsx",
-  atsBoards: "scripts/job-refresh/providers/ats-boards.ts",
-  browserAudit: "scripts/audit-user-stories-browser.mjs",
-  mapBrowserAudit: "scripts/audits/job-map-browser.mjs",
-  comparisonBrowserAudit: "scripts/audits/job-comparison-browser.mjs",
-  comparisonDataAudit: "scripts/audits/job-comparison-data.ts",
-  companyAts: "scripts/job-refresh/providers/company-ats.ts",
-  oracleHcm: "scripts/job-refresh/providers/oracle-hcm.ts",
-  workday: "scripts/job-refresh/providers/workday.ts",
-  workdaySites: "scripts/job-refresh/providers/workday-sites.ts",
-  workplace: "src/lib/workplace.ts",
-  controls: "src/components/job-board/controls.tsx",
-  curated: "scripts/job-refresh/providers/curated-jobs.ts",
-  feedAudit: "scripts/audits/feed-audits.ts",
-  feedSafetyAudit: "scripts/audits/feed-safety-data.ts",
-  filterAudit: "scripts/audits/filter-audits.ts",
-  jobCardAudit: "scripts/audits/job-card-audits.tsx",
-  jobTaxonomy: "src/lib/job-taxonomy.ts",
   issueConfig: ".github/ISSUE_TEMPLATE/config.yml",
   issueTemplate: ".github/ISSUE_TEMPLATE/report-or-request.yml",
-  boardPage: "src/lib/board-page.ts",
-  jobBoard: "src/components/job-board.tsx",
   jobBoardPrimitivesCss: "src/app/job-board-primitives.css",
-  jobCard: "src/components/job-board/job-card.tsx",
-  jobExclusions: "src/lib/job-exclusions.ts",
-  jobFilters: "src/lib/job-filters.ts",
-  jobMap: "src/components/job-board/job-map.tsx",
-  jobMapCanvas: "src/components/job-board/job-map-canvas.tsx",
-  jobMapConfig: "src/components/job-board/job-map-config.ts",
   jobMapCss: "src/app/job-board-map.css",
-  jobMapFeatures: "src/components/job-board/job-map-features.ts",
-  jobMapLib: "src/lib/job-map.ts",
-  jobMapPopup: "src/components/job-board/job-map-popup.tsx",
-  jobPage: "src/app/jobs/[id]/page.tsx",
-  jobDirectory: "src/app/jobs/page.tsx",
-  jobSeo: "src/lib/job-seo.ts",
-  jobsApiAudit: "scripts/audits/jobs-api-data.ts",
-  jobsApiBrowserAudit: "scripts/audits/jobs-api-browser.mjs",
-  minimumSalaryAudit: "scripts/audits/minimum-salary-data.ts",
+  // The mobile sheet opens only after a click on a WebGL map.
+  jobMapCanvas: "src/components/job-board/job-map-canvas.tsx",
+  // Only the Next compiler can load next/font.
   layout: "src/app/layout.tsx",
-  siteAnalytics: "src/components/site-analytics.tsx",
-  mapAudit: "scripts/audits/map-audits.ts",
-  mapLocation: "src/lib/map-location.ts",
-  normalizerAudit: "scripts/audits/normalizer-audits.ts",
-  packageLock: "package-lock.json",
   packageJson: "package.json",
-  parallaxBackground: "src/components/job-board/parallax-background.tsx",
+  packageLock: "package-lock.json",
+  // Only the Next compiler can load a route's CSS import.
   page: "src/app/page.tsx",
-  jobBoardPage: "src/app/board/page.tsx",
-  providerAudit: "scripts/audits/provider-audits.ts",
-  providerContract: "scripts/job-refresh/provider.ts",
-  providersPublic: "scripts/job-refresh/providers/public-job-boards.ts",
-  rapidApiDaily: "scripts/job-refresh/providers/rapidapi-daily-jobs.ts",
-  rapidApiLinkedIn: "scripts/job-refresh/providers/rapidapi-linkedin.ts",
-  recruitee: "scripts/job-refresh/providers/recruitee.ts",
   reactDoctorWorkflow: ".github/workflows/react-doctor.yml",
   readme: "README.md",
-  refresh: "scripts/refresh-jobs.ts",
-  resultsPanel: "src/components/job-board/results-panel.tsx",
-  robots: "src/app/robots.ts",
-  serpApi: "scripts/job-refresh/providers/serpapi.ts",
-  smartRecruiters: "scripts/job-refresh/providers/smartrecruiters.ts",
-  usaJobs: "scripts/job-refresh/providers/usajobs.ts",
-  himalayas: "scripts/job-refresh/providers/himalayas.ts",
-  fourdayweek: "scripts/job-refresh/providers/fourdayweek.ts",
-  shared: "scripts/job-refresh/shared.ts",
-  searchConfig: "scripts/job-refresh/search-config.ts",
-  seoAudit: "scripts/audits/seo-audits.ts",
   sheet: "docs/feature-user-stories.csv",
-  siteMetadata: "src/app/site-metadata.ts",
-  sitemap: "src/app/sitemap.ts",
-  remotePage: "src/app/remote/page.tsx",
-  toolPage: "src/app/[tool]/page.tsx",
+  // URL updates run in browser effects.
   urlSyncedFilters: "src/components/job-board/use-url-synced-filters.ts",
-  structuredData: "src/app/structured-data.ts",
-  techmapRss: "scripts/job-refresh/providers/techmap-rss.ts",
-  theirStack: "scripts/job-refresh/providers/theirstack.ts",
-  toggleButton: "src/components/job-board/toggle-button.tsx",
-  topbar: "src/components/job-board/topbar.tsx",
-  workflow: ".github/workflows/refresh-jobs.yml",
-  aiDevBoard: "scripts/job-refresh/providers/aidevboard.ts"
+  workflow: ".github/workflows/refresh-jobs.yml"
 } as const;
 
-export type SourceKey = keyof typeof sourcePaths;
+type SourceKey = keyof typeof sourcePaths;
 export type Sources = Record<SourceKey, string>;
 
 export async function readSources(): Promise<Sources> {
-  const loaded = {} as Sources;
-
-  await Promise.all(
-    Object.entries(sourcePaths).map(async ([key, path]) => {
-      loaded[key as SourceKey] = await readText(path);
-    })
+  const files = await Promise.all(
+    Object.entries(sourcePaths).map(async ([key, path]) => [key, await readFile(path, "utf8")])
   );
-
-  return loaded;
-}
-
-async function readText(path: string) {
-  return readFile(path, "utf8");
+  return Object.fromEntries(files);
 }
 
 export type AuditContext = {
   feed: JobsFeed;
   filterFixtureJobs: Job[];
   jobCardMarkup: string;
-  results: AuditResult[];
   run: RunAudit;
   sources: Sources;
 };
@@ -184,7 +111,7 @@ export function makeFilterFixtureJobs(): Job[] {
 }
 
 export function parseCsv(value: string): CsvRow[] {
-  const [headerLine, ...lines] = value.trim().split(/\r?\n/);
+  const [headerLine = "", ...lines] = value.trim().split(/\r?\n/);
   const headers = parseCsvLine(headerLine);
 
   return lines.map((line) => {
@@ -235,17 +162,6 @@ export function assertIncludes(value: string, expected: string, label?: string) 
 export function assertNotIncludes(value: string, unexpected: string, label?: string) {
   if (value.includes(unexpected)) {
     throw new Error(`${label ?? "value"} unexpectedly includes ${unexpected}`);
-  }
-}
-
-export function assertNoStaticImport(value: string, modulePath: string, label: string) {
-  const escapedModulePath = modulePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const staticImportPattern = new RegExp(
-    `import\\s+(?:[^"'();]+?\\s+from\\s+)?["']${escapedModulePath}["']`
-  );
-
-  if (staticImportPattern.test(value)) {
-    throw new Error(label);
   }
 }
 

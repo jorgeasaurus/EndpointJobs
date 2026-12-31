@@ -194,3 +194,21 @@ test("confirmed-dead exclusions ignore tracking parameters but retain job identi
   assert.equal(normalizeJobSourceUrl("https://example.com/job?b=2&id=123&utm_source=a"), normalizeJobSourceUrl("https://example.com/job?id=123&b=2&utm_medium=b"));
   assert.notEqual(normalizeJobSourceUrl("https://example.com/job?id=123"), normalizeJobSourceUrl("https://example.com/job?id=456"));
 });
+
+test("a redirect that drops credentials or changes the port is not the same resource", () => {
+  const outcome = (status: number, final: string, requested: string) => classify(status, "", final, requested).outcome;
+  assert.equal(outcome(200, "https://user:pw@a.test/job/1", "https://a.test/job/1?utm_source=x"), "unverified");
+  assert.equal(outcome(200, "https://a.test:8443/job/1", "https://a.test/job/1"), "unverified");
+  assert.equal(outcome(404, "http://a.test:443/job/1", "https://a.test/job/1?trk=1"), "dead");
+});
+
+test("a not-found payload must repeat the HTTP status it came with", () => {
+  const probe = getProviderProbe("https://boards.greenhouse.io/acme/jobs/123");
+  assert.ok(probe);
+  const read = (status: number, reported: number) =>
+    classifyProviderPayload(probe, status, JSON.stringify({ status: reported, error: "Job not found" })).status;
+  assert.equal(read(404, 404), "dead");
+  assert.equal(read(410, 410), "dead");
+  assert.equal(read(404, 410), "unverified");
+  assert.equal(read(410, 404), "unverified");
+});

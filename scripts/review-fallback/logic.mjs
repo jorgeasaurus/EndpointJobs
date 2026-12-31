@@ -1,471 +1,335 @@
 /**
- * Decide whether GitHub Copilot reviewed the current pull request head,
- * and whether a Bugbot fallback comment is still needed.
- * The workflow posts the comment; this module stays free of I/O.
+ * Requests a GitHub Copilot review for a pull request head, and asks Bugbot instead when Copilot is unavailable.
+ * The workflow runs this without installing dependencies, so it uses only what Node 20 ships.
  */
 
 export const COPILOT_REVIEWER = "copilot-pull-request-reviewer[bot]";
 export const BUGBOT_COMMENT_BODY = "bugbot run";
-const GITHUB_API_VERSION = "2026-03-10";
 
-const COPILOT_LOGINS = new Set([
-  "copilot-pull-request-reviewer[bot]",
-  "copilot-pull-request-reviewer",
-]);
-
-const SUBMITTED_REVIEW_STATES = new Set([
-  "APPROVED",
-  "CHANGES_REQUESTED",
-  "COMMENTED",
-  "DISMISSED",
-]);
+const copilotLogin = /^copilot-pull-request-reviewer(?:\[bot\])?$/i;
 
 /**
  * Conservative, case-insensitive phrases. A normal review that merely
  * mentions a quota field or asks for a usage limit does not match.
  */
-const USAGE_LIMIT_PATTERNS = [
-  /quota limit/,
-  /quota exhausted/,
-  /quota exceeded/,
+const usageLimitPatterns = [
+  /quota (?:limit|exhausted|exceeded)/,
   /exceeded (?:your|their|the) monthly quota/,
   /reached (?:your|their|its|the) (?:monthly )?quota/,
   /out of credits?/,
   /insufficient credits?/,
   /no remaining (?:premium requests?|credits?)/,
-  /credit limit (?:exceeded|exhausted|reached)/,
-  /(?:exceeded|exhausted|reached) (?:your|their|the |a )?credit limit/,
-  /usage limit (?:exceeded|exhausted|reached)/,
-  /(?:exceeded|exhausted|reached) (?:your|their|the |a )?usage limit/,
+  /(?:credit|usage) limit (?:exceeded|exhausted|reached)/,
+  /(?:exceeded|exhausted|reached) (?:your|their|the |a )?(?:credit|usage) limit/,
   /premium requests? (?:limit )?(?:exceeded|exhausted|reached|depleted)/,
-  /(?:exceeded|exhausted|reached|depleted).{0,40}premium requests?/,
+  /(?:exceeded|exhausted|reached|depleted).{0,40}premium requests?/
 ];
 
-export function redact(text, token) {
-  let value = String(text ?? "");
-  const tokens = Array.isArray(token) ? token : [token];
-  for (const secret of tokens) {
-    if (secret) value = value.split(secret).join("[redacted]");
+const inputFormats = {
+  repo: /^[\w.-]+\/[\w.-]+$/,
+  prNumber: /^[1-9]\d*$/,
+  headSha: /^[0-9a-f]{40}$/i
+};
+
+/** On these actions `updated_at` is the time of the action, not of the push that set the head. */
+const actionsWithoutPush = ["ready_for_review", "reopened"];
+const pushActivityTypes = ["push", "force_push", "branch_creation"];
+/** GitHub leaves the state out of some review payloads. */
+const submittedReviewState = /^(?:approved|changes_requested|commented|dismissed)?$/i;
+
+const limitSources = {
+  review: "review",
+  "review-comment": "review comment",
+  "issue-comment": "pull request comment"
+};
+
+const summaryLines = {
+  "skipped-no-token": () => [
+    "`REVIEW_TRIGGER_TOKEN` is not set, so Copilot was not requested and Bugbot was not triggered.",
+    "Add a fine-grained PAT with Pull requests read and write on this repository. See `docs/review-fallback.md`."
+  ],
+  "copilot-reviewed": ({ sha }) => [`Copilot reviewed head \`${sha}\`.`],
+  "bugbot-triggered": ({ sha, detail }) => [
+    `Copilot was unavailable (${detail}).`,
+    `Posted \`${BUGBOT_COMMENT_BODY}\` for head \`${sha}\`.`
+  ],
+  "bugbot-already-requested": ({ sha, detail }) => [
+    `Copilot was unavailable (${detail}).`,
+    `A \`${BUGBOT_COMMENT_BODY}\` comment already covers head \`${sha}\`, so another comment was not posted.`
+  ],
+  failed: ({ detail }) => [
+    `Review fallback failed before it could finish (${detail}).`,
+    "Bugbot was not triggered."
+  ]
+};
+
+/** @typedef {keyof typeof summaryLines} Outcome */
+
+export async function runReviewFallback(options) {
+  const secrets = [options.token, options.contentsToken];
+  const notes = [];
+  const report = ({ outcome, reason = "", log }) => {
+    const detail = redact(reason, ...secrets);
+    return {
+      exitCode: outcome === "failed" ? 1 : 0,
+      outcome,
+      reason: detail,
+      summary: renderSummary({ outcome, headSha: options.headSha, detail }),
+      logs: [...notes, log].map((line) => redact(line, ...secrets))
+    };
+  };
+  if (!options.token?.trim()) {
+    return report({
+      outcome: "skipped-no-token",
+      log: "::notice title=Review fallback::REVIEW_TRIGGER_TOKEN is not set. Create a fine-grained PAT scoped to this "
+        + "repository with Pull requests read and write, add it as the REVIEW_TRIGGER_TOKEN Actions secret, and see "
+        + "docs/review-fallback.md. Copilot was not requested."
+    });
   }
-  return value
-    .replace(/bearer\s+\S+/gi, "bearer [redacted]")
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[redacted]");
+  try {
+    return report(await reviewHead(options, notes));
+  } catch (error) {
+    return report({ outcome: "failed", reason: error.message, log: `Review fallback failed: ${error.message}` });
+  }
 }
 
-export function isSuccessStatus(status) {
-  return Number.isInteger(status) && status >= 200 && status < 300;
+/** @returns {Promise<{ outcome: Outcome, reason?: string, log: string }>} */
+async function reviewHead({ now = Date.now, ...options }, notes) {
+  const malformed = Object.keys(inputFormats).filter((name) => !inputFormats[name].test(options[name]));
+  if (malformed.length > 0) throw new Error(`Missing or malformed: ${malformed.join(", ")}`);
+  const { token, repo, prNumber } = options;
+  const { github = createGithubClient({ token, repo }) } = options;
+  const headSha = options.headSha.toLowerCase();
+  const run = { ...options, github, headSha, now, requestedAtMs: now() };
+
+  const unavailable = await requestCopilot(github, prNumber) ?? await waitForCopilot(run, notes);
+  if (!unavailable) return { outcome: "copilot-reviewed", log: `Copilot reviewed ${headSha}.` };
+
+  if (await isBugbotRequested(run)) {
+    const log = `Copilot unavailable (${unavailable}). bugbot run already covers ${headSha}.`;
+    return { outcome: "bugbot-already-requested", reason: unavailable, log };
+  }
+  const posted = await send(github, "POST", `/issues/${prNumber}/comments`, { body: BUGBOT_COMMENT_BODY });
+  // Bugbot reacts only to the exact comment.
+  if (!isExactBugbotBody(posted.body?.body ?? BUGBOT_COMMENT_BODY)) {
+    throw new Error("Bugbot comment was stored with an unexpected body");
+  }
+  const log = `Copilot unavailable (${unavailable}). Posted bugbot run for ${headSha}.`;
+  return { outcome: "bugbot-triggered", reason: unavailable, log };
 }
 
-export function indicatesUsageLimit(body) {
-  if (typeof body !== "string" || body.trim() === "") return false;
-  const text = body.toLowerCase().replace(/\s+/g, " ");
-  return USAGE_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+async function isBugbotRequested({ github, prNumber, headSha, action, headPushedAt, requestedAtMs, ...options }) {
+  const issueComments = await listAll(github, `/issues/${prNumber}/comments`);
+  const headPushedAtMs = actionsWithoutPush.includes(action)
+    ? await findPushTime(connectContents(options), options.headRef, headSha)
+    : Date.parse(headPushedAt) || requestedAtMs;
+  const { known, requested } = bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs });
+  if (!known) throw new Error(`GET /activity did not include a push timestamp for ${headSha}`);
+  return requested;
 }
 
-function isCopilotAuthor(user) {
-  const login = typeof user === "string" ? user : user?.login;
-  return typeof login === "string" && COPILOT_LOGINS.has(login.toLowerCase());
+/** @returns {Promise<string | undefined>} why Copilot cannot be asked, if it cannot */
+async function requestCopilot(github, prNumber) {
+  const response = await github.request("POST", `/pulls/${prNumber}/requested_reviewers`, {
+    reviewers: [COPILOT_REVIEWER]
+  });
+  return isSuccess(response) ? undefined : `Copilot review request returned ${describeFailure(response)}`;
 }
 
-export function isExactBugbotBody(body) {
-  return typeof body === "string" && body.replace(/\r\n/g, "\n").trim() === BUGBOT_COMMENT_BODY;
-}
+/** @returns {Promise<string | undefined>} why Copilot is unavailable, or undefined once it has reviewed the head */
+async function waitForCopilot(options, notes) {
+  const { github, prNumber, headSha, requestedAtMs, pollIntervalSeconds, pollTimeoutSeconds, now } = options;
+  const { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = options;
+  const deadline = requestedAtMs + pollTimeoutSeconds * 1000;
+  for (;;) {
+    const activity = await loadActivity(github, prNumber).catch((error) => {
+      // A failed read, such as a 502, must not end the wait early.
+      notes.push(`Copilot poll read failed: ${error.message}`);
+      return {};
+    });
+    const state = classifyCopilotActivity({ ...activity, headSha, requestedAtMs });
+    if (state.kind === "reviewed") return undefined;
+    if (state.kind === "unavailable") {
+      return `Copilot ${limitSources[state.source]} reports a usage, quota, or credit limit`;
+    }
 
-function sameSha(left, right) {
-  return typeof left === "string" && typeof right === "string" && left.length > 0 && left.toLowerCase() === right.toLowerCase();
-}
-
-function isSubmittedReview(review) {
-  if (!review?.state) return true;
-  return SUBMITTED_REVIEW_STATES.has(String(review.state).toUpperCase());
-}
-
-function publicApiMessage(body) {
-  const message = typeof body === "string" ? body : body?.message;
-  if (typeof message !== "string") return "";
-  const cleaned = message.replace(/\s+/g, " ").trim();
-  return cleaned.slice(0, 240);
-}
-
-export function describeRequestFailure(status, body) {
-  const detail = publicApiMessage(body);
-  return detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
+    const remaining = deadline - now();
+    if (remaining <= 0) {
+      const timeout = `no Copilot review for this head after ${Math.round(pollTimeoutSeconds)}s`;
+      return [timeout, ...notes.slice(-1)].join(". ");
+    }
+    await sleep(Math.min(pollIntervalSeconds * 1000, remaining));
+  }
 }
 
 /**
- * @returns {{kind: "reviewed"} | {kind: "unavailable", reason: "usage-limit", source: string} | {kind: "pending"}}
+ * @returns {{ kind: "reviewed" } | { kind: "unavailable", source: keyof typeof limitSources } | { kind: "pending" }}
  */
 export function classifyCopilotActivity({
   headSha,
   reviews = [],
   reviewComments = [],
   issueComments = [],
-  requestedAtMs = 0,
+  requestedAtMs = 0
 }) {
-  const onHead = (item) => sameSha(item?.commit_id, headSha) || sameSha(item?.original_commit_id, headSha);
-  const submitted = (reviews ?? []).filter(
-    (review) => isCopilotAuthor(review?.user) && sameSha(review?.commit_id, headSha) && isSubmittedReview(review),
-  );
-  const quotaReviewComment = (reviewComments ?? []).find(
-    (comment) => isCopilotAuthor(comment?.user) && onHead(comment) && indicatesUsageLimit(comment?.body),
-  );
-  const quotaReview = submitted.find((review) => indicatesUsageLimit(review?.body));
-  const realReview = submitted.find((review) => !indicatesUsageLimit(review?.body));
-  if (realReview && !quotaReviewComment) return { kind: "reviewed" };
+  const isCopilot = ({ user }) => copilotLogin.test(user?.login);
+  const reportsLimit = ({ body }) => indicatesUsageLimit(body);
+  const headReviews = reviews.filter((review) =>
+    isCopilot(review) && isSameSha(review.commit_id, headSha) && submittedReviewState.test(review.state ?? ""));
+  const isLimitedInline = reviewComments.some((comment) =>
+    isCopilot(comment)
+    && [comment.commit_id, comment.original_commit_id].some((sha) => isSameSha(sha, headSha))
+    && reportsLimit(comment));
+  const isLimitedOnIssue = issueComments.some((comment) =>
+    isCopilot(comment) && Date.parse(comment.created_at) >= requestedAtMs && reportsLimit(comment));
 
-  if (quotaReview || quotaReviewComment) {
-    return {
-      kind: "unavailable",
-      reason: "usage-limit",
-      source: quotaReview ? "review" : "review-comment",
-    };
-  }
-
-  const quotaIssue = (issueComments ?? []).find((comment) => {
-    if (!isCopilotAuthor(comment?.user) || !indicatesUsageLimit(comment?.body)) return false;
-    const created = Date.parse(comment?.created_at ?? "");
-    return Number.isFinite(created) && created >= requestedAtMs;
-  });
-  if (quotaIssue) return { kind: "unavailable", reason: "usage-limit", source: "issue-comment" };
-
+  if (!isLimitedInline && headReviews.some((review) => !reportsLimit(review))) return { kind: "reviewed" };
+  if (headReviews.some(reportsLimit)) return { kind: "unavailable", source: "review" };
+  if (isLimitedInline) return { kind: "unavailable", source: "review-comment" };
+  if (isLimitedOnIssue) return { kind: "unavailable", source: "issue-comment" };
   return { kind: "pending" };
 }
 
-export function parseTime(value) {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
+export function indicatesUsageLimit(body) {
+  const text = (body ?? "").toLowerCase().replace(/\s+/g, " ");
+  return usageLimitPatterns.some((pattern) => pattern.test(text));
 }
 
-const PUSH_BOUND_ACTIONS = new Set(["ready_for_review", "reopened"]);
-const PUSH_ACTIVITY_TYPES = new Set(["push", "force_push", "branch_creation"]);
+function isSameSha(sha, headSha) {
+  return sha?.toLowerCase() === headSha.toLowerCase();
+}
 
 /**
- * A `bugbot run` comment covers this head when it was created at or after
- * `headPushedAtMs`. Callers pass the push or open time on `synchronize` and
- * `opened`. On `ready_for_review` and `reopened` they pass the timestamp of
- * the push that set this head, because `updated_at` is the time of that
- * action and the committer date can be earlier than the push.
- *
- * @returns {{known: boolean, requested: boolean}}
+ * A `bugbot run` comment covers this head when it was created at or after the head's push.
+ * @returns {{ known: boolean, requested: boolean }} `known` is false when the push time is not usable
  */
-export function bugbotAlreadyRequestedForHead({ issueComments = [], headPushedAtMs }) {
-  const comments = (issueComments ?? []).filter((comment) => isExactBugbotBody(comment?.body));
-  const pushedAt = parseTime(headPushedAtMs);
-  if (pushedAt == null) return { known: false, requested: false };
-  const requested = comments.some((comment) => {
-    const created = parseTime(comment?.created_at);
-    return created != null && created >= pushedAt;
-  });
-  return { known: true, requested };
+export function bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs }) {
+  const requested = issueComments.some(({ body, created_at: createdAt }) =>
+    isExactBugbotBody(body) && Date.parse(createdAt) >= headPushedAtMs);
+  return { known: Number.isFinite(headPushedAtMs), requested };
 }
 
-function activityBeforeCursor(headers) {
-  const link = headers?.link ?? "";
-  for (const part of String(link).split(",")) {
-    if (!/rel="next"/i.test(part)) continue;
-    const match = part.match(/[?&]before=([^&>]+)/);
-    if (match) return decodeURIComponent(match[1]);
-  }
-  return null;
+export function isExactBugbotBody(body) {
+  return body?.trim() === BUGBOT_COMMENT_BODY;
 }
 
-async function headPushBoundMs(client, headRef, sha) {
-  if (!client) throw new Error("CONTENTS_TOKEN is not set");
-  const ref = typeof headRef === "string" ? headRef.trim() : "";
-  if (!ref) throw new Error("HEAD_REF is required");
-  let before = "";
+function connectContents({ contentsGithub, contentsToken, repo }) {
+  if (contentsGithub) return contentsGithub;
+  if (!contentsToken?.trim()) throw new Error("CONTENTS_TOKEN is not set");
+  return createGithubClient({ token: contentsToken, repo });
+}
+
+/** The committer date can be earlier than the push, so the push time comes from repository activity. */
+async function findPushTime(github, headRef, headSha) {
+  if (!headRef?.trim()) throw new Error("HEAD_REF is required");
+  const query = new URLSearchParams({ ref: headRef.trim(), per_page: "100", direction: "desc" });
   for (let page = 0; page < 10; page += 1) {
-    const query = new URLSearchParams({ ref, per_page: "100", direction: "desc" });
-    if (before) query.set("before", before);
-    const response = await client.request("GET", `/activity?${query}`);
-    if (!isSuccessStatus(response.status)) {
-      throw new Error(`GET /activity failed with ${describeRequestFailure(response.status, response.body)}`);
-    }
-    const batch = Array.isArray(response.body) ? response.body : [];
-    const match = batch.find((item) => PUSH_ACTIVITY_TYPES.has(item?.activity_type) && sameSha(item?.after, sha));
-    if (match) {
-      const bound = parseTime(match.timestamp);
-      if (bound == null) throw new Error(`GET /activity did not include a push timestamp for ${sha}`);
-      return bound;
-    }
-    before = activityBeforeCursor(response.headers);
-    if (!before || batch.length === 0) break;
+    const { items, headers } = await getList(github, `/activity?${query}`);
+    const push = items.find((item) =>
+      isSameSha(item.after, headSha) && pushActivityTypes.includes(item.activity_type));
+    if (push) return Date.parse(push.timestamp);
+
+    const cursor = /[?&]before=([^&>]+)[^,]*rel="next"/i.exec(headers?.link)?.[1];
+    if (!cursor || items.length === 0) break;
+    query.set("before", decodeURIComponent(cursor));
   }
-  throw new Error(`GET /activity did not include a push for ${sha}`);
+  throw new Error(`GET /activity did not include a push for ${headSha}`);
 }
 
-export function renderSummary({ outcome, headSha = "", detail = "" }) {
-  const markerSha = /^[0-9a-f]{40}$/i.test(headSha) ? headSha.toLowerCase() : "";
-  const sha = markerSha || "unknown";
-  const lines = ["## Review fallback", ""];
-  switch (outcome) {
-    case "skipped-no-token":
-      lines.push("`REVIEW_TRIGGER_TOKEN` is not set, so Copilot was not requested and Bugbot was not triggered.");
-      lines.push("Add a fine-grained PAT with Pull requests read and write on this repository. See `docs/review-fallback.md`.");
-      break;
-    case "copilot-reviewed":
-      lines.push(`Copilot reviewed head \`${sha}\`.`);
-      break;
-    case "bugbot-triggered":
-      lines.push(`Copilot was unavailable (${detail}).`);
-      lines.push(`Posted \`${BUGBOT_COMMENT_BODY}\` for head \`${sha}\`.`);
-      break;
-    case "bugbot-already-requested":
-      lines.push(`Copilot was unavailable (${detail}).`);
-      lines.push(`A \`${BUGBOT_COMMENT_BODY}\` comment already covers head \`${sha}\`, so another comment was not posted.`);
-      break;
-    case "bugbot-skipped-uncertain":
-      lines.push(`Copilot was unavailable (${detail}).`);
-      lines.push(`This head's push time was not available. An existing \`${BUGBOT_COMMENT_BODY}\` comment was left in place so this run would not post a duplicate.`);
-      break;
-    case "failed":
-      lines.push(`Review fallback failed before it could finish (${detail}).`);
-      lines.push("Bugbot was not triggered.");
-      break;
-    default:
-      lines.push(detail || outcome);
-      break;
-  }
-  lines.push("");
-  lines.push(`<!-- review-fallback: outcome=${outcome} sha=${markerSha} -->`);
-  return lines.join("\n");
-}
-
-function assertRepo(repo) {
-  if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-    throw new Error("GITHUB_REPOSITORY must look like owner/repo");
-  }
-  return repo;
-}
-
-function assertPullNumber(value) {
-  if (!/^[1-9]\d*$/.test(String(value ?? ""))) {
-    throw new Error("PR_NUMBER must be a positive integer");
-  }
-  return String(value);
-}
-
-function assertHeadSha(value) {
-  if (typeof value !== "string" || !/^[0-9a-f]{40}$/i.test(value)) {
-    throw new Error("HEAD_SHA must be a 40-character commit SHA");
-  }
-  return value.toLowerCase();
-}
-
-function usageLimitDetail(source) {
-  const where = source === "issue-comment" ? "pull request comment" : source === "review-comment" ? "review comment" : "review";
-  return `Copilot ${where} reports a usage, quota, or credit limit`;
-}
-
-async function listAll(client, path) {
-  const items = [];
-  const seen = new Set();
-  for (let page = 1; page <= 20; page += 1) {
-    const response = await client.request("GET", `${path}?per_page=100&page=${page}`);
-    if (!isSuccessStatus(response.status)) {
-      throw new Error(`GET ${path} failed with ${describeRequestFailure(response.status, response.body)}`);
-    }
-    const batch = Array.isArray(response.body) ? response.body : [];
-    if (batch.length === 0) break;
-    const marker = String(batch[0]?.id ?? batch[0]?.node_id ?? page);
-    if (seen.has(marker)) break;
-    seen.add(marker);
-    items.push(...batch);
-    if (batch.length < 100) break;
-  }
-  return items;
-}
-
-async function loadActivity(client, prNumber) {
+async function loadActivity(github, prNumber) {
   const [reviews, reviewComments, issueComments] = await Promise.all([
-    listAll(client, `/pulls/${prNumber}/reviews`),
-    listAll(client, `/pulls/${prNumber}/comments`),
-    listAll(client, `/issues/${prNumber}/comments`),
+    listAll(github, `/pulls/${prNumber}/reviews`),
+    listAll(github, `/pulls/${prNumber}/comments`),
+    listAll(github, `/issues/${prNumber}/comments`)
   ]);
   return { reviews, reviewComments, issueComments };
 }
 
-function result({ exitCode, outcome, reason = "", headSha, logs }) {
+async function listAll(github, path) {
+  const all = [];
+  const firstIds = new Set();
+  for (let page = 1; page <= 20; page += 1) {
+    const { items } = await getList(github, `${path}?per_page=100&page=${page}`);
+    // A server that ignores `page` would send the first page every time.
+    if (firstIds.has(items[0]?.id)) break;
+    firstIds.add(items[0]?.id);
+    all.push(...items);
+    if (items.length < 100) break;
+  }
+  return all;
+}
+
+/** A proxy can answer 200 with a body that is not a list. */
+async function getList(github, path) {
+  const { body, headers } = await send(github, "GET", path);
+  return { items: Array.isArray(body) ? body.filter(Boolean) : [], headers };
+}
+
+async function send(github, method, path, body) {
+  const response = await github.request(method, path, body);
+  if (isSuccess(response)) return response;
+  throw new Error(`${method} ${path.split("?")[0]} failed with ${describeFailure(response)}`);
+}
+
+export function createGithubClient({ token, repo, fetchImpl = globalThis.fetch }) {
   return {
-    exitCode,
-    outcome,
-    reason,
-    headSha,
-    summary: renderSummary({ outcome, headSha, detail: reason }),
-    logs,
+    async request(method, path, body) {
+      const response = await fetchImpl(`https://api.github.com/repos/${repo}${path}`, {
+        method,
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token.trim()}`,
+          "X-GitHub-Api-Version": "2026-03-10",
+          "User-Agent": "endpointjobs-review-fallback",
+          ...(body ? { "Content-Type": "application/json" } : {})
+        },
+        body: JSON.stringify(body)
+      }).catch((error) => {
+        throw new Error(`GitHub request failed: ${error?.message ?? "request failed"}`);
+      });
+      return {
+        status: response.status,
+        body: parseBody(await response.text()),
+        headers: { link: response.headers?.get("link") }
+      };
+    }
   };
 }
 
-export async function runReviewFallback({
-  token = "",
-  repo,
-  prNumber,
-  headSha,
-  pollIntervalSeconds = 30,
-  pollTimeoutSeconds = 600,
-  reviewer = COPILOT_REVIEWER,
-  headPushedAt,
-  headRef = "",
-  action = "",
-  github,
-  contentsToken = "",
-  contentsGithub,
-  fetchImpl,
-  apiBase = "https://api.github.com",
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  now = () => Date.now(),
-} = {}) {
-  const secret = typeof token === "string" ? token.trim() : "";
-  const contentsSecret = typeof contentsToken === "string" ? contentsToken.trim() : "";
-  const secrets = [secret, contentsSecret].filter(Boolean);
-  const notes = [];
+/** Gateway errors arrive as HTML. */
+function parseBody(text) {
   try {
-    if (!secret) {
-      return result({
-        exitCode: 0,
-        outcome: "skipped-no-token",
-        headSha: typeof headSha === "string" ? headSha : "",
-        logs: [
-          "::notice title=Review fallback::REVIEW_TRIGGER_TOKEN is not set. Create a fine-grained PAT scoped to this repository with Pull requests read and write, add it as the REVIEW_TRIGGER_TOKEN Actions secret, and see docs/review-fallback.md. Copilot was not requested.",
-        ],
-      });
-    }
-
-    const repository = assertRepo(repo);
-    const pullNumber = assertPullNumber(prNumber);
-    const sha = assertHeadSha(headSha);
-    const client = github ?? createGithubClient({ token: secret, repo: repository, fetchImpl, apiBase });
-    const intervalMs = Math.max(0, Number(pollIntervalSeconds) || 0) * 1000;
-    const timeoutMs = Math.max(0, Number(pollTimeoutSeconds) || 0) * 1000;
-    const requestedAtMs = now();
-    const pushedAtMs = parseTime(headPushedAt) ?? requestedAtMs;
-
-    const request = await client.request("POST", `/pulls/${pullNumber}/requested_reviewers`, {
-      reviewers: [reviewer],
-    });
-
-    let unavailableReason = "";
-    if (!isSuccessStatus(request.status)) {
-      unavailableReason = `Copilot review request returned ${describeRequestFailure(request.status, request.body)}`;
-    } else {
-      const deadline = requestedAtMs + timeoutMs;
-      while (!unavailableReason) {
-        try {
-          const activity = await loadActivity(client, pullNumber);
-          const state = classifyCopilotActivity({ ...activity, headSha: sha, requestedAtMs });
-          if (state.kind === "reviewed") {
-            return result({
-              exitCode: 0,
-              outcome: "copilot-reviewed",
-              headSha: sha,
-              logs: [...notes, `Copilot reviewed ${sha}.`],
-            });
-          }
-          if (state.kind === "unavailable") {
-            unavailableReason = usageLimitDetail(state.source);
-            break;
-          }
-        } catch (error) {
-          const message = redact(error instanceof Error ? error.message : "read failed", secrets);
-          notes.push(`Copilot poll read failed: ${message}`);
-        }
-        const remaining = deadline - now();
-        if (remaining <= 0) {
-          unavailableReason = `no Copilot review for this head after ${Math.round(timeoutMs / 1000)}s`;
-          if (notes.length > 0) unavailableReason += `. ${notes[notes.length - 1]}`;
-          break;
-        }
-        await sleep(Math.min(intervalMs, remaining));
-      }
-    }
-    unavailableReason = redact(unavailableReason, secrets);
-
-    const issueComments = await listAll(client, `/issues/${pullNumber}/comments`);
-    const contentsClient = contentsGithub ?? (contentsSecret ? createGithubClient({ token: contentsSecret, repo: repository, fetchImpl, apiBase }) : null);
-    const boundMs = PUSH_BOUND_ACTIONS.has(action) ? await headPushBoundMs(contentsClient, headRef, sha) : pushedAtMs;
-    const dedup = bugbotAlreadyRequestedForHead({ issueComments, headPushedAtMs: boundMs });
-    if (!dedup.known && issueComments.some((comment) => isExactBugbotBody(comment?.body))) {
-      return result({
-        exitCode: 0,
-        outcome: "bugbot-skipped-uncertain",
-        reason: unavailableReason,
-        headSha: sha,
-        logs: [...notes, `Copilot unavailable (${unavailableReason}). Skipped a second bugbot run comment because this head's push time was not available.`],
-      });
-    }
-    if (dedup.requested) {
-      return result({
-        exitCode: 0,
-        outcome: "bugbot-already-requested",
-        reason: unavailableReason,
-        headSha: sha,
-        logs: [...notes, `Copilot unavailable (${unavailableReason}). bugbot run already covers ${sha}.`],
-      });
-    }
-
-    const posted = await client.request("POST", `/issues/${pullNumber}/comments`, {
-      body: BUGBOT_COMMENT_BODY,
-    });
-    if (!isSuccessStatus(posted.status)) {
-      throw new Error(`POST /issues/${pullNumber}/comments failed with ${describeRequestFailure(posted.status, posted.body)}`);
-    }
-    if (!isExactBugbotBody(posted.body?.body) && posted.body?.body != null) {
-      throw new Error("Bugbot comment was stored with an unexpected body");
-    }
-
-    return result({
-      exitCode: 0,
-      outcome: "bugbot-triggered",
-      reason: unavailableReason,
-      headSha: sha,
-      logs: [...notes, `Copilot unavailable (${unavailableReason}). Posted bugbot run for ${sha}.`],
-    });
-  } catch (error) {
-    const message = redact(error instanceof Error ? error.message : "unexpected error", secrets);
-    return result({
-      exitCode: 1,
-      outcome: "failed",
-      reason: message,
-      headSha: typeof headSha === "string" ? headSha : "",
-      logs: [...notes, `Review fallback failed: ${message}`],
-    });
+    return JSON.parse(text);
+  } catch {
+    return { message: text.slice(0, 240) };
   }
 }
 
-export function createGithubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase = "https://api.github.com" }) {
-  const repository = assertRepo(repo);
-  const root = `${apiBase.replace(/\/$/, "")}/repos/${repository}`;
-  return {
-    async request(method, path, body) {
-      let response;
-      try {
-        response = await fetchImpl(`${root}${path}`, {
-          method,
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`,
-            "X-GitHub-Api-Version": GITHUB_API_VERSION,
-            "User-Agent": "endpointjobs-review-fallback",
-            ...(body ? { "Content-Type": "application/json" } : {}),
-          },
-          body: body ? JSON.stringify(body) : undefined,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "request failed";
-        throw new Error(`GitHub request failed: ${redact(message, token)}`);
-      }
-      const text = await response.text();
-      let parsed = null;
-      if (text) {
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          parsed = { message: text.slice(0, 240) };
-        }
-      }
-      return { status: response.status, body: parsed, headers: { link: response.headers?.get?.("link") ?? "" } };
-    },
-  };
+function isSuccess({ status }) {
+  return status >= 200 && status < 300;
+}
+
+function describeFailure({ status, body }) {
+  const detail = (body?.message ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+  return detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
+}
+
+export function redact(text, ...secrets) {
+  return secrets
+    .map((secret) => secret?.trim())
+    .filter(Boolean)
+    .reduce((value, secret) => value.replaceAll(secret, "[redacted]"), text)
+    .replace(/bearer\s+\S+/gi, "bearer [redacted]")
+    .replace(/\b(?:gh[pousr]_|github_pat_)\w+/g, "[redacted]");
+}
+
+export function renderSummary({ outcome, headSha, detail }) {
+  const markerSha = inputFormats.headSha.test(headSha) ? headSha.toLowerCase() : "";
+  return [
+    "## Review fallback",
+    "",
+    ...summaryLines[outcome]({ sha: markerSha, detail }),
+    "",
+    `<!-- review-fallback: outcome=${outcome} sha=${markerSha} -->`
+  ].join("\n");
 }

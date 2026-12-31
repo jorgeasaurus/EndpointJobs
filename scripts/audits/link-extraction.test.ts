@@ -41,3 +41,13 @@ test("HTML href character references decode once before URL parsing", () => {
 test("already decoded XML and feed URLs are not HTML-decoded again", () => {
   assert.equal(normalizeLink("/jobs?q=a&amp;b=c", base), "https://example.com/jobs?q=a&amp;b=c");
 });
+
+test("a malformed declaration swallows markup up to its first closing bracket", () => {
+  const html = '<![CDATA[ <a href="/cdata">x</a><!x<a href=/declared/><! <a href="/bang"><a href="/actual">Actual</a>';
+  assert.deepEqual(extractLinks(html, base), ["https://example.com/actual"]);
+});
+
+test("only custom element names keep a tag from being an anchor", () => {
+  const html = '<a- href="/dash"></a-><a: href="/colon"></a:><a-b href="/custom"></a-b><abbr href="/abbr"></abbr>';
+  assert.deepEqual(extractLinks(html, base), ["https://example.com/dash", "https://example.com/colon"]);
+});

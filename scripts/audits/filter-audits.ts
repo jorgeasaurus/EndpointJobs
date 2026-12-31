@@ -24,7 +24,7 @@ import {
   type AuditContext
 } from "./shared";
 
-export async function auditFilters({ filterFixtureJobs, run, sources }: AuditContext) {
+export async function auditFilters({ filterFixtureJobs, run }: AuditContext) {
   await run("FEAT-005", "Keyword search checks broad job text", () => {
     const matchesTool = filterJobs(filterFixtureJobs, {
       ...initialFilterState,
@@ -240,12 +240,18 @@ export async function auditFilters({ filterFixtureJobs, run, sources }: AuditCon
       filterJobs(filterFixtureJobs, { ...initialFilterState, locationQuery: "" }),
       ["recent-intune", "mac-jamf", "security-tanium"]
     );
-    const locationGateIndex = sources.jobFilters.indexOf("if (location)");
-    const locationHaystackIndex = sources.jobFilters.indexOf("locationHaystack");
-    assertTruthy(
-      locationGateIndex >= 0 && locationGateIndex < locationHaystackIndex,
-      "location folding must stay gated on a non-empty locationQuery"
-    );
+    // Folding every location is slow, so an empty search must not read them.
+    let locationReads = 0;
+    const observedJob = Object.defineProperty(makeJob({ id: "observed" }), "mapLocation", {
+      get() {
+        locationReads += 1;
+        return undefined;
+      }
+    });
+    assertIds(filterJobs([observedJob], { ...initialFilterState, locationQuery: "" }), ["observed"]);
+    assertEqual(locationReads, 0, "location folding must stay gated on a non-empty locationQuery");
+    filterJobs([observedJob], { ...initialFilterState, locationQuery: "Seattle" });
+    assertTruthy(locationReads > 0, "a location search must read the job's location");
   });
 
   await run("FEAT-009", "Workplace filter requires exact workplace type", () => {

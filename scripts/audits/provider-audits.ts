@@ -1,6 +1,7 @@
 import {
   getExpandedDescriptionParagraphs
 } from "../../src/lib/jobs";
+import { defaultProviderIds, providerAdapters, providerUrl, selectProviders, type ProviderId } from "../job-refresh/registry";
 import {
   defaultCompanyJobQueries,
   defaultEndpointSearchQueries,
@@ -14,9 +15,26 @@ import {
 } from "../job-refresh/shared";
 import {
   classifyCuratedHttpStatus,
+  curatedJobProvider,
   evaluateCuratedAvailability
 } from "../job-refresh/providers/curated-jobs";
-import { normalizeSerpApiGoogleJob } from "../job-refresh/providers/serpapi";
+import { limitFeedJobs } from "../job-refresh/job-selection";
+import { aiDevBoardProvider } from "../job-refresh/providers/aidevboard";
+import { atsBoardProviders } from "../job-refresh/providers/ats-boards";
+import { companyAtsProviders } from "../job-refresh/providers/company-ats";
+import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
+import {
+  getRapidApiDailyJobsDateRange,
+  getRapidApiDailyJobsHasSalary,
+  getRapidApiDailyJobsMonthlyRequestBudget,
+  getRapidApiDailyJobsQueryParam,
+  getRapidApiDailyJobsSearchQueries,
+  rapidApiDailyJobsProvider
+} from "../job-refresh/providers/rapidapi-daily-jobs";
+import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
+import { normalizeSerpApiGoogleJob, serpApiProvider } from "../job-refresh/providers/serpapi";
+import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
+import { theirStackProvider } from "../job-refresh/providers/theirstack";
 import { defaultWorkdaySites } from "../job-refresh/providers/workday-sites";
 import { oracleHcmProvider } from "../job-refresh/providers/oracle-hcm";
 
@@ -26,9 +44,32 @@ import {
   assertIncludes,
   assertNotIncludes,
   assertTruthy,
+  assertIds,
+  daysAgo,
   fixedAuditNow,
+  makeJob,
   type AuditContext
 } from "./shared";
+import { greenhousePosting, runProvider, runRefresh } from "./refresh-run";
+
+const registeredIds = providerAdapters.map(({ id }) => id);
+
+/** The URLs a provider requests when every request fails. */
+async function requestedUrls(id: ProviderId, env: Record<string, string | undefined> = {}) {
+  const provider = providerAdapters.find((adapter) => adapter.id === id);
+  if (!provider) throw new Error(`${id} is not registered`);
+  const { requests } = await runProvider(provider, { env, respond: () => undefined });
+  return requests.map(({ url }) => url).join("\n");
+}
+
+function errorOf(action: () => unknown) {
+  try {
+    action();
+    return undefined;
+  } catch (error) {
+    return formatProviderError(error);
+  }
+}
 
 export async function auditProviders({ run, sources }: AuditContext) {
   await run("FEAT-037", "Refresh workflow runs on schedule and manual dispatch", () => {
@@ -45,50 +86,76 @@ export async function auditProviders({ run, sources }: AuditContext) {
   });
 
   await run("FEAT-038", "Provider list and URL overrides are configurable", () => {
-    assertIncludes(sources.refresh, "process.env.JOB_PROVIDERS");
-    assertIncludes(sources.refresh, "process.env.JOB_PROVIDER");
-    assertIncludes(sources.refresh, "JOB_${provider.toUpperCase()}_API_URL");
-    assertIncludes(sources.refresh, 'provider === "remoteok"', "legacy JOB_API_URL fallback must be Remote OK-only");
+    const selectedIds = (env: Record<string, string>) => selectProviders(env).map(({ id }) => id).join(",");
+    assertEqual(selectedIds({}), defaultProviderIds.join(","));
+    assertEqual(selectedIds({ JOB_PROVIDERS: "Remote-OK, lever,remote_ok", JOB_PROVIDER: "muse" }), "remoteok,lever");
+    assertEqual(selectedIds({ JOB_PROVIDER: "muse" }), "muse");
+    assertEqual(errorOf(() => selectProviders({ JOB_PROVIDERS: "nope" })), "Unsupported JOB_PROVIDERS entry: nope");
+
+    for (const provider of providerAdapters) {
+      const env = { [`JOB_${provider.id.toUpperCase()}_API_URL`]: "https://override.test" };
+      assertEqual(providerUrl(provider, env, false), "https://override.test", `${provider.id} URL override`);
+      assertEqual(providerUrl(provider, {}, true), provider.defaultUrl, `${provider.id} default URL`);
+
+      const legacyUrl = providerUrl(provider, { JOB_API_URL: "https://legacy.test" }, true);
+      const usesLegacyUrl = legacyUrl === "https://legacy.test";
+      assertEqual(usesLegacyUrl, provider.id === "remoteok", "legacy JOB_API_URL fallback must be Remote OK-only");
+    }
+    const [remoteOk] = selectProviders({ JOB_PROVIDERS: "remoteok" });
+    assertEqual(
+      remoteOk && providerUrl(remoteOk, { JOB_API_URL: "https://legacy.test" }, false),
+      remoteOk?.defaultUrl,
+      "JOB_API_URL applies only when Remote OK runs alone"
+    );
     assertIncludes(sources.readme, "JOB_PROVIDERS=");
     assertIncludes(sources.readme, "Override individual URLs");
   });
 
   await run("FEAT-039", "Public job-board providers are wired", () => {
-    ["remoteok", "remotive", "arbeitnow", "jobicy", "muse", "adzuna"].forEach((id) =>
-      assertIncludes(sources.providersPublic, `id: "${id}"`)
-    );
+    const publicBoards = ["remoteok", "remotive", "arbeitnow", "jobicy", "muse", "adzuna"] as const;
+    assertArrayIncludes(publicJobBoardProviders.map(({ id }) => id), publicBoards);
+    assertArrayIncludes(registeredIds, publicBoards);
   });
 
   await run("FEAT-040", "Direct ATS board providers are wired", () => {
-    ["greenhouse", "lever", "ashby", "workable"].forEach((id) =>
-      assertIncludes(sources.atsBoards, `id: "${id}"`)
-    );
+    const atsBoards = ["greenhouse", "lever", "ashby", "workable"] as const;
+    assertArrayIncludes(atsBoardProviders.map(({ id }) => id), atsBoards);
+    assertArrayIncludes(defaultProviderIds, atsBoards);
   });
 
   await run("FEAT-041", "Targeted company ATS providers are wired", () => {
-    ["amazon", "jibe", "activate"].forEach((id) =>
-      assertIncludes(sources.companyAts, `id: "${id}"`)
-    );
-    assertIncludes(sources.workday, 'id: "workday"');
-    assertIncludes(sources.companyAts, "workdayProvider");
-    assertIncludes(sources.oracleHcm, 'id: "oraclehcm"');
-    const adapters = sources.refresh.match(/const providerAdapters = \[([\s\S]*?)\]/)?.[1] ?? "";
-    const defaults = sources.refresh.match(/const defaultProviders: SupportedProvider\[\] = \[([\s\S]*?)\]/)?.[1] ?? "";
-    assertIncludes(adapters, "oracleHcmProvider");
-    assertIncludes(defaults, '"oraclehcm"');
+    assertArrayIncludes(companyAtsProviders.map(({ id }) => id), ["amazon", "jibe", "activate", "workday"]);
+    assertArrayIncludes(defaultProviderIds, ["amazon", "jibe", "activate", "workday", "oraclehcm"]);
     assertIncludes(sources.workflow, ",oraclehcm,");
   });
 
-  await run("FEAT-042", "Optional API providers are key-gated and non-fatal", () => {
-    [
-      sources.techmapRss,
-      sources.theirStack,
-      sources.serpApi,
-      sources.rapidApiDaily,
-      sources.rapidApiLinkedIn,
-      sources.aiDevBoard
-    ].forEach((source) => assertIncludes(source, "fetchJobs"));
-    assertIncludes(sources.refresh, "Skipping ${provider}");
+  await run("FEAT-042", "Optional API providers are key-gated and non-fatal", async () => {
+    const optionalProviders = [
+      [techmapRssProvider, "JOB_TECHMAP_RSS_FEEDS"],
+      [theirStackProvider, "THEIRSTACK_API_KEY"],
+      [serpApiProvider, "SERPAPI_API_KEY"],
+      [rapidApiDailyJobsProvider, "RAPIDAPI_DAILY_JOBS_KEY"],
+      [rapidApiLinkedInProvider, "RAPIDAPI_LINKEDIN_JOBS_KEY"]
+    ] as const;
+    for (const [provider, key] of optionalProviders) {
+      const { error, requests } = await runProvider(provider, { env: { [key]: undefined }, respond: () => ({}) });
+      assertIncludes(error ?? "", key, `${provider.id} without its key`);
+      assertEqual(requests.length, 0, `${provider.id} must not send a request without its key`);
+    }
+    const optionalIds = [...optionalProviders.map(([provider]) => provider.id), aiDevBoardProvider.id];
+    assertArrayIncludes(registeredIds, optionalIds);
+    assertEqual(defaultProviderIds.filter((id) => optionalIds.some((optional) => optional === id)).length, 0);
+
+    const partialRefresh = await runRefresh({
+      env: {
+        JOB_PROVIDERS: "theirstack,greenhouse",
+        JOB_GREENHOUSE_BOARDS: "audit",
+        JOB_GREENHOUSE_API_URL: "https://boards.test"
+      },
+      responses: { "https://boards.test": { jobs: [greenhousePosting(1, "Endpoint Engineer", 1)] } }
+    });
+    assertIncludes(partialRefresh.log, "Skipping theirstack: THEIRSTACK_API_KEY is required");
+    assertEqual(partialRefresh.feed.jobs.length, 1, "one failed provider must not empty the feed");
     assertEqual(formatProviderError(new Error("provider failed")), "provider failed");
     assertEqual(formatProviderError(Object.assign(new Error("  "), { name: "ProviderQuotaError" })), "ProviderQuotaError");
     assertEqual(formatProviderError({ message: "quota exceeded", code: 429 }), "quota exceeded");
@@ -221,9 +288,10 @@ export async function auditProviders({ run, sources }: AuditContext) {
   });
 
   await run("FEAT-043", "Curated jobs reserve slots and normalize reviewed listings", () => {
-    assertIncludes(sources.curated, "curatedJobProvider");
-    assertIncludes(sources.curated, "reserveFeedSlots");
-    assertIncludes(sources.refresh, "reservedJobIds");
+    assertEqual(curatedJobProvider.reserveFeedSlots, true);
+    const olderCuratedJob = makeJob({ id: "curated", postedAt: daysAgo(30) });
+    const newerJobs = [1, 2, 3].map((age) => makeJob({ id: `newer-${age}`, postedAt: daysAgo(age) }));
+    assertIds(limitFeedJobs([...newerJobs, olderCuratedJob], 2, new Set(["curated"])), ["newer-1", "curated"]);
     const availability = { requiredText: ["Endpoint Engineer", "Example Company"] } as const;
     assertEqual(
       evaluateCuratedAvailability(availability, "<h1>Endpoint Engineer</h1><p>Example Company</p>").status,
@@ -243,14 +311,21 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertEqual(classifyCuratedHttpStatus(200, true), undefined);
   });
 
-  await run("FEAT-058", "Expanded direct ATS sources are configured", () => {
-    const greenhouseDefaults = sources.atsBoards.match(/const defaultGreenhouseBoards = \[([\s\S]*?)\]/)?.[1] ?? "";
-    const ashbyDefaults = sources.atsBoards.match(/const defaultAshbyBoards = \[([\s\S]*?)\]/)?.[1] ?? "";
-    for (const board of ["archer56", "drweng", "obsidiansecurity", "later", "snorkelai", "rocketlab", "astranis", "riotgames", "thetradedesk", "smartsheet", "gusto", "carta", "pagerduty", "point72", "hellofresh", "sumup"]) {
-      assertIncludes(greenhouseDefaults, `"${board}"`, `discovered Greenhouse board ${board}`);
+  await run("FEAT-058", "Expanded direct ATS sources are configured", async () => {
+    const greenhouse = await requestedUrls("greenhouse", { JOB_GREENHOUSE_BOARDS: undefined });
+    for (const board of [
+      "archer56", "drweng", "obsidiansecurity", "later", "snorkelai", "rocketlab", "astranis", "riotgames",
+      "thetradedesk", "smartsheet", "gusto", "carta", "pagerduty", "point72", "hellofresh", "sumup",
+      "spacex", "gitlab", "coinbase", "canonical", "pinterest", "block", "roblox"
+    ]) {
+      assertIncludes(greenhouse, `/${board}/`, `default Greenhouse board ${board}`);
     }
-    for (const board of ["applied", "radiant-industries", "langchain", "lambda", "cognition", "cylake-inc", "ent-security", "protege", "temporal"]) {
-      assertIncludes(ashbyDefaults, `"${board}"`, `discovered Ashby board ${board}`);
+    const ashby = await requestedUrls("ashby", { JOB_ASHBY_BOARDS: undefined });
+    for (const board of [
+      "applied", "radiant-industries", "langchain", "lambda", "cognition", "cylake-inc", "ent-security",
+      "protege", "temporal", "1password"
+    ]) {
+      assertTruthy(ashby.split(/[/?\s]/).includes(board), `default Ashby board ${board}`);
     }
     for (const [company, hostname, tenant, site, queries] of [
       ["SC Johnson", "scj.wd5.myworkdayjobs.com", "scj", "External_Career_Site", ["Endpoint"]],
@@ -266,21 +341,11 @@ export async function auditProviders({ run, sources }: AuditContext) {
       assertArrayIncludes(configured?.queries ?? [], queries);
     }
     assertEqual(oracleHcmProvider.defaultUrl, "https://fa-etum-saasfaprod1.fa.ocs.oraclecloud.com/hcmRestApi/resources/latest");
-    assertIncludes(sources.oracleHcm, 'number: "floridablue", company: "Florida Blue"', "discovered Oracle HCM employer");
-    ["spacex", "gitlab", "coinbase", "canonical", "pinterest", "block", "roblox"].forEach(
-      (board) => {
-        assertIncludes(sources.atsBoards, `"${board}"`, `default Greenhouse board ${board}`);
-      }
-    );
-    assertIncludes(sources.atsBoards, '"1password"', "monitored Ashby board 1password");
-    ["Booz Allen", "HP", "NVIDIA", "Adobe", "F5", "Allstate", "Gartner", "Nordic Consulting", "SHI", "Circle", "Jabil"].forEach(
-      (company) => {
-        assertIncludes(sources.workdaySites, company, `default Workday site ${company}`);
-      }
-    );
-    ["Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO"].forEach(
-      (company) => assertIncludes(sources.workdaySites, company, `verified Workday site ${company}`)
-    );
+    assertIncludes(await requestedUrls("oraclehcm"), "floridablue", "discovered Oracle HCM employer");
+    assertArrayIncludes(defaultWorkdaySites.map(({ name }) => name), [
+      "Booz Allen", "HP", "NVIDIA", "Adobe", "F5", "Allstate", "Gartner", "Nordic Consulting", "SHI", "Circle", "Jabil",
+      "Chatham Financial", "Austal USA", "MBDA Italy", "Velera", "Pacific Life", "General Motors", "GEICO"
+    ]);
     assertIncludes(sources.readme, "SpaceX", "README source documentation");
     assertIncludes(sources.readme, "GitLab", "README expanded source documentation");
     assertIncludes(
@@ -338,10 +403,15 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore batch is separate");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India batch is separate");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", "LinkedIn growth batch is separate");
-    assertIncludes(sources.theirStack, "partitionJobCountryCodes", "TheirStack splits US/EU from LATAM");
-    assertIncludes(sources.rapidApiDaily, "isHighVolumeJobCountry", "RapidAPI Daily uses the shared US/EU country set");
-    assertIncludes(sources.rapidApiDaily, "JOB_RAPIDAPI_LATAM_HAS_SALARY", "RapidAPI Daily does not require LATAM salary");
-    assertIncludes(sources.rapidApiDaily, "JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET", "RapidAPI Daily has a monthly request budget");
+    const theirStack = await runProvider(theirStackProvider, {
+      env: { THEIRSTACK_API_KEY: "audit", JOB_THEIRSTACK_COUNTRY_CODES: "US,BR", JOB_THEIRSTACK_COMPANY_NAMES: " " },
+      respond: () => ({ data: [] })
+    });
+    const mixesMarkets = theirStack.requests.some(({ body }) => body.includes('"US"') && body.includes('"BR"'));
+    assertEqual(mixesMarkets, false, "TheirStack splits US/EU from LATAM");
+    assertEqual(getRapidApiDailyJobsHasSalary("us"), "true", "RapidAPI Daily uses the shared US/EU country set");
+    assertEqual(getRapidApiDailyJobsHasSalary("br"), "false", "RapidAPI Daily does not require LATAM salary");
+    assertEqual(getRapidApiDailyJobsMonthlyRequestBudget() > 0, true, "RapidAPI Daily has a monthly request budget");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_MAX_PAGES: "1"', "US/EU RapidAPI Daily salary feeds stay on one page");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LATAM_MAX_PAGES: "2"', "Secondary RapidAPI Daily markets paginate within the 80-request cap");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5"', "Spain RapidAPI Daily paginates further under Pro");
@@ -352,17 +422,30 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_SPAIN_QUERIES: intune,jamf,mdm,uem,endpoint", "Spain RapidAPI Daily uses a title OR");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_QUERY_PARAM: title", "RapidAPI Daily searches the documented title field");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LOOKBACK_DAYS: "30"', "RapidAPI Daily searches a 30-day window");
-    assertIncludes(sources.rapidApiDaily, 'DEFAULT_QUERY_PARAM = "title"', "RapidAPI Daily defaults to the title search field");
-    assertIncludes(sources.rapidApiDaily, "getRapidApiDailyJobsSearchQueries", "RapidAPI Daily joins title terms into one request");
-    assertIncludes(sources.rapidApiDaily, "dateCreatedMin", "RapidAPI Daily sets an explicit lookback window");
+    assertEqual(getRapidApiDailyJobsQueryParam(), "title", "RapidAPI Daily defaults to the title search field");
+    assertEqual(getRapidApiDailyJobsSearchQueries("br").length, 1, "RapidAPI Daily joins title terms into one request");
+    assertTruthy(
+      "dateCreatedMin" in getRapidApiDailyJobsDateRange(fixedAuditNow),
+      "RapidAPI Daily sets an explicit lookback window"
+    );
     assertIncludes(sources.readme, "3,000 requests / month", "README documents RapidAPI Daily Pro quota");
     assertIncludes(sources.readme, "title=intune,jamf,mdm,uem,endpoint", "README documents the RapidAPI Daily title OR");
     assertIncludes(sources.readme, "do not multiply the request budget", "README says title terms stay one request");
-    assertIncludes(sources.rapidApiLinkedIn, "getRapidApiLinkedInLocationFilters", "LinkedIn location filters are batched");
-    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER", "LinkedIn Spain filter is read from env");
-    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore filter is read from env");
-    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India filter is read from env");
-    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", "LinkedIn growth filter is read from env");
+    const linkedInMarkets = ["", "SPAIN_", "LATAM_", "SINGAPORE_", "INDIA_", "GROWTH_"];
+    const linkedIn = await runProvider(rapidApiLinkedInProvider, {
+      env: {
+        RAPIDAPI_LINKEDIN_JOBS_KEY: "audit",
+        ...Object.fromEntries(
+          linkedInMarkets.map((market) => [`JOB_RAPIDAPI_LINKEDIN_${market}LOCATION_FILTER`, `market-${market}`])
+        )
+      },
+      respond: () => []
+    });
+    for (const market of linkedInMarkets) {
+      const batches = linkedIn.requests.filter(({ url }) =>
+        [...new URL(url).searchParams.values()].includes(`market-${market}`));
+      assertTruthy(batches.length > 0, `LinkedIn ${market || "primary"} locations are searched as their own batch`);
+    }
     assertIncludes(sources.readme, "dedicated Spain (`es`) batch");
     assertIncludes(sources.readme, "dedicated Singapore (`sg`) batch");
     assertIncludes(sources.readme, "dedicated India (`in`) batch");
@@ -376,25 +459,24 @@ export async function auditProviders({ run, sources }: AuditContext) {
   });
 
   await run("FEAT-067", "Provider adapter contract is shared by refresh orchestration", () => {
-    ["ProviderAdapter", "ProviderFetchContext", "displayName", "defaultUrl", "fetchJobs"].forEach(
-      (text) => assertIncludes(sources.providerContract, text)
-    );
-    assertIncludes(sources.providerContract, "reserveFeedSlots");
-    assertIncludes(sources.refresh, "ProviderAdapter");
-    assertIncludes(sources.refresh, "providerAdapters");
-    assertIncludes(sources.refresh, "smartRecruitersProvider");
-    assertIncludes(sources.refresh, "recruiteeProvider");
-    assertIncludes(sources.refresh, "usaJobsProvider");
-    assertIncludes(sources.refresh, "himalayasProvider");
-    assertIncludes(sources.refresh, "fourdayweekProvider");
-    assertIncludes(sources.smartRecruiters, 'id: "smartrecruiters"');
-    assertIncludes(sources.recruitee, 'id: "recruitee"');
-    assertIncludes(sources.usaJobs, 'id: "usajobs"');
-    assertIncludes(sources.himalayas, 'id: "himalayas"');
-    assertIncludes(sources.fourdayweek, 'id: "fourdayweek"');
+    assertEqual(new Set(registeredIds).size, registeredIds.length, "provider ids are unique");
+    assertArrayIncludes(registeredIds, defaultProviderIds);
+    assertArrayIncludes(registeredIds, [
+      "smartrecruiters",
+      "recruitee",
+      "usajobs",
+      "himalayas",
+      "fourdayweek",
+      "oraclehcm",
+      "curated"
+    ]);
+    for (const { displayName, defaultUrl } of providerAdapters) {
+      assertTruthy(displayName);
+      assertEqual(new URL(defaultUrl).protocol, "https:");
+    }
   });
 
-  await run("FEAT-068", "Endpoint search defaults include role and company expansion", () => {
+  await run("FEAT-068", "Endpoint search defaults include role and company expansion", async () => {
     assertArrayIncludes(defaultEndpointSearchQueries, [
       "endpoint engineer",
       "client platform engineer",
@@ -424,8 +506,12 @@ export async function auditProviders({ run, sources }: AuditContext) {
       "Kandji endpoint engineer",
       "CrowdStrike endpoint engineer"
     ]);
-    assertIncludes(sources.searchConfig, "defaultEndpointSearchQueries");
-    assertIncludes(sources.rapidApiLinkedIn, "powerShellSysadminTitleFilters");
+    const linkedIn = await runProvider(rapidApiLinkedInProvider, {
+      env: { RAPIDAPI_LINKEDIN_JOBS_KEY: "audit" },
+      respond: () => []
+    });
+    const linkedInSearches = linkedIn.requests.map(({ url }) => decodeURIComponent(url).replaceAll("+", " ")).join("\n");
+    powerShellSysadminTitleFilters.forEach((title) => assertIncludes(linkedInSearches, title, "LinkedIn title filters"));
     assertIncludes(sources.workflow, "JOB_SERPAPI_COUNTRIES: us,gb,ca");
     const serpApiGbQueries = sources.workflow.match(/JOB_SERPAPI_GB_QUERIES:\s*([^\n]+)/)?.[1];
     const serpApiGbLocations = sources.workflow.match(/JOB_SERPAPI_GB_LOCATIONS:\s*([^\n]+)/)?.[1];

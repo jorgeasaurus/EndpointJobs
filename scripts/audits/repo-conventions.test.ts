@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { defaultProviderIds } from "../job-refresh/registry";
 import { summarize } from "../job-refresh/shared";
 import { jobsApiQueryContract } from "../../src/lib/jobs-api-contract";
 
@@ -16,14 +17,6 @@ function files(directory: string, pattern: RegExp): string[] {
     if (statSync(join(root, path)).isDirectory()) return files(path, pattern);
     return pattern.test(name) ? [path] : [];
   });
-}
-
-function defaultProviderIds() {
-  const body = read("scripts/refresh-jobs.ts").match(/const defaultProviders[^=]*= \[([\s\S]*?)\n\];/)?.[1];
-  assert.ok(body, "defaultProviders not found in scripts/refresh-jobs.ts");
-  const ids = [...body.matchAll(/"([a-z0-9]+)"/g)].map((match) => match[1]);
-  assert.ok(ids.length > 0, "defaultProviders is empty");
-  return ids;
 }
 
 function listAfter(text: string, marker: string) {
@@ -77,12 +70,12 @@ test("long summaries are cut on a word boundary", () => {
 
 test("scheduled refresh runs every default provider", () => {
   const scheduled = new Set(listAfter(read(".github/workflows/refresh-jobs.yml"), "JOB_PROVIDERS"));
-  for (const id of defaultProviderIds()) assert.ok(scheduled.has(id), `refresh-jobs.yml JOB_PROVIDERS is missing default provider ${id}`);
+  for (const id of defaultProviderIds) assert.ok(scheduled.has(id), `refresh-jobs.yml JOB_PROVIDERS is missing default provider ${id}`);
 });
 
 test("README JOB_PROVIDERS example includes every default provider", () => {
   const documented = new Set(listAfter(read("README.md"), "JOB_PROVIDERS"));
-  for (const id of defaultProviderIds()) assert.ok(documented.has(id), `README JOB_PROVIDERS is missing default provider ${id}`);
+  for (const id of defaultProviderIds) assert.ok(documented.has(id), `README JOB_PROVIDERS is missing default provider ${id}`);
 });
 
 test("docs/api.md parameter table lists exactly the API contract's parameters", () => {

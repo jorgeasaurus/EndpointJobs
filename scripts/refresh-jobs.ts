@@ -1,332 +1,122 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
-import type { ProviderAdapter } from "./job-refresh/provider";
-import { aiDevBoardProvider } from "./job-refresh/providers/aidevboard";
-import { atsBoardProviders } from "./job-refresh/providers/ats-boards";
-import { companyAtsProviders } from "./job-refresh/providers/company-ats";
-import { curatedJobProvider } from "./job-refresh/providers/curated-jobs";
-import { publicJobBoardProviders } from "./job-refresh/providers/public-job-boards";
-import { rapidApiDailyJobsProvider } from "./job-refresh/providers/rapidapi-daily-jobs";
-import { rapidApiLinkedInProvider } from "./job-refresh/providers/rapidapi-linkedin";
-import { recruiteeProvider } from "./job-refresh/providers/recruitee";
-import { schoolJobsProvider } from "./job-refresh/providers/schooljobs";
-import { serpApiProvider } from "./job-refresh/providers/serpapi";
-import { smartRecruitersProvider } from "./job-refresh/providers/smartrecruiters";
-import { techmapRssProvider } from "./job-refresh/providers/techmap-rss";
-import { theirStackProvider } from "./job-refresh/providers/theirstack";
-import { fourdayweekProvider } from "./job-refresh/providers/fourdayweek";
-import { himalayasProvider } from "./job-refresh/providers/himalayas";
-import { oracleHcmProvider, OracleHcmIncompleteSnapshotError } from "./job-refresh/providers/oracle-hcm";
-import { WorkdayIncompleteSnapshotError } from "./job-refresh/providers/workday";
-import { usaJobsProvider } from "./job-refresh/providers/usajobs";
+import { writeFeed } from "./job-refresh/feed-safety";
+import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
+import { limitFeedJobs, selectFeedJobs } from "./job-refresh/job-selection";
 import { resolveJobMapLocation } from "./job-refresh/map-location";
+import type { ProviderAdapter } from "./job-refresh/provider";
+import { OracleHcmIncompleteSnapshotError } from "./job-refresh/providers/oracle-hcm";
+import { WorkdayIncompleteSnapshotError } from "./job-refresh/providers/workday";
+import { providerUrl, selectProviders, type ProviderId } from "./job-refresh/registry";
 import { mergeRetainedSerpApiJobs } from "./job-refresh/retained-jobs";
 import {
   readPreviousFeedJobs,
   readPreviousFeedSourceJobs,
   resolveRetentionFeedPath
 } from "./job-refresh/retention-snapshot";
-import { shouldWriteFeed, validateFeed } from "./job-refresh/feed-safety";
-import {
-  compareFeedSelectionPriority,
-  selectFeedJobs
-} from "./job-refresh/job-selection";
-import { extractSalaryFromText, getPositiveInteger } from "./job-refresh/shared";
-import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
+import { extractSalaryFromText, formatProviderError, getPositiveInteger } from "./job-refresh/shared";
 
-import {
-  isExcludedJobSourceUrl,
-  isSourceFreshnessExpired,
-  normalizeJobSourceUrl
-} from "../src/lib/job-exclusions";
+import { isExcludedJobSourceUrl, isSourceFreshnessExpired, normalizeJobSourceUrl } from "../src/lib/job-exclusions";
 import { withResolvedWorkplace } from "../src/lib/workplace";
 import type { Job, JobsFeed } from "../src/types/job";
 
-const outputPath = resolve(process.env.JOB_OUTPUT_PATH ?? "src/data/jobs.json");
+type Provider = ProviderAdapter<ProviderId>;
+type ProviderRun = { provider: Provider; jobs: Job[] };
 
-const defaultMaxJobs = 1000;
-const maxJobs = getPositiveInteger(process.env.JOB_MAX_RESULTS, defaultMaxJobs);
+const { env } = process;
+const outputPath = resolve(env.JOB_OUTPUT_PATH ?? "src/data/jobs.json");
 
 async function main() {
-  const configuredProviders = getConfiguredProviders();
+  const providers = selectProviders(env);
   const fetchedAt = new Date();
-  const excludedSourceUrls = getConfiguredExcludedSourceUrls();
+  const excludedSourceUrls = (env.JOB_EXCLUDED_SOURCE_URLS ?? "")
+    .split(",")
+    .map(normalizeJobSourceUrl)
+    .filter((url) => url !== undefined);
   const previousFeedPath = await resolveRetentionFeedPath(outputPath);
-  const previousJobs = configuredProviders.includes("serpapi")
-    ? await readPreviousFeedJobs(previousFeedPath)
-    : [];
-  const previousProviderJobs: PreviousProviderJobs = {
-    workday: configuredProviders.includes("workday")
-      ? await readPreviousFeedSourceJobs(previousFeedPath, "Workday")
-      : undefined
-  };
-  const result = await fetchConfiguredProviderJobs(
-    configuredProviders,
-    fetchedAt,
-    previousProviderJobs
+  const isSelected = (id: ProviderId) => providers.some((provider) => provider.id === id);
+  const previousSerpApiJobs = isSelected("serpapi") ? await readPreviousFeedJobs(previousFeedPath) : [];
+
+  const runs = await runProviders(providers, fetchedAt, previousFeedPath);
+  const reservedJobIds = new Set(
+    runs.filter(({ provider }) => provider.reserveFeedSlots).flatMap(({ jobs }) => jobs.map((job) => job.id))
   );
-  const reservedJobIds = new Set(result.reservedJobIds);
-  const currentJobs = result.jobs.filter((job): job is Job => Boolean(job));
-  const candidateJobs = mergeRetainedSerpApiJobs(currentJobs, previousJobs, fetchedAt);
-  const retainedJobIds = new Set(
-    candidateJobs.slice(currentJobs.length).map((job) => job.id)
-  );
-  const selectedJobs = limitFeedJobs(
-    selectFeedJobs(
-      candidateJobs
-        .filter((job) => !isExcludedJobSourceUrl(job.sourceUrl, excludedSourceUrls))
-        .filter((job) => !isSourceFreshnessExpired(job, fetchedAt))
-        .filter((job) => new Date(job.staleAfter).getTime() >= fetchedAt.getTime()),
-      reservedJobIds
-    ),
-    maxJobs,
+  const fetchedJobs = runs.flatMap(({ jobs }) => jobs);
+  const candidates = mergeRetainedSerpApiJobs(fetchedJobs, previousSerpApiJobs, fetchedAt);
+  const current = candidates.filter((job) =>
+    !isExcludedJobSourceUrl(job.sourceUrl, excludedSourceUrls)
+    && !isSourceFreshnessExpired(job, fetchedAt)
+    && Date.parse(job.staleAfter) >= fetchedAt.getTime());
+  const selected = limitFeedJobs(
+    selectFeedJobs(current, reservedJobIds),
+    getPositiveInteger(env.JOB_MAX_RESULTS, 1000),
     reservedJobIds
   );
-  const jevResult = await enrichVisaSponsorshipWithJev(selectedJobs);
-  const normalizedJobs = jevResult.jobs
-    .map(addExtractedSalary)
-    .map(addResolvedMapLocation)
-    .map(withResolvedWorkplace);
-  const retainedJobCount = normalizedJobs.filter((job) => retainedJobIds.has(job.id)).length;
+  const jev = await enrichVisaSponsorshipWithJev(selected);
+  const jobs = jev.jobs.map(withExtractedSalary).map(withMapLocation).map(withResolvedWorkplace);
 
-  if (jevResult.attempted > 0 || jevResult.skipped > 0) {
+  if (jev.attempted > 0 || jev.skipped > 0) {
     console.log(
-      `JEV sponsorship classification: ${jevResult.classified}/${jevResult.attempted} accepted, ${jevResult.failed} failed, ${jevResult.skipped} skipped by request cap`
+      `JEV sponsorship classification: ${jev.classified}/${jev.attempted} accepted, `
+        + `${jev.failed} failed, ${jev.skipped} skipped by request cap`
     );
   }
+  const retainedJobIds = new Set(candidates.slice(fetchedJobs.length).map((job) => job.id));
+  const retainedCount = jobs.filter((job) => retainedJobIds.has(job.id)).length;
+  if (retainedCount > 0) console.log(`Retained ${retainedCount} recent SerpAPI jobs from the previous feed`);
 
-  if (retainedJobCount > 0) {
-    console.log(`Retained ${retainedJobCount} recent SerpAPI jobs from the previous feed`);
-  }
-
-  const feed: JobsFeed = {
-    updatedAt: fetchedAt.toISOString(),
-    source: getFeedSourceMetadata(result.providers),
-    jobs: normalizedJobs
-  };
-
-  validateFeed(feed, excludedSourceUrls);
-
-  if (!shouldWriteFeed(normalizedJobs.length, process.env.JOB_ALLOW_EMPTY === "true")) {
-    console.log(
-      "No endpoint jobs matched the configured provider feeds; leaving src/data/jobs.json unchanged."
-    );
-    return;
-  }
-
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, `${JSON.stringify(feed, null, 2)}\n`, "utf8");
-
-  console.log(
-    `Wrote ${normalizedJobs.length} endpoint jobs from ${result.providers.length} provider(s) to ${outputPath}`
+  const wasWritten = await writeFeed(
+    { updatedAt: fetchedAt.toISOString(), source: describeFeedSource(runs), jobs },
+    { path: outputPath, allowEmpty: env.JOB_ALLOW_EMPTY === "true", excludedSourceUrls }
   );
+  console.log(wasWritten
+    ? `Wrote ${jobs.length} endpoint jobs from ${runs.length} provider(s) to ${outputPath}`
+    : "No endpoint jobs matched the configured provider feeds; leaving src/data/jobs.json unchanged.");
 }
 
-const providerAdapters = [
-  ...publicJobBoardProviders,
-  ...atsBoardProviders,
-  ...companyAtsProviders,
-  curatedJobProvider,
-  techmapRssProvider,
-  theirStackProvider,
-  serpApiProvider,
-  rapidApiDailyJobsProvider,
-  rapidApiLinkedInProvider,
-  schoolJobsProvider,
-  smartRecruitersProvider,
-  recruiteeProvider,
-  usaJobsProvider,
-  oracleHcmProvider,
-  aiDevBoardProvider,
-  himalayasProvider,
-  fourdayweekProvider
-] as const satisfies readonly ProviderAdapter[];
-type SupportedProvider = (typeof providerAdapters)[number]["id"];
-
-const defaultProviders: SupportedProvider[] = [
-  "remotive",
-  "arbeitnow",
-  "jobicy",
-  "remoteok",
-  "greenhouse",
-  "lever",
-  "muse",
-  "ashby",
-  "workable",
-  "amazon",
-  "workday",
-  "oraclehcm",
-  "jibe",
-  "activate",
-  "smartrecruiters",
-  "recruitee",
-  "schooljobs",
-  "curated",
-  "himalayas",
-  "fourdayweek"
-];
-
-function getProviderAdapter(provider: SupportedProvider): ProviderAdapter {
-  const adapter = providerAdapters.find((candidate) => candidate.id === provider);
-
-  if (!adapter) {
-    throw new Error(`Unsupported job provider: ${provider}`);
-  }
-
-  return adapter;
-}
-
-function isSupportedProvider(value: string): value is SupportedProvider {
-  return providerAdapters.some((adapter) => adapter.id === value);
-}
-
-function getConfiguredProviders() {
-  const configured = process.env.JOB_PROVIDERS ?? process.env.JOB_PROVIDER;
-  const providerNames = configured
-    ? configured.split(",")
-    : defaultProviders;
-  const providers = providerNames.map(normalizeProviderName);
-
-  if (providers.length === 0) {
-    throw new Error("No job providers configured");
-  }
-
-  return Array.from(new Set(providers));
-}
-
-function normalizeProviderName(value: string): SupportedProvider {
-  const normalized = value.trim().toLowerCase().replace(/[\s_-]/g, "");
-  const provider = normalized === "remoteok" ? "remoteok" : normalized;
-
-  if (!isSupportedProvider(provider)) {
-    throw new Error(`Unsupported JOB_PROVIDERS entry: ${value}`);
-  }
-
-  return provider;
-}
-
-type PreviousProviderJobs = Partial<Record<SupportedProvider, readonly Job[]>>;
-
-async function fetchConfiguredProviderJobs(
-  providers: SupportedProvider[],
-  fetchedAt: Date,
-  previousProviderJobs: PreviousProviderJobs = {}
-): Promise<{
-  jobs: Array<Job | null>;
-  providers: SupportedProvider[];
-  reservedJobIds: string[];
-}> {
-  const jobs: Array<Job | null> = [];
-  const successfulProviders: SupportedProvider[] = [];
-  const reservedJobIds: string[] = [];
+async function runProviders(providers: Provider[], fetchedAt: Date, previousFeedPath: string) {
+  const runs: ProviderRun[] = [];
 
   for (const provider of providers) {
-    const adapter = getProviderAdapter(provider);
-    const sourceUrl = getConfiguredSourceUrl(provider, providers.length === 1);
+    const url = providerUrl(provider, env, providers.length === 1);
+    const previousJobs = provider.id === "workday"
+      ? await readPreviousFeedSourceJobs(previousFeedPath, "Workday")
+      : undefined;
 
     try {
-      const providerJobs = await adapter.fetchJobs({
-        url: sourceUrl,
-        fetchedAt,
-        previousJobs: previousProviderJobs[provider]
-      });
-      successfulProviders.push(provider);
-      jobs.push(...providerJobs);
-
-      if (adapter.reserveFeedSlots) {
-        reservedJobIds.push(...providerJobs.flatMap((job) => job?.id ? [job.id] : []));
-      }
-
-      console.log(`Fetched ${providerJobs.length} raw jobs from ${adapter.displayName}`);
+      const jobs = await provider.fetchJobs({ url, fetchedAt, previousJobs });
+      runs.push({ provider, jobs: jobs.filter((job) => job !== null) });
+      console.log(`Fetched ${jobs.length} raw jobs from ${provider.displayName}`);
     } catch (error) {
-      if (error instanceof WorkdayIncompleteSnapshotError || error instanceof OracleHcmIncompleteSnapshotError) throw error;
-      console.warn(`Skipping ${provider}: ${error instanceof Error ? error.message : String(error)}`);
+      // Publishing without a strict company's jobs would look like the company closed them.
+      if (error instanceof WorkdayIncompleteSnapshotError || error instanceof OracleHcmIncompleteSnapshotError) {
+        throw error;
+      }
+      console.warn(`Skipping ${provider.id}: ${formatProviderError(error)}`);
     }
   }
 
-  if (successfulProviders.length === 0) {
-    throw new Error("All configured job providers failed");
-  }
-
-  return { jobs, providers: successfulProviders, reservedJobIds };
+  if (runs.length === 0) throw new Error("All configured job providers failed");
+  return runs;
 }
 
-function getConfiguredSourceUrl(provider: SupportedProvider, allowLegacyUrl: boolean) {
-  if (provider === "techmaprss" && process.env.JOB_TECHMAP_RSS_API_URL) {
-    return process.env.JOB_TECHMAP_RSS_API_URL;
-  }
-
-  const overrideKey = `JOB_${provider.toUpperCase()}_API_URL`;
-  const providerOverride = process.env[overrideKey];
-
-  if (providerOverride) {
-    return providerOverride;
-  }
-
-  if (allowLegacyUrl && provider === "remoteok" && process.env.JOB_API_URL) {
-    return process.env.JOB_API_URL;
-  }
-
-  return getProviderAdapter(provider).defaultUrl;
+function describeFeedSource(runs: ProviderRun[]): JobsFeed["source"] {
+  const name = runs.map(({ provider }) => provider.displayName).join(" + ");
+  const [only, ...others] = runs;
+  return only && others.length === 0
+    ? { name, url: providerUrl(only.provider, env, true) }
+    : { name, url: env.JOB_FEED_SOURCE_URL ?? "https://github.com/jorgeasaurus/EndpointJobs" };
 }
 
-function getFeedSourceMetadata(providers: SupportedProvider[]) {
-  if (providers.length === 1) {
-    const provider = providers[0];
-    const adapter = getProviderAdapter(provider);
-
-    return {
-      name: adapter.displayName,
-      url: getConfiguredSourceUrl(provider, true)
-    };
-  }
-
-  return {
-    name: providers.map((provider) => getProviderAdapter(provider).displayName).join(" + "),
-    url: process.env.JOB_FEED_SOURCE_URL ?? "https://github.com/jorgeasaurus/EndpointJobs"
-  };
-}
-
-function getConfiguredExcludedSourceUrls() {
-  return (process.env.JOB_EXCLUDED_SOURCE_URLS ?? "")
-    .split(",")
-    .map(normalizeJobSourceUrl)
-    .filter((value): value is string => Boolean(value));
-}
-
-function addExtractedSalary(job: Job): Job {
-  if (job.salary?.min || job.salary?.max) {
-    return job;
-  }
-
-  const salary = extractSalaryFromText([job.summary, job.description].filter(Boolean).join(" "));
+function withExtractedSalary(job: Job): Job {
+  if (job.salary?.min || job.salary?.max) return job;
+  const salary = extractSalaryFromText(`${job.summary} ${job.description ?? ""}`);
   return salary ? { ...job, salary } : job;
 }
 
-function addResolvedMapLocation(job: Job): Job {
-  if (job.mapLocation) {
-    return job;
-  }
-
-  const mapLocation = resolveJobMapLocation(job.location);
+function withMapLocation(job: Job): Job {
+  const mapLocation = job.mapLocation ?? resolveJobMapLocation(job.location);
   return mapLocation ? { ...job, mapLocation } : job;
-}
-
-function limitFeedJobs(jobs: Job[], limit: number, reservedJobIds: Set<string>) {
-  if (jobs.length <= limit) {
-    return jobs;
-  }
-
-  const reservedJobs = jobs.filter((job) => reservedJobIds.has(job.id));
-  const regularLimit = Math.max(0, limit - reservedJobs.length);
-  const regularJobs = jobs
-    .filter((job) => !reservedJobIds.has(job.id))
-    .slice(0, regularLimit);
-
-  return [...regularJobs, ...reservedJobs]
-    .sort(compareFeedSelectionPriority)
-    .slice(0, limit);
 }
 
 main().catch((error: unknown) => {

@@ -1,7 +1,16 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import BoardPage from "../../src/app/board/page";
+import JobPage from "../../src/app/jobs/[id]/page";
+import { JobBoard } from "../../src/components/job-board";
+import { AnimatedNumber } from "../../src/components/job-board/animated-number";
+import { initialFilterState } from "../../src/components/job-board/filter-model";
+import { JobMap } from "../../src/components/job-board/job-map";
+import { Topbar } from "../../src/components/job-board/topbar";
+import { queryBoardPage } from "../../src/lib/board-page";
 import { formatUpdatedAt, isActiveJob } from "../../src/lib/jobs";
+import type { Job } from "../../src/types/job";
 import { JobContextCards } from "../../src/components/job-board/job-context-cards";
 import { WorkplaceFilters } from "../../src/components/job-board/workplace-filters";
 import { ToggleButton } from "../../src/components/job-board/toggle-button";
@@ -14,60 +23,81 @@ import {
   assertNotEqual,
   assertNotIncludes,
   assertTruthy,
+  fixedAuditNow,
+  makeJob,
   stripHtml,
   type AuditContext
 } from "./shared";
+import { renderPage, withPublishedJobs } from "./pages";
+
+function renderBoard(jobs: Job[]) {
+  const boardFeed = { updatedAt: fixedAuditNow.toISOString(), source: { name: "Audit", url: "" }, jobs };
+  return renderPage(<JobBoard initialPage={queryBoardPage(boardFeed, initialFilterState, 1)} />);
+}
 
 export async function auditJobCards({ feed, jobCardMarkup, run, sources }: AuditContext) {
-  await run("FEAT-001", "Static job board loads from active feed data", () => {
+  await run("FEAT-001", "Static job board loads from active feed data", async () => {
     assertTruthy(feed.jobs.length > 0, "feed has no jobs");
     assertTruthy(feed.jobs.some((job) => isActiveJob(job)), "feed has no active jobs");
     assertIncludes(sources.page, "getPublishedJobsFeed()");
-    assertIncludes(sources.jobBoardPage, "<JobBoard initialPage={initialPage} />");
+    await withPublishedJobs([makeJob({ title: "Published Endpoint Engineer" })], async () => {
+      assertIncludes(renderPage(await BoardPage()), "Published Endpoint Engineer");
+    });
     assertNotIncludes(sources.page, "<JobBoard");
   });
 
   await run("FEAT-002", "Topbar brand links home", () => {
-    assertIncludes(sources.topbar, "href=\"/\"");
-    assertIncludes(sources.topbar, "Endpoint Jobs home");
-    assertIncludes(sources.topbar, "Endpoint Jobs");
+    const brand = renderPage(<Topbar />).match(/<a class="brand"[\s\S]*?<\/a>/)?.[0] ?? "";
+    assertIncludes(brand, 'href="/"');
+    assertIncludes(brand, 'aria-label="Endpoint Jobs home"');
+    assertIncludes(brand, "<span>Endpoint Jobs</span>");
   });
 
   await run("FEAT-003", "Refresh timestamps format valid and invalid feed dates", () => {
     assertNotEqual(formatUpdatedAt(feed.updatedAt), "Pending refresh");
     assertEqual(formatUpdatedAt("not-a-date"), "Pending refresh");
-    assertIncludes(sources.topbar, "formatUpdatedAt(updatedAt)");
+    assertIncludes(renderPage(<Topbar updatedAt={feed.updatedAt} />), formatUpdatedAt(feed.updatedAt));
   });
 
-  await run("FEAT-004", "Hero copy and tracked count describe endpoint scope", () => {
-    assertNotIncludes(sources.controls, "Endpoint, workplace, and client platform roles");
-    assertNotIncludes(sources.controls, "Focused listings for macOS");
-    assertNotIncludes(sources.controls, "id=\"sort\"");
+  await run("FEAT-004", "Hero copy and tracked count describe endpoint scope", async () => {
     assertIncludes(sources.page, "Newest with salary");
     assertNotIncludes(sources.page, "Daily listings for macOS");
-    assertNotIncludes(sources.jobPage, "Role overview");
-    assertNotIncludes(sources.jobPage, "Browse all roles");
-    assertIncludes(sources.controls, "activeJobsCount");
-    assertIncludes(sources.jobBoard, "trackedJobsCount");
-    assertIncludes(sources.boardPage, "dedupeJobs(activeJobs).length");
-    assertIncludes(sources.animatedNumber, "<span", "counter renders plain text");
-    assertNotIncludes(sources.animatedNumber, "slot-text", "counter should not import slot-text");
+
+    // Two sources list the same role, so the board tracks two roles from three listings.
+    const description = "Manage Windows endpoint deployment and automation. ".repeat(40);
+    const listing = makeJob({ id: "listing", source: "Workday", description });
+    const copy = makeJob({ id: "copy", source: "Audit", description });
+    const otherUrl = "https://example.com/other";
+    const other = makeJob({ id: "other", title: "Jamf Engineer", sourceUrl: otherUrl, applyUrl: otherUrl });
+    await withPublishedJobs([listing, copy, other], async () => {
+      const board = renderPage(await BoardPage());
+      assertIncludes(board, 'aria-label="2 tracked roles"', "tracked count");
+      ["Endpoint, workplace, and client platform roles", "Focused listings for macOS", 'id="sort"'].forEach((text) =>
+        assertNotIncludes(board, text)
+      );
+      const jobPage = renderPage(await JobPage({ params: Promise.resolve({ id: listing.id }) }));
+      assertNotIncludes(jobPage, "Role overview");
+      assertNotIncludes(jobPage, "Browse all roles");
+    });
+
+    const counter = renderPage(<AnimatedNumber className="count" value={12} />);
+    assertEqual(counter.replace(/<[^>]+>/g, "|"), "|12|", "counter renders plain text");
     assertNotIncludes(sources.layout, "slot-text/style.css", "layout should not import slot-text CSS");
     assertNotIncludes(sources.packageJson, "\"slot-text\"", "package should not depend on slot-text");
     assertNotIncludes(sources.packageLock, "node_modules/slot-text", "lockfile should not include slot-text");
   });
 
   await run("FEAT-022", "Results panel exposes count and daily refresh note", () => {
-    assertIncludes(sources.resultsPanel, "{headingLabel}");
-    assertIncludes(sources.resultsPanel, "id=\"results-sort\"");
-    assertNotIncludes(sources.resultsPanel, "Daily refresh");
-    assertIncludes(sources.resultsPanel, "totalJobs");
+    const markup = renderBoard([makeJob()]);
+    assertIncludes(markup, 'id="results-sort"');
+    assertNotIncludes(markup, "Daily refresh");
+    assertIncludes(stripHtml(markup), "Showing 1–1 of 1");
   });
 
   await run("FEAT-024", "Empty state offers recovery through reset filters", () => {
-    assertIncludes(sources.resultsPanel, "No matching roles");
-    assertIncludes(sources.resultsPanel, "Reset filters");
-    assertIncludes(sources.resultsPanel, "clearFilters");
+    const markup = renderBoard([]);
+    assertIncludes(markup, "No matching roles");
+    assertTruthy(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Reset filters/.test(markup), "empty state needs a reset button");
   });
 
   await run("FEAT-025", "Job card renders core listing details", () => {
@@ -191,8 +221,11 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
     // Native output elements expose status semantics without a redundant role.
     assertEqual((markup.match(/<output\b/g) ?? []).length, 1);
     assertEqual((markup.match(/role="status"/g) ?? []).length, 0);
-    assertIncludes(sources.jobMap, 'import { JobMapCanvasLoading } from "./job-map-loading"');
-    assertIncludes(sources.jobMap, "loading: () => <JobMapCanvasLoading />");
+    assertIncludes(
+      renderToStaticMarkup(<JobMap expanded jobs={[]} onExpandedChange={() => undefined} />),
+      markup,
+      "expanded map before its canvas loads"
+    );
     assertIncludes(sources.jobBoardPrimitivesCss, "color: var(--white-60)");
     assertIncludes(sources.jobBoardPrimitivesCss, "@supports ((-webkit-background-clip: text) or (background-clip: text))");
     assertIncludes(sources.jobBoardPrimitivesCss, "-webkit-background-clip: text");
