@@ -604,6 +604,14 @@ test("Workday rejects configured sites without normalized queries", async (t) =>
   );
 });
 
+test("Workday rejects a configured site whose URL is not a URL", async (t) => {
+  useWorkdaySites(t, "Example|example.com/jobs|Endpoint;;Other|https://example.com/wday/cxs/example/Careers/jobs|Endpoint");
+  await assert.rejects(
+    workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt }),
+    (error) => error instanceof WorkdayIncompleteSnapshotError && /Invalid JOB_WORKDAY_SITES entry/.test(error.message)
+  );
+});
+
 for (const emptySites of [" ", ";;", " ;; ;; "]) {
   test(`Workday rejects empty normalized site configuration ${JSON.stringify(emptySites)}`, async (t) => {
     const originalSites = process.env.JOB_WORKDAY_SITES;
