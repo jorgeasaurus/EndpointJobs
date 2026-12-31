@@ -23,14 +23,7 @@ import { aiDevBoardProvider } from "../job-refresh/providers/aidevboard";
 import { atsBoardProviders } from "../job-refresh/providers/ats-boards";
 import { companyAtsProviders } from "../job-refresh/providers/company-ats";
 import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
-import {
-  getRapidApiDailyJobsDateRange,
-  getRapidApiDailyJobsHasSalary,
-  getRapidApiDailyJobsMonthlyRequestBudget,
-  getRapidApiDailyJobsQueryParam,
-  getRapidApiDailyJobsSearchQueries,
-  rapidApiDailyJobsProvider
-} from "../job-refresh/providers/rapidapi-daily-jobs";
+import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
 import { normalizeSerpApiGoogleJob, serpApiProvider } from "../job-refresh/providers/serpapi";
 import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
@@ -60,6 +53,21 @@ async function requestedUrls(id: ProviderId, env: Record<string, string | undefi
   if (!provider) throw new Error(`${id} is not registered`);
   const { requests } = await runProvider(provider, { env, respond: () => undefined });
   return requests.map(({ url }) => url).join("\n");
+}
+
+/** What RapidAPI Daily asks for when only `env` is configured and every search comes back empty. */
+async function dailyRequests(env: Record<string, string>) {
+  const settings = Object.keys(process.env).filter((name) => name.startsWith("JOB_RAPIDAPI_"));
+  const { requests } = await runProvider(rapidApiDailyJobsProvider, {
+    env: {
+      ...Object.fromEntries(settings.map((name) => [name, undefined])),
+      RAPIDAPI_DAILY_JOBS_KEY: "audit",
+      JOB_RAPIDAPI_REQUEST_DELAY_MS: "0",
+      ...env
+    },
+    respond: () => ({ result: [] })
+  });
+  return requests.map(({ url }) => new URL(url).searchParams);
 }
 
 function errorOf(action: () => unknown) {
@@ -409,9 +417,16 @@ export async function auditProviders({ run, sources }: AuditContext) {
     });
     const mixesMarkets = theirStack.requests.some(({ body }) => body.includes('"US"') && body.includes('"BR"'));
     assertEqual(mixesMarkets, false, "TheirStack splits US/EU from LATAM");
-    assertEqual(getRapidApiDailyJobsHasSalary("us"), "true", "RapidAPI Daily uses the shared US/EU country set");
-    assertEqual(getRapidApiDailyJobsHasSalary("br"), "false", "RapidAPI Daily does not require LATAM salary");
-    assertEqual(getRapidApiDailyJobsMonthlyRequestBudget() > 0, true, "RapidAPI Daily has a monthly request budget");
+    const daily = await dailyRequests({ JOB_RAPIDAPI_COUNTRY_CODES: "us,br" });
+    const [usRequests, brRequests] = ["us", "br"].map((country) =>
+      daily.filter((params) => params.get("countryCode") === country));
+    assertEqual(usRequests?.[0]?.get("hasSalary"), "true", "RapidAPI Daily uses the shared US/EU country set");
+    assertEqual(brRequests?.[0]?.get("hasSalary"), "false", "RapidAPI Daily does not require LATAM salary");
+    assertEqual(
+      (await dailyRequests({ JOB_RAPIDAPI_COUNTRY_CODES: "us,br,mx", JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET: "62" })).length,
+      2,
+      "RapidAPI Daily spreads its monthly request budget over daily runs"
+    );
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_MAX_PAGES: "1"', "US/EU RapidAPI Daily salary feeds stay on one page");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LATAM_MAX_PAGES: "2"', "Secondary RapidAPI Daily markets paginate within the 80-request cap");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5"', "Spain RapidAPI Daily paginates further under Pro");
@@ -422,10 +437,15 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_SPAIN_QUERIES: intune,jamf,mdm,uem,endpoint", "Spain RapidAPI Daily uses a title OR");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_QUERY_PARAM: title", "RapidAPI Daily searches the documented title field");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LOOKBACK_DAYS: "30"', "RapidAPI Daily searches a 30-day window");
-    assertEqual(getRapidApiDailyJobsQueryParam(), "title", "RapidAPI Daily defaults to the title search field");
-    assertEqual(getRapidApiDailyJobsSearchQueries("br").length, 1, "RapidAPI Daily joins title terms into one request");
-    assertTruthy(
-      "dateCreatedMin" in getRapidApiDailyJobsDateRange(fixedAuditNow),
+    assertEqual(
+      brRequests?.[0]?.get("title"),
+      "intune,jamf,mdm,uem,endpoint",
+      "RapidAPI Daily defaults to the title search field"
+    );
+    assertEqual(brRequests?.length, 1, "RapidAPI Daily joins title terms into one request");
+    assertEqual(
+      daily.every((params) => params.has("dateCreatedMin")),
+      true,
       "RapidAPI Daily sets an explicit lookback window"
     );
     assertIncludes(sources.readme, "3,000 requests / month", "README documents RapidAPI Daily Pro quota");

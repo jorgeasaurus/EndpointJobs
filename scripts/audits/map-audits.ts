@@ -6,6 +6,7 @@ import { JobMap } from "../../src/components/job-board/job-map";
 import { JobMapCanvas } from "../../src/components/job-board/job-map-canvas";
 import { darkRasterStyle } from "../../src/components/job-board/job-map-config";
 import { JobMapPopupContent } from "../../src/components/job-board/job-map-popup";
+import type { BoardMap } from "../../src/components/job-board/use-board-results";
 import { buildJobMapPoints } from "../../src/lib/job-map";
 import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import { isActiveJob } from "../../src/lib/jobs";
@@ -53,13 +54,15 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(fallbackResolvedJobs.length, 0, "active feed relies on client map-location fallback");
     assertTruthy(mappedLocationJobs.length > 0, "mapped location filter returned no jobs");
     assertTruthy(mappedLocationPoints.length > 0, "mapped location filter returned no mapped jobs");
-    const renderMap = (expanded: boolean) =>
-      renderToStaticMarkup(createElement(JobMap, { expanded, jobs: activeJobs, onExpandedChange: () => undefined }));
-    assertIncludes(renderMap(false), "Show map");
-    assertNotIncludes(renderMap(false), "Job geography");
+    const renderMap = (map: BoardMap) =>
+      renderToStaticMarkup(createElement(JobMap, { map, onExpandedChange: () => undefined }));
+    const collapsed = renderMap({ status: "idle" });
+    const expanded = renderMap({ status: "ready", jobs: activeJobs });
+    assertIncludes(collapsed, "Show map");
+    assertNotIncludes(collapsed, "Job geography");
     // The canvas pulls in MapLibre, so it loads separately and only in the browser.
-    assertIncludes(renderMap(true), "Loading map", "expanded map should load its canvas lazily");
-    assertNotIncludes(renderMap(true), "job-map-attribution", "map canvas should not render on the server");
+    assertIncludes(expanded, "Loading map", "expanded map should load its canvas lazily");
+    assertNotIncludes(expanded, "job-map-attribution", "map canvas should not render on the server");
 
     const unresolved = makeJob({ location: "Seattle, WA", mapLocation: undefined });
     assertEqual(buildJobMapPoints([unresolved]).length, 0, "client map should not resolve locations");
@@ -195,7 +198,7 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     );
     assertNotIncludes(sources.layout, "maplibre-gl/dist/maplibre-gl.css", "layout should not import global MapLibre CSS");
     assertTruthy("carto-dark" in darkRasterStyle.sources, "map uses the dark CARTO tiles");
-    const canvas = renderToStaticMarkup(createElement(JobMapCanvas, { points: [] }));
+    const canvas = renderToStaticMarkup(createElement(JobMapCanvas, { jobs: [] }));
     assertIncludes(canvas, "OpenStreetMap");
     assertIncludes(canvas, "CARTO");
   });

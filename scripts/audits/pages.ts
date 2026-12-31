@@ -16,20 +16,25 @@ const auditAppRouter = {
   prefetch() {}
 };
 
+let snapshotCount = 0;
+
 export function renderPage(page: ReactNode) {
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: auditAppRouter }, page));
 }
 
 /** Runs `action` as if `jobs` were the published feed at the audit's fixed time. */
 export async function withPublishedJobs(jobs: Job[], action: () => Promise<void>) {
-  // The app imports the same array, so replacing its jobs here changes what the pages read.
-  const published = feed.jobs;
+  // The app imports the same object, so editing it here changes what the pages read. Pages prepare a
+  // snapshot once per update time, so each set of jobs needs its own, as a real publish has.
+  const { jobs: published, updatedAt } = feed;
   const original = published.splice(0, published.length, ...jobs);
+  feed.updatedAt = new Date(fixedAuditNow.getTime() - (snapshotCount += 1)).toISOString();
   mock.timers.enable({ apis: ["Date"], now: fixedAuditNow });
   try {
     await action();
   } finally {
     published.splice(0, published.length, ...original);
+    feed.updatedAt = updatedAt;
     mock.timers.reset();
   }
 }
