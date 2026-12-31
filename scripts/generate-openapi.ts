@@ -1,13 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-import {
-  getJobsApiOpenApiAppliedFiltersSchema,
-  getJobsApiOpenApiParameters
-} from "../src/lib/jobs-api-contract";
-
-import { sponsorshipStatuses } from "../src/lib/visa-sponsorship";
-
 import { endpointToolNameMap } from "../src/lib/job-taxonomy";
+import { getJobsApiOpenApiAppliedFiltersSchema, getJobsApiOpenApiParameters } from "../src/lib/jobs-api-contract";
+import { sponsorshipStatuses } from "../src/lib/visa-sponsorship";
 
 const path = "public/openapi.json";
 const specification = JSON.parse(await readFile(path, "utf8"));
