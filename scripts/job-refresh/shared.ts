@@ -273,11 +273,9 @@ export function deriveTools(haystack: string) {
 }
 
 export function derivePlatforms(haystack: string) {
-  const platforms = platformAliases
+  return platformAliases
     .filter(({ aliases }) => aliases.some((alias) => containsAlias(haystack, alias)))
     .map(({ platform }) => platform);
-
-  return platforms.length > 0 ? platforms : (["Windows", "macOS"] satisfies Platform[]);
 }
 
 type MatchReasonContext = {

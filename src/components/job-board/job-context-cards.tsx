@@ -60,13 +60,15 @@ export function JobContextCards({ job }: { job: Job }) {
         ) : null}
       </article>
 
-      <article className="job-context-card job-context-card--stack">
-        <header>
-          <h3>Detected stack</h3>
-          <strong>{job.platforms.length + job.tools.length}</strong>
-        </header>
-        <ToolChips platforms={job.platforms} tools={job.tools} variant="grouped" />
-      </article>
+      {job.platforms.length + job.tools.length > 0 ? (
+        <article className="job-context-card job-context-card--stack">
+          <header>
+            <h3>Detected stack</h3>
+            <strong>{job.platforms.length + job.tools.length}</strong>
+          </header>
+          <ToolChips platforms={job.platforms} tools={job.tools} variant="grouped" />
+        </article>
+      ) : null}
     </section>
   );
 }

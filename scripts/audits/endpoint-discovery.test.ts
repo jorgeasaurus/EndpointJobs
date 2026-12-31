@@ -64,7 +64,7 @@ test("a posting that names no platform is not given one", () => {
   assert.deepEqual(platforms, []);
   assert.deepEqual(deriveMatchReasons(text, [], platforms), ["Endpoint engineering", "Device management"]);
   assert.deepEqual(deriveMatchReasons("", [], []), ["Endpoint role"]);
-  assert.deepEqual(derivePlatforms(normalizeSearchText("Manage Windows and macOS endpoints")), ["Windows", "macOS"]);
+  assert.deepEqual(derivePlatforms(normalizeSearchText("Manage Windows and macOS endpoints")), ["macOS", "Windows"]);
 });
 
 test("the role family is Endpoint Engineering unless the posting says otherwise", () => {

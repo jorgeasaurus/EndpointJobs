@@ -301,7 +301,6 @@ export function assertValidJobShape(job: Job) {
     job.employmentType
   ].forEach((value) => assertTruthy(value, `job ${job.id} has missing required field`));
   assertTruthy(job.matchReasons.length > 0, `job ${job.id} missing match reasons`);
-  assertTruthy(job.platforms.length > 0, `job ${job.id} missing platforms`);
 }
 
 export function stripHtml(value: string) {
