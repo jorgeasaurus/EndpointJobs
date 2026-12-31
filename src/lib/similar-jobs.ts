@@ -44,6 +44,7 @@ type Role = {
   postedTime: number;
   postingUrl: string | undefined;
   requisition: string | undefined;
+  roleFamily: Job["roleFamily"];
   roleKey: string;
   usState: string | undefined;
   workplace: Workplace;
@@ -130,6 +131,7 @@ function describeRole(job: Job): Role {
     postedTime: Number.isNaN(postedTime) ? Number.NEGATIVE_INFINITY : postedTime,
     postingUrl: (job.applyUrl && canonicalPostingUrl(job.applyUrl)) || canonicalPostingUrl(job.sourceUrl),
     requisition: workdayRequisitionKey(job),
+    roleFamily: job.roleFamily,
     roleKey: [company, foldTokens(job.title), location, workplace].join("|"),
     usState: country === "US" ? getUsStateSuffix(location) : undefined,
     workplace
@@ -150,7 +152,7 @@ function isSameValue(left: string | undefined, right: string | undefined) {
 function scoreSimilarity(target: Role, role: Role) {
   const tools = compareLists(target.job.tools, role.job.tools);
   const platforms = compareLists(target.job.platforms, role.job.platforms);
-  const isSameFamily = target.job.roleFamily === role.job.roleFamily;
+  const isSameFamily = target.roleFamily === role.roleFamily;
   // Place, workplace and seniority alone do not make two roles similar.
   if (tools.shared.length === 0 && platforms.shared.length === 0 && !isSameFamily) return 0;
 
@@ -210,17 +212,16 @@ function pickDiverse(
   penalty: { company: number; roleFamily: number }
 ): Job[] {
   const picked: Job[] = [];
-  let remaining = ranked;
+  const remaining = [...ranked];
 
   while (picked.length < Math.floor(limit) && remaining.length > 0) {
     const best = remaining.reduce((left, right) => (compareRanked(left, right) <= 0 ? left : right));
     picked.push(best.role.job);
-    remaining = remaining.filter((other) => other !== best).map((other) => {
-      const repeatsCompany = isSameValue(other.role.companyKey, best.role.companyKey);
-      const repeatsFamily = other.role.job.roleFamily === best.role.job.roleFamily;
-      const markdown = (repeatsCompany ? penalty.company : 0) + (repeatsFamily ? penalty.roleFamily : 0);
-      return markdown === 0 ? other : { ...other, score: other.score - markdown };
-    });
+    remaining.splice(remaining.indexOf(best), 1);
+    for (const other of remaining) {
+      if (isSameValue(other.role.companyKey, best.role.companyKey)) other.score -= penalty.company;
+      if (other.role.roleFamily === best.role.roleFamily) other.score -= penalty.roleFamily;
+    }
   }
 
   return picked;
