@@ -5,8 +5,6 @@ import { hasListedSalary } from "@/lib/shown-salary";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { EndpointTool, Job, Seniority } from "@/types/job";
 
-export { boardStatPercent } from "@/lib/board-stat-percent";
-
 const topLocationLimit = 5;
 
 export type BoardLocationStat = { metroArea: MetroAreaFilter; count: number };
