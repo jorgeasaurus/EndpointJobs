@@ -2,20 +2,16 @@ const currencySymbols = new Map<string, string>();
 
 export function getCurrencySymbol(currency: string) {
   const code = currency.trim().toUpperCase();
-
   if (!/^[A-Z]{3}$/.test(code)) return currency;
 
-  const cached = currencySymbols.get(code);
-  if (cached) return cached;
-
-  const symbol = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: code,
-    currencyDisplay: "symbol"
-  }).formatToParts(0).find((part) => part.type === "currency")?.value ?? code;
-
+  const symbol = currencySymbols.get(code) ?? readCurrencySymbol(code);
   currencySymbols.set(code, symbol);
   return symbol;
+}
+
+function readCurrencySymbol(code: string) {
+  const parts = new Intl.NumberFormat("en-US", { style: "currency", currency: code }).formatToParts(0);
+  return parts.find(({ type }) => type === "currency")?.value ?? code;
 }
 
 /** A salary label, with its currency symbol added when the source left it out. */

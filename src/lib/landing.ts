@@ -24,16 +24,16 @@ export function selectLanding(jobs: readonly Job[]): Landing {
   const ranking = managementTools
     .map((tool) => ({ tool, count: selectVisibleJobs(jobs, withInitialTools([tool])).visibleJobs.length }))
     .sort((a, b) => b.count - a.count);
-  const rankedTools = ranking.map(({ tool }) => tool);
-  const paid = visibleJobs
-    .filter((job) => hasShownSalary(job))
-    .map((job) => ({ job, managementTools: rankedTools.filter((tool) => job.tools.includes(tool)) }));
   // Management roles lead so the preview backs the endpoint claim; adjacent roles
   // only fill what is left. Recency holds within each tier.
-  const preview = [
-    ...paid.filter((role) => role.managementTools.length > 0),
-    ...paid.filter((role) => role.managementTools.length === 0)
-  ].slice(0, landingPreviewSize);
+  const preview = visibleJobs
+    .filter(hasShownSalary)
+    .map((job) => ({
+      job,
+      managementTools: ranking.map(({ tool }) => tool).filter((tool) => job.tools.includes(tool))
+    }))
+    .sort((a, b) => Number(b.managementTools.length > 0) - Number(a.managementTools.length > 0))
+    .slice(0, landingPreviewSize);
   const toolCounts = ranking.filter(({ count }) => count > 0).slice(0, toolCountSize);
 
   return { total: visibleJobs.length, preview, toolCounts };

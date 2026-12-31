@@ -1,40 +1,52 @@
 import { repairSummaryText } from "@/lib/job-description";
+import { normalizeText } from "@/lib/text";
 
 const boilerplatePreview = /\b(?:listing|posting)\s+preview\b/i;
-const boilerplateDescription = /\b(?:full|complete)\s+description\b/i;
+const boilerplateDescription = /\b(?:(?:full|complete)\s+description|description is available)\b/i;
 const boilerplateDestination = /\b(?:source posting|original posting|employer(?:'s)? (?:site|listing|posting))\b/i;
-const boilerplateAvailable = /\bdescription is available\b/i;
 
 const sourceStopWords = new Set(["via", "the", "jobs", "job", "io", "com", "app"]);
 
 export function isBoilerplateListingText(value: string | null | undefined) {
-  const text = value?.replace(/\s+/g, " ").trim() ?? "";
-  if (text.length < 48 || !boilerplatePreview.test(text)) return false;
-  if (boilerplateDescription.test(text) && boilerplateDestination.test(text)) return true;
-  return boilerplateAvailable.test(text) && boilerplateDestination.test(text);
+  const text = normalizeText(value ?? "");
+  return text.length >= 48
+    && [boilerplatePreview, boilerplateDescription, boilerplateDestination].every((pattern) => pattern.test(text));
 }
 
 /** The card preview: provider spacing repaired, repeated openings collapsed. */
 export function presentSummary(summary: string) {
-  return collapseRepeatedExcerpt(repairSummaryText(summary));
-}
+  const kept: string[] = [];
 
-export function cardSourceLabels(source: string, attribution: string | undefined) {
-  const detail = attribution?.trim() ?? "";
-  if (!detail || sameSourceLabel(source, detail)) {
-    return { badge: source, detail: undefined as string | undefined };
+  for (const sentence of normalizeText(repairSummaryText(summary)).split(/(?<=[.!?])\s+/)) {
+    if (!kept.some((previous) => haveSameOpening(previous, sentence))) kept.push(sentence);
   }
-  return { badge: undefined as string | undefined, detail };
+  return kept.join(" ");
 }
 
-function sameSourceLabel(source: string, attribution: string) {
+function haveSameOpening(left: string, right: string) {
+  const first = openingOf(left);
+  const second = openingOf(right);
+  return Math.min(first.length, second.length) >= 24 && (first.startsWith(second) || second.startsWith(first));
+}
+
+function openingOf(sentence: string) {
+  return sentence.replace(/(?:\.{3}|…)\s*$/u, "").trim().toLowerCase().slice(0, 48);
+}
+
+type SourceLabels = { badge: string; detail: undefined } | { badge: undefined; detail: string };
+
+export function cardSourceLabels(source: string, attribution: string | undefined): SourceLabels {
+  const detail = attribution?.trim();
+  return detail && !isSameSource(source, detail) ? { badge: undefined, detail } : { badge: source, detail: undefined };
+}
+
+function isSameSource(source: string, attribution: string) {
   const left = sourceTokens(source);
   const right = sourceTokens(attribution);
   if (left.length === 0 || right.length === 0) {
-    return source.trim().toLowerCase() === attribution.trim().toLowerCase();
+    return source.trim().toLowerCase() === attribution.toLowerCase();
   }
-  if (left.length !== right.length) return false;
-  return left.every((token) => right.includes(token));
+  return left.length === right.length && left.every((token) => right.includes(token));
 }
 
 function sourceTokens(value: string) {
@@ -42,28 +54,4 @@ function sourceTokens(value: string) {
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((token) => token.length > 1 && !sourceStopWords.has(token));
-}
-
-function collapseRepeatedExcerpt(value: string) {
-  const text = value.replace(/\s+/g, " ").trim();
-  const kept: string[] = [];
-
-  for (const sentence of splitSentences(text)) {
-    const key = sentence.replace(/(?:\.{3}|…)\s*$/u, "").trim().toLowerCase();
-    const duplicate = kept.some((previous) => {
-      const prior = previous.replace(/(?:\.{3}|…)\s*$/u, "").trim().toLowerCase();
-      const limit = Math.min(48, key.length, prior.length);
-      return limit >= 24 && (key.startsWith(prior.slice(0, limit)) || prior.startsWith(key.slice(0, limit)));
-    });
-    if (!duplicate) kept.push(sentence.trim());
-  }
-
-  return kept.join(" ").trim();
-}
-
-function splitSentences(value: string) {
-  return value
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
 }

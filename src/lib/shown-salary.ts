@@ -4,92 +4,60 @@ import { hasUsLocationContext } from "@/lib/location-context";
 import { foldTokens } from "@/lib/text";
 import type { Job } from "@/types/job";
 
-const placeholderSalaryLabel = /^(?:n\/?a|tbd|tba|todo|xxx|competitive|negotiable|doe|depends on experience|not disclosed|not listed|not shown|not available|unavailable|salary not listed|salary not shown|salary not disclosed|placeholder|to be determined|[-–—_.]+)$/i;
+type Salary = NonNullable<Job["salary"]>;
+type PaidJob = Pick<Job, "location" | "salary">;
 
-const periodSuffix = {
-  hour: "/hr",
-  month: "/mo",
-  week: "/wk",
-  day: "/day"
-} as const;
+/** Pay periods in the order that a label is read, with the schema.org unit of each. */
+const salaryPeriods = [
+  { unitText: "HOUR", suffix: "/hr", pattern: /(?:\/|\bper\s+)h(?:ou)?r\b|\bhourly\b|\ban hour\b/i },
+  { unitText: "MONTH", suffix: "/mo", pattern: /(?:\/|\bper\s+)mo(?:nth)?\b|\bmonthly\b/i },
+  { unitText: "WEEK", suffix: "/wk", pattern: /(?:\/|\bper\s+)w(?:ee)?k\b|\bweekly\b/i },
+  { unitText: "DAY", suffix: "/day", pattern: /(?:\/|\bper\s+)day\b|\bdaily\b/i },
+  { unitText: "YEAR", suffix: "", pattern: /\b(?:per year|a year|annual(?:ly)?|yearly)\b|\/year\b|\/yr\b/i }
+] as const;
+const annual = { unitText: "YEAR", suffix: "" } as const;
 
-type SalaryPeriod = "year" | keyof typeof periodSuffix;
+const minimumShownAnnualAmount = 1000;
+// Matches the floor that salary extraction uses for annual ranges.
+const minimumImpliedAnnualAmount = 20_000;
 
-export function hasShownSalary(job: Pick<Job, "location" | "salary">) {
+export function hasShownSalary(job: PaidJob) {
   return formatShownSalary(job) !== undefined;
 }
 
 /** A disclosed amount, including a salary whose currency was only assumed. */
-export function hasListedSalary(job: Pick<Job, "salary">) {
-  const salary = job.salary;
-  if (!salary) return false;
-  return Math.max(salary.max ?? 0, salary.min ?? 0) > 0;
+export function hasListedSalary({ salary }: Pick<Job, "salary">) {
+  return salary !== undefined && salaryRange(salary) !== undefined;
 }
 
-export function formatShownSalary(job: Pick<Job, "location" | "salary">) {
-  const salary = job.salary;
-  if (!salary || salary.currencySource === "default" || !salaryCurrencyMatchesLocation(job)) return undefined;
+export function formatShownSalary(job: PaidJob) {
+  const pay = readPay(job);
+  // Labels without a digit are placeholders, such as "TBD" or "Competitive".
+  if (!pay || pay.isCurrencyAssumed || !/[1-9]/.test(pay.label)) return undefined;
+  const period = payPeriod(pay.label, pay.high, minimumShownAnnualAmount);
+  if (!period) return undefined;
 
-  const label = salary.label.trim();
-  if (!label || placeholderSalaryLabel.test(label) || !/[1-9]/.test(label)) return undefined;
-
-  const period = readSalaryPeriod(salary);
-  const currency = salary.currency.trim().toUpperCase();
-  if (!period || !/^[A-Z]{3}$/.test(currency)) return undefined;
-
-  const symbol = getCurrencySymbol(currency);
-  if (!symbol) return undefined;
-
-  const low = positiveAmount(salary.min);
-  const high = positiveAmount(salary.max);
-  if (low === undefined && high === undefined) return undefined;
-
-  const minimum = low ?? high!;
-  const maximum = high ?? low!;
-  const [start, end] = minimum <= maximum ? [minimum, maximum] : [maximum, minimum];
-  const range = start === end
-    ? `${symbol}${formatSalaryAmount(start)}`
-    : `${symbol}${formatSalaryAmount(start)}\u2013${symbol}${formatSalaryAmount(end)}`;
-  const suffix = period === "year" ? "" : periodSuffix[period];
-  const code = symbolNamesCurrency(symbol, currency) ? "" : ` ${currency}`;
-
-  return `${range}${suffix}${code}`;
+  const symbol = getCurrencySymbol(pay.currency);
+  const amounts = [...new Set([pay.low, pay.high])].map((amount) => `${symbol}${formatSalaryAmount(amount)}`);
+  const code = symbolNamesCurrency(symbol, pay.currency) ? "" : ` ${pay.currency}`;
+  return `${amounts.join("\u2013")}${period.suffix}${code}`;
 }
 
 // "$" is USD on this board, € and £ are unambiguous, and lettered symbols
 // (CA$, A$, CHF) already carry their code. Other glyphs keep the ISO code.
 function symbolNamesCurrency(symbol: string, currency: string) {
-  return currency === "USD" || symbol === "\u20ac" || symbol === "\u00a3" || /[A-Z]/.test(symbol);
+  return currency === "USD" || /[€£A-Z]/.test(symbol);
 }
-
-const schemaUnitText = {
-  year: "YEAR",
-  month: "MONTH",
-  week: "WEEK",
-  day: "DAY",
-  hour: "HOUR"
-} as const;
-
-// Matches the floor that salary extraction uses for annual ranges.
-const minimumImpliedAnnualAmount = 20_000;
 
 /**
  * `baseSalary` for the salary printed on the job page. Omitted when the currency
  * or pay period would be a guess. A dollar amount on a US job is USD.
  */
-export function jobPostingBaseSalary(job: Pick<Job, "location" | "salary">, addressCountry: string) {
-  const salary = presentSalary(job);
-  if (!salary || !salaryCurrencyMatchesLocation({ location: job.location, salary })) return undefined;
-
-  const currency = salary.currency.trim().toUpperCase();
-  if (salary.currencySource === "default" && !(currency === "USD" && addressCountry === "US")) return undefined;
-
-  const amounts = [positiveAmount(salary.min), positiveAmount(salary.max)].filter((amount) => amount !== undefined);
-  if (amounts.length === 0) return undefined;
-  const low = Math.min(...amounts);
-  const high = Math.max(...amounts);
-
-  const period = readLabeledSalaryPeriod(salary.label) ?? (low >= minimumImpliedAnnualAmount ? "year" : undefined);
+export function jobPostingBaseSalary(job: PaidJob, addressCountry: string) {
+  const pay = readPay({ location: job.location, salary: presentSalary(job) });
+  if (!pay || (pay.isCurrencyAssumed && !(pay.currency === "USD" && addressCountry === "US"))) return undefined;
+  const { currency, high, label, low } = pay;
+  const period = payPeriod(label, low, minimumImpliedAnnualAmount);
   if (!period) return undefined;
 
   return {
@@ -98,50 +66,37 @@ export function jobPostingBaseSalary(job: Pick<Job, "location" | "salary">, addr
     value: {
       "@type": "QuantitativeValue",
       ...(low === high ? { value: low } : { minValue: low, maxValue: high }),
-      unitText: schemaUnitText[period]
+      unitText: period.unitText
     }
   };
 }
 
-function salaryCurrencyMatchesLocation(job: Pick<Job, "location" | "salary">) {
-  const currency = job.salary?.currency.trim().toUpperCase() ?? "";
-  if (!/^[A-Z]{3}$/.test(currency)) return false;
-
-  const expected = expectedSalaryCurrency(job.location);
-  return expected === undefined || expected === currency;
+function readPay({ location, salary }: PaidJob) {
+  if (!salary) return undefined;
+  const currency = currencyForLocation(salary, location);
+  const range = salaryRange(salary);
+  if (!currency || !range) return undefined;
+  return { ...range, currency, label: salary.label, isCurrencyAssumed: salary.currencySource === "default" };
 }
 
-function expectedSalaryCurrency(location: string) {
-  const folded = foldTokens(location);
-  if (!folded) return undefined;
-  if (hasUsLocationContext(folded)) return "USD";
-  return inferLocationCurrency(location);
+/** The salary's currency code, unless the job's location implies another currency. */
+function currencyForLocation(salary: Salary, location: string) {
+  const currency = salary.currency.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) return undefined;
+  const expected = hasUsLocationContext(foldTokens(location)) ? "USD" : inferLocationCurrency(location);
+  return expected === undefined || expected === currency ? currency : undefined;
 }
 
-function readSalaryPeriod(salary: NonNullable<Job["salary"]>): SalaryPeriod | undefined {
-  const labeled = readLabeledSalaryPeriod(salary.label);
-  if (labeled) return labeled;
-
-  const amount = Math.max(salary.max ?? 0, salary.min ?? 0);
-  if (amount >= 1000) return "year";
-  return undefined;
+function salaryRange({ min, max }: Salary) {
+  const amounts = [min, max].filter((amount) => amount !== undefined).filter((amount) => amount > 0);
+  return amounts.length > 0 ? { low: Math.min(...amounts), high: Math.max(...amounts) } : undefined;
 }
 
-function readLabeledSalaryPeriod(label: string): SalaryPeriod | undefined {
-  if (/(?:\/|\bper\s+)h(?:ou)?r\b|\bhourly\b|\ban hour\b/i.test(label)) return "hour";
-  if (/(?:\/|\bper\s+)mo(?:nth)?\b|\bmonthly\b/i.test(label)) return "month";
-  if (/(?:\/|\bper\s+)w(?:ee)?k\b|\bweekly\b/i.test(label)) return "week";
-  if (/(?:\/|\bper\s+)day\b|\bdaily\b/i.test(label)) return "day";
-  if (/\b(?:per year|a year|annual(?:ly)?|yearly)\b|\/year\b|\/yr\b/i.test(label)) return "year";
-  return undefined;
-}
-
-function positiveAmount(value: number | undefined) {
-  return typeof value === "number" && value > 0 ? value : undefined;
+/** The period in the label. Without one, an amount from the floor up is annual pay. */
+function payPeriod(label: string, amount: number, annualFloor: number) {
+  return salaryPeriods.find(({ pattern }) => pattern.test(label)) ?? (amount >= annualFloor ? annual : undefined);
 }
 
 function formatSalaryAmount(value: number) {
-  if (value >= 1000) return `${Math.round(value / 1000)}k`;
-  if (Number.isInteger(value)) return String(value);
-  return String(Math.round(value * 100) / 100);
+  return value >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value * 100) / 100);
 }

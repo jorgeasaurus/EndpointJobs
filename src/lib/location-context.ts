@@ -1,108 +1,88 @@
-// These guards accept normalized, lowercase location tokens.
-const trailingUsCountryOrZipPattern =
-  / (?:\d{5}(?: \d{4})?|united states(?: of america)?|usa|us|u s a|u s)$/;
-const trailingUsLocationNoisePattern =
-  / (?:\d{5}(?: \d{4})?|united states(?: of america)?|usa|us|u s a|u s|remote|hybrid|on site|onsite|in person)$/;
+import { unitedStatesNames } from "@/lib/countries";
 
-function stripTrailingPattern(location: string, pattern: RegExp) {
-  let current = location;
-  while (true) {
-    const next = current.replace(pattern, "");
-    if (next === current) return current;
-    current = next;
-  }
-}
+// These functions accept foldTokens() output: lowercase words with single spaces.
+const usStates: Record<string, string> = {
+  al: "alabama", ak: "alaska", az: "arizona", ar: "arkansas", ca: "california", co: "colorado",
+  ct: "connecticut", de: "delaware", dc: "district of columbia", fl: "florida", ga: "georgia", hi: "hawaii",
+  id: "idaho", il: "illinois", in: "indiana", ia: "iowa", ks: "kansas", ky: "kentucky", la: "louisiana",
+  me: "maine", md: "maryland", ma: "massachusetts", mi: "michigan", mn: "minnesota", ms: "mississippi",
+  mo: "missouri", mt: "montana", ne: "nebraska", nv: "nevada", nh: "new hampshire", nj: "new jersey",
+  nm: "new mexico", ny: "new york", nc: "north carolina", nd: "north dakota", oh: "ohio", ok: "oklahoma",
+  or: "oregon", pa: "pennsylvania", ri: "rhode island", sc: "south carolina", sd: "south dakota",
+  tn: "tennessee", tx: "texas", ut: "utah", vt: "vermont", va: "virginia", wa: "washington",
+  wv: "west virginia", wi: "wisconsin", wy: "wyoming"
+};
+export const usStateCodes = Object.keys(usStates);
+const usStateNames = new Set(Object.values(usStates));
 
-function stripUsCountryAndZip(location: string) {
-  return stripTrailingPattern(location, trailingUsCountryOrZipPattern);
-}
-
-export function stripUsLocationTail(location: string) {
-  return stripTrailingPattern(location, trailingUsLocationNoisePattern);
-}
-
-const usStateNames = new Set(
-  "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia".split("|")
-);
+const usCountry = [...unitedStatesNames, "u s a", "u s"].join("|");
+const zip = "\\d{5}(?: \\d{4})?";
+const workplace = "remote|hybrid|on site|onsite|in person";
+const usCountryPattern = new RegExp(`(?:^| )(?:${usCountry})(?: |$)`);
+const usCountryTail = new RegExp(`(?: (?:${zip}|${usCountry}))+$`);
+const usLocationTail = new RegExp(`(?: (?:${zip}|${usCountry}|${workplace}))+$`);
+const usStateNamePattern = new RegExp(`(?:^| )(?:${[...usStateNames].join("|")})(?: |$)`);
+const usStateCodeSuffix = new RegExp(`(?:^| )(${usStateCodes.join("|")})$`);
+const usStateNameSuffix = new RegExp(`(?:^| )(${[...usStateNames].join("|")})$`);
 
 export function isExplicitUsStateName(foldedLocation: string) {
   return usStateNames.has(foldedLocation);
 }
 
-export function isUsStateOnlyQualifier(normalizedLocation: string) {
-  const qualifier = stripUsCountryAndZip(normalizedLocation);
-  return getUsStateSuffix(qualifier) === qualifier || usStateNames.has(qualifier);
+/** The state code that ends a location, before any ZIP code or US country name. */
+export function getUsStateSuffix(foldedLocation: string) {
+  return usStateCodeSuffix.exec(foldedLocation.replace(usCountryTail, ""))?.[1];
 }
 
-const usStateNameSuffixPattern = new RegExp(
-  `(?:^| )(${[...usStateNames].sort((a, b) => b.length - a.length).join("|")})$`
-);
-
-export function getUsStateSuffix(normalizedLocation: string) {
-  return /(?:^| )(al|ak|az|ar|ca|co|ct|de|dc|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)$/.exec(
-    stripUsCountryAndZip(normalizedLocation)
-  )?.[1];
+/** `getUsStateSuffix`, or the full state name, also before a workplace such as "remote". */
+export function trailingUsState(foldedLocation: string) {
+  const place = foldedLocation.replace(usLocationTail, "");
+  return getUsStateSuffix(place) ?? usStateNameSuffix.exec(place)?.[1];
 }
 
-export function getUsStateNameSuffix(normalizedLocation: string) {
-  return usStateNameSuffixPattern.exec(stripUsCountryAndZip(normalizedLocation))?.[1];
+export function isUsStateOnly(foldedLocation: string) {
+  const place = foldedLocation.replace(usCountryTail, "");
+  return usStateNames.has(place) || usStateCodes.includes(place);
 }
 
-export function isAmbiguousPanamaCity(normalizedLocation: string) {
-  return /\bpanama city\b/.test(normalizedLocation)
-    && !/\b(?:panama city panama|ciudad de panama|republic of panama)\b/.test(normalizedLocation);
+export function hasUsCountryToken(foldedLocation: string) {
+  return usCountryPattern.test(foldedLocation);
 }
 
-const usCountryPattern = /(?:^| )(?:united states(?: of america)?|usa|us|u s a|u s)(?: |$)/;
-
-export function hasUsCountryToken(normalizedLocation: string) {
-  return usCountryPattern.test(normalizedLocation);
+export function hasUsLocationContext(foldedLocation: string) {
+  return getUsStateSuffix(foldedLocation) !== undefined
+    || hasUsCountryToken(foldedLocation)
+    || isLaCanadaUsCity(foldedLocation)
+    || usStateNamePattern.test(foldedLocation);
 }
 
-export function hasUsLocationContext(normalizedLocation: string) {
-  if (
-    getUsStateSuffix(normalizedLocation)
-    || hasUsCountryToken(normalizedLocation)
-    || isLaCanadaUsCity(normalizedLocation)
-  ) {
-    return true;
-  }
-
-  const haystack = ` ${normalizedLocation} `;
-  for (const name of usStateNames) {
-    if (haystack.includes(` ${name} `)) return true;
-  }
-  return false;
+export function isAmbiguousPanamaCity(foldedLocation: string) {
+  return /\bpanama city\b/.test(foldedLocation)
+    && !/\b(?:panama city panama|ciudad de panama|republic of panama)\b/.test(foldedLocation);
 }
 
-export function isNewMexicoUsLocation(normalizedLocation: string) {
-  if (` ${normalizedLocation} `.includes(" new mexico ")) {
-    return true;
-  }
-
-  return /(?:^| )nm$/.test(stripUsCountryAndZip(normalizedLocation));
+export function isNewMexicoUsLocation(foldedLocation: string) {
+  return /(?:^| )new mexico(?: |$)/.test(foldedLocation) || getUsStateSuffix(foldedLocation) === "nm";
 }
 
-// The state must follow the city, so "La Cañada, Baja California" does not match
-// and "La Cañada, CA (Hybrid)" does.
-const laCanadaCaliforniaPattern =
-  /(?:^| )la canada (?:flintridge|ca|california|los angeles)(?: |$)/;
-
-/** La Cañada Flintridge, CA. A bare "La Canada" has no US evidence. */
-export function isLaCanadaUsCity(normalizedLocation: string) {
-  return laCanadaCaliforniaPattern.test(normalizedLocation)
-    || (` ${normalizedLocation} `.includes(" la canada ") && hasUsCountryToken(normalizedLocation));
+/**
+ * La Cañada Flintridge, CA. A bare "La Canada" has no US evidence. The state must
+ * follow the city, so "La Cañada, Baja California" does not match.
+ */
+export function isLaCanadaUsCity(foldedLocation: string) {
+  return /(?:^| )la canada (?:flintridge|ca|california|los angeles)(?: |$)/.test(foldedLocation)
+    || (/(?:^| )la canada(?: |$)/.test(foldedLocation) && hasUsCountryToken(foldedLocation));
 }
 
-export function isJamaicaUsNeighborhood(normalizedLocation: string) {
-  const haystack = ` ${normalizedLocation} `;
-  if (!haystack.includes(" jamaica ")) {
-    return false;
-  }
+/** New Mexico, La Cañada Flintridge, or Jamaica in Queens, not the countries. */
+export function isUsPlaceWithForeignName(foldedLocation: string) {
+  return isNewMexicoUsLocation(foldedLocation)
+    || isLaCanadaUsCity(foldedLocation)
+    || isJamaicaUsNeighborhood(foldedLocation);
+}
 
-  return (
-    haystack.includes(" queens ")
-    || haystack.includes(" jamaica ny ")
-    || haystack.includes(" jamaica new york ")
-  ) && !haystack.includes(" kingston ") && !haystack.includes(" jm ");
+export function isJamaicaUsNeighborhood(foldedLocation: string) {
+  return /(?:^| )jamaica(?: |$)/.test(foldedLocation)
+    && /(?:^| )(?:queens|jamaica ny|jamaica new york)(?: |$)/.test(foldedLocation)
+    && !/(?:^| )(?:kingston|jm)(?: |$)/.test(foldedLocation);
 }

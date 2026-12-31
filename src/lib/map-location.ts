@@ -1,1017 +1,394 @@
+import { countryNamed, type CountryCode } from "@/lib/countries";
 import {
-  getUsStateNameSuffix,
   getUsStateSuffix,
   hasUsCountryToken,
-  isUsStateOnlyQualifier,
   isAmbiguousPanamaCity,
   isJamaicaUsNeighborhood,
   isLaCanadaUsCity,
   isNewMexicoUsLocation,
-  stripUsLocationTail
+  isUsStateOnly,
+  trailingUsState
 } from "@/lib/location-context";
+import { metroPinKeywords } from "@/lib/metro-areas";
+import { foldDiacritics } from "@/lib/text";
 import type { JobMapLocation } from "@/types/job";
 
-type Coordinate = JobMapLocation & {
-  keys: string[];
-};
+type Coordinate = readonly [label: string, latitude: number, longitude: number, ...keys: readonly string[]];
 
-const locationCoordinates: Coordinate[] = [
-  {
-    label: "Washington, DC",
-    latitude: 38.9072,
-    longitude: -77.0369,
-    keys: [
-      "washington d c",
-      "washington dc",
-      "usa dc washington",
-      "mount rainier",
-      "triangle prince william"
-    ]
-  },
-  {
-    label: "New York, NY",
-    latitude: 40.7128,
-    longitude: -74.006,
-    keys: ["nyc", "new york city", "new york new york", "grand central", "manhattan", "brooklyn", "flatbush"]
-  },
-  {
-    label: "San Francisco, CA",
-    latitude: 37.7749,
-    longitude: -122.4194,
-    keys: ["san francisco"]
-  },
-  {
-    label: "San Jose, CA",
-    latitude: 37.3382,
-    longitude: -121.8863,
-    keys: ["san jose", "campbell", "santa clara county", "sunnyvale"]
-  },
-  {
-    label: "Mountain View, CA",
-    latitude: 37.3861,
-    longitude: -122.0839,
-    keys: ["mountain view"]
-  },
-  {
-    label: "Los Angeles, CA",
-    latitude: 34.0522,
-    longitude: -118.2437,
-    keys: [
-      "los angeles",
-      "culver city",
-      "beverly hills",
-      "huntington orange county",
-      "hawthorne ca",
-      "hawthorne los angeles",
-      "pico heights",
-      "textile finance",
-      "claremont los angeles",
-      "el segundo"
-    ]
-  },
-  {
-    label: "Costa Mesa, CA",
-    latitude: 33.6411,
-    longitude: -117.9187,
-    keys: ["costa mesa", "stanton orange county"]
-  },
-  {
-    label: "San Diego, CA",
-    latitude: 32.7157,
-    longitude: -117.1611,
-    keys: ["san diego"]
-  },
-  {
-    label: "Seattle, WA",
-    latitude: 47.6062,
-    longitude: -122.3321,
-    keys: ["seattle", "bellevue", "king county", "greater seattle area"]
-  },
-  { label: "Portland, OR", latitude: 45.5152, longitude: -122.6784, keys: ["portland"] },
-  {
-    label: "Phoenix, AZ",
-    latitude: 33.4484,
-    longitude: -112.074,
-    keys: ["phoenix", "tempe maricopa"]
-  },
-  {
-    label: "Salt Lake City, UT",
-    latitude: 40.7608,
-    longitude: -111.891,
-    keys: ["salt lake city", "sandy salt lake"]
-  },
-  {
-    label: "Denver, CO",
-    latitude: 39.7392,
-    longitude: -104.9903,
-    keys: ["denver", "westminster", "fort collins", "jacks cabin gunnison"]
-  },
-  {
-    label: "Irving, TX",
-    latitude: 32.814,
-    longitude: -96.9489,
-    keys: ["irving tx", "irving texas"]
-  },
-  {
-    label: "Dallas, TX",
-    latitude: 32.7767,
-    longitude: -96.797,
-    keys: ["dallas", "plano", "highland park dallas", "irving dallas"]
-  },
-  {
-    label: "Austin, TX",
-    latitude: 30.2672,
-    longitude: -97.7431,
-    keys: ["austin", "bastrop tx", "bastrop bastrop", "tarrytown travis"]
-  },
-  {
-    label: "Brownsville, TX",
-    latitude: 25.9017,
-    longitude: -97.4975,
-    keys: ["brownsville", "starbase"]
-  },
-  {
-    label: "Houston, TX",
-    latitude: 29.7604,
-    longitude: -95.3698,
-    keys: ["houston", "texas city", "galveston county"]
-  },
-  {
-    label: "Lafayette, LA",
-    latitude: 30.2241,
-    longitude: -92.0198,
-    keys: ["lafayette parish"]
-  },
-  { label: "Tampa, FL", latitude: 27.9506, longitude: -82.4572, keys: ["tampa"] },
-  {
-    label: "Jacksonville, FL",
-    latitude: 30.3322,
-    longitude: -81.6557,
-    keys: ["jacksonville fl", "jacksonville florida"]
-  },
-  { label: "Miami, FL", latitude: 25.7617, longitude: -80.1918, keys: ["miami"] },
-  {
-    label: "Huntsville, AL",
-    latitude: 34.7304,
-    longitude: -86.5861,
-    keys: ["huntsville", "triana madison county"]
-  },
-  {
-    label: "Birmingham, UK",
-    latitude: 52.4862,
-    longitude: -1.8904,
-    keys: ["birmingham uk", "birmingham united kingdom", "birmingham england", "west midlands"]
-  },
-  {
-    label: "Birmingham, AL",
-    latitude: 33.5186,
-    longitude: -86.8104,
-    keys: ["birmingham", "malvern geneva"]
-  },
-  {
-    label: "Atlanta, GA",
-    latitude: 33.749,
-    longitude: -84.388,
-    keys: ["atlanta", "georgia us"]
-  },
-  {
-    label: "Charlotte, NC",
-    latitude: 35.2271,
-    longitude: -80.8431,
-    keys: ["charlotte", "davidson mecklenburg"]
-  },
-  {
-    label: "Mooresville, NC",
-    latitude: 35.5849,
-    longitude: -80.8101,
-    keys: ["mooresville nc"]
-  },
-  {
-    label: "Raleigh-Durham, NC",
-    latitude: 35.7796,
-    longitude: -78.6382,
-    keys: ["durham", "morrisville wake"]
-  },
-  { label: "Nashville, TN", latitude: 36.1627, longitude: -86.7816, keys: ["nashville"] },
-  {
-    label: "Memphis, TN",
-    latitude: 35.1495,
-    longitude: -90.049,
-    keys: ["memphis", "bartlett shelby"]
-  },
-  {
-    label: "Chicago, IL",
-    latitude: 41.8781,
-    longitude: -87.6298,
-    keys: [
-      "chicago",
-      "oak brook",
-      "schiller park",
-      "bartlett dupage",
-      "morton grove",
-      "illinois us"
-    ]
-  },
-  { label: "Detroit, MI", latitude: 42.3314, longitude: -83.0458, keys: ["detroit"] },
-  {
-    label: "Columbus, OH",
-    latitude: 39.9612,
-    longitude: -82.9988,
-    keys: ["columbus", "grandview heights", "marysville union county", "ohio united states"]
-  },
-  {
-    label: "Indianapolis, IN",
-    latitude: 39.7684,
-    longitude: -86.1581,
-    keys: ["indianapolis", "zionsville boone"]
-  },
-  {
-    label: "Milwaukee, WI",
-    latitude: 43.0389,
-    longitude: -87.9065,
-    keys: ["milwaukee", "saint francis milwaukee", "butler waukesha"]
-  },
-  {
-    label: "Kansas City, MO",
-    latitude: 39.0997,
-    longitude: -94.5786,
-    keys: ["kansas city", "overland park", "saint martins", "missouri us"]
-  },
-  {
-    label: "Philadelphia, PA",
-    latitude: 39.9526,
-    longitude: -75.1652,
-    keys: ["philadelphia", "elkins park", "william penn annex", "southeastern chester"]
-  },
-  { label: "Pittsburgh, PA", latitude: 40.4406, longitude: -79.9959, keys: ["pittsburgh", "pennsylvania us"] },
-  { label: "Buffalo, NY", latitude: 42.8864, longitude: -78.8784, keys: ["cheektowaga", "erie county"] },
-  {
-    label: "Jersey City, NJ",
-    latitude: 40.7178,
-    longitude: -74.0431,
-    keys: [
-      "jersey city",
-      "five corners",
-      "paramus",
-      "princeton",
-      "berkeley heights",
-      "union county",
-      "new jersey us",
-      "morristown morris"
-    ]
-  },
-  {
-    label: "Wilmington, DE",
-    latitude: 39.7391,
-    longitude: -75.5398,
-    keys: ["wilmington delaware", "wilmington new castle", "newark new castle", "manor new castle"]
-  },
-  {
-    label: "Boston, MA",
-    latitude: 42.3601,
-    longitude: -71.0589,
-    keys: ["boston", "east boston", "watertown ma"]
-  },
-  {
-    label: "Baltimore, MD",
-    latitude: 39.2904,
-    longitude: -76.6122,
-    keys: ["baltimore", "cockeysville"]
-  },
-  {
-    label: "Vienna, Austria",
-    latitude: 48.2082,
-    longitude: 16.3738,
-    keys: ["vienna austria", "vienna at", "wien"]
-  },
-  {
-    label: "Northern Virginia",
-    latitude: 38.8462,
-    longitude: -77.3064,
-    keys: [
-      "fairfax county",
-      "springfield",
-      "vienna",
-      "sterling",
-      "fort belvoir",
-      "stafford county",
-      "brooke stafford",
-      "alexandria city",
-      "chantilly fairfax",
-      "rosslyn arlington",
-      "clifton fairfax"
-    ]
-  },
-  {
-    label: "Maryland",
-    latitude: 39.0458,
-    longitude: -76.6413,
-    keys: ["annapolis junction", "odenton", "usa md", "anne arundel", "savage", "bethesda", "rockville md"]
-  },
-  {
-    label: "Alaska",
-    latitude: 64.2008,
-    longitude: -149.4937,
-    keys: ["alaska us"]
-  },
-  {
-    label: "United States",
-    latitude: 39.8283,
-    longitude: -98.5795,
-    keys: [
-      "remote teleworker us",
-      "remote us",
-      "united states remote",
-      "location negotiable",
-      "us remote",
-      "united states",
-      "usa"
-    ]
-  },
-  { label: "Toronto, Canada", latitude: 43.6532, longitude: -79.3832, keys: ["toronto"] },
-  {
-    label: "Mississauga, Canada",
-    latitude: 43.589,
-    longitude: -79.6441,
-    keys: [
-      "mississauga",
-      "markham ontario",
-      "markham on canada",
-      "markham canada",
-      "brampton ontario",
-      "brampton on canada",
-      "brampton canada"
-    ]
-  },
-  { label: "Vancouver, Canada", latitude: 49.2827, longitude: -123.1207, keys: ["vancouver", "burnaby", "surrey bc", "richmond bc"] },
-  { label: "Montreal, Canada", latitude: 45.5017, longitude: -73.5673, keys: ["montreal"] },
-  { label: "Ottawa, Canada", latitude: 45.4215, longitude: -75.6972, keys: ["ottawa", "kanata"] },
-  { label: "Calgary, Canada", latitude: 51.0447, longitude: -114.0719, keys: ["calgary"] },
-  { label: "Edmonton, Canada", latitude: 53.5461, longitude: -113.4938, keys: ["edmonton"] },
-  { label: "Waterloo, Canada", latitude: 43.4643, longitude: -80.5204, keys: ["waterloo ontario", "waterloo on canada", "kitchener"] },
-  { label: "London, Canada", latitude: 42.9849, longitude: -81.2453, keys: ["london ontario", "london on canada"] },
-  { label: "Canada", latitude: 56.1304, longitude: -106.3468, keys: ["canada"] },
-  {
-    label: "Mexico City, Mexico",
-    latitude: 19.4326,
-    longitude: -99.1332,
-    keys: ["mexico city", "cdmx", "ciudad de mexico", "mexico df"]
-  },
-  { label: "Guadalajara, Mexico", latitude: 20.6597, longitude: -103.3496, keys: ["guadalajara"] },
-  { label: "Monterrey, Mexico", latitude: 25.6866, longitude: -100.3161, keys: ["monterrey"] },
-  { label: "Mexico", latitude: 23.6345, longitude: -102.5528, keys: ["mexico"] },
-  {
-    label: "Guatemala City, Guatemala",
-    latitude: 14.6349,
-    longitude: -90.5069,
-    keys: ["guatemala city", "ciudad de guatemala"]
-  },
-  { label: "Guatemala", latitude: 15.7835, longitude: -90.2308, keys: ["guatemala"] },
-  { label: "Belize", latitude: 17.1899, longitude: -88.4976, keys: ["belize"] },
-  {
-    label: "San Salvador, El Salvador",
-    latitude: 13.6929,
-    longitude: -89.2182,
-    keys: ["san salvador"]
-  },
-  { label: "El Salvador", latitude: 13.7942, longitude: -88.8965, keys: ["el salvador"] },
-  {
-    label: "Tegucigalpa, Honduras",
-    latitude: 14.0723,
-    longitude: -87.1921,
-    keys: ["tegucigalpa"]
-  },
-  { label: "Honduras", latitude: 15.2, longitude: -86.2419, keys: ["honduras"] },
-  { label: "Managua, Nicaragua", latitude: 12.115, longitude: -86.2362, keys: ["managua"] },
-  { label: "Nicaragua", latitude: 12.8654, longitude: -85.2072, keys: ["nicaragua"] },
-  {
-    label: "San José, Costa Rica",
-    latitude: 9.9281,
-    longitude: -84.0907,
-    keys: ["san jose costa rica", "san jose cr"]
-  },
-  { label: "Costa Rica", latitude: 9.7489, longitude: -83.7534, keys: ["costa rica"] },
-  {
-    label: "Panama City, Panama",
-    latitude: 8.9824,
-    longitude: -79.5199,
-    keys: ["panama city panama", "ciudad de panama"]
-  },
-  { label: "Panama", latitude: 8.538, longitude: -80.7821, keys: ["panama"] },
-  {
-    label: "Central America",
-    latitude: 12.769,
-    longitude: -85.6024,
-    keys: ["central america", "centroamerica", "america central", "centro america"]
-  },
-  {
-    label: "São Paulo, Brazil",
-    latitude: -23.5505,
-    longitude: -46.6333,
-    keys: ["sao paulo", "sao paulo sp", "sao paulo brasil"]
-  },
-  {
-    label: "Rio de Janeiro, Brazil",
-    latitude: -22.9068,
-    longitude: -43.1729,
-    keys: ["rio de janeiro"]
-  },
-  { label: "Brasília, Brazil", latitude: -15.7975, longitude: -47.8919, keys: ["brasilia", "brasilia df"] },
-  { label: "Brazil", latitude: -14.235, longitude: -51.9253, keys: ["brazil", "brasil"] },
-  {
-    label: "Buenos Aires, Argentina",
-    latitude: -34.6037,
-    longitude: -58.3816,
-    keys: ["buenos aires argentina", "caba", "capital federal"]
-  },
-  { label: "Argentina", latitude: -38.4161, longitude: -63.6167, keys: ["argentina"] },
-  {
-    label: "Santiago, Chile",
-    latitude: -33.4489,
-    longitude: -70.6693,
-    keys: ["santiago chile", "santiago de chile"]
-  },
-  { label: "Chile", latitude: -35.6751, longitude: -71.543, keys: ["chile"] },
-  {
-    label: "Bogotá, Colombia",
-    latitude: 4.711,
-    longitude: -74.0721,
-    keys: ["bogota", "bogota dc", "bogota colombia"]
-  },
-  { label: "Medellín, Colombia", latitude: 6.2476, longitude: -75.5658, keys: ["medellin"] },
-  { label: "Colombia", latitude: 4.5709, longitude: -74.2973, keys: ["colombia"] },
-  {
-    label: "Lima, Peru",
-    latitude: -12.0464,
-    longitude: -77.0428,
-    keys: ["lima peru", "lima pe"]
-  },
-  { label: "Peru", latitude: -9.19, longitude: -75.0152, keys: ["peru"] },
-  {
-    label: "Quito, Ecuador",
-    latitude: -0.1807,
-    longitude: -78.4678,
-    keys: ["quito", "quito ecuador"]
-  },
-  {
-    label: "Guayaquil, Ecuador",
-    latitude: -2.1894,
-    longitude: -79.8891,
-    keys: ["guayaquil", "guayaquil ecuador"]
-  },
-  { label: "Ecuador", latitude: -1.8312, longitude: -78.1834, keys: ["ecuador"] },
-  {
-    label: "Montevideo, Uruguay",
-    latitude: -34.9011,
-    longitude: -56.1645,
-    keys: ["montevideo", "montevideo uruguay"]
-  },
-  { label: "Uruguay", latitude: -32.5228, longitude: -55.7658, keys: ["uruguay"] },
-  {
-    label: "Asunción, Paraguay",
-    latitude: -25.2637,
-    longitude: -57.5759,
-    keys: ["asuncion", "asuncion paraguay"]
-  },
-  { label: "Paraguay", latitude: -23.4425, longitude: -58.4438, keys: ["paraguay"] },
-  {
-    label: "La Paz, Bolivia",
-    latitude: -16.5,
-    longitude: -68.15,
-    keys: ["la paz bolivia", "la paz bo"]
-  },
-  {
-    label: "Santa Cruz, Bolivia",
-    latitude: -17.8146,
-    longitude: -63.1561,
-    keys: ["santa cruz bolivia", "santa cruz de la sierra", "santa cruz bo"]
-  },
-  { label: "Bolivia", latitude: -16.2902, longitude: -63.5887, keys: ["bolivia"] },
-  {
-    label: "Santo Domingo, Dominican Republic",
-    latitude: 18.4861,
-    longitude: -69.9312,
-    keys: [
-      "santo domingo dominican republic",
-      "santo domingo do",
-      "santo domingo dr",
-      "santo domingo"
-    ]
-  },
-  {
-    label: "Dominican Republic",
-    latitude: 18.7357,
-    longitude: -70.1627,
-    keys: ["dominican republic", "republica dominicana"]
-  },
-  {
-    label: "Kingston, Jamaica",
-    latitude: 17.9714,
-    longitude: -76.7931,
-    keys: ["kingston jamaica", "kingston jm"]
-  },
-  { label: "Jamaica", latitude: 18.1096, longitude: -77.2975, keys: ["jamaica"] },
-  {
-    label: "San Juan, Puerto Rico",
-    latitude: 18.4655,
-    longitude: -66.1057,
-    keys: ["san juan puerto rico", "san juan pr"]
-  },
-  { label: "Puerto Rico", latitude: 18.2208, longitude: -66.5901, keys: ["puerto rico"] },
-  {
-    label: "Caribbean",
-    latitude: 15.0,
-    longitude: -73.0,
-    keys: ["caribbean", "caribe", "west indies"]
-  },
-  {
-    label: "Latin America",
-    latitude: -15.7801,
-    longitude: -47.9292,
-    keys: [
-      "latam",
-      "latin america",
-      "south america",
-      "america latina",
-      "america do sul",
-      "latinoamerica"
-    ]
-  },
-  {
-    label: "East London, South Africa",
-    latitude: -33.0153,
-    longitude: 27.9116,
-    keys: ["east london buffalo city", "east london eastern cape", "east london za"]
-  },
-  { label: "London, UK", latitude: 51.5072, longitude: -0.1276, keys: ["london", "england united kingdom"] },
-  {
-    label: "Manchester, UK",
-    latitude: 53.4808,
-    longitude: -2.2426,
-    keys: ["manchester uk", "manchester england", "manchester united kingdom", "greater manchester"]
-  },
-  { label: "Edinburgh, UK", latitude: 55.9533, longitude: -3.1883, keys: ["edinburgh"] },
-  { label: "Glasgow, UK", latitude: 55.8642, longitude: -4.2518, keys: ["glasgow"] },
-  {
-    label: "Bristol, UK",
-    latitude: 51.4545,
-    longitude: -2.5879,
-    keys: ["bristol uk", "bristol england", "bristol united kingdom"]
-  },
-  { label: "Leeds, UK", latitude: 53.8008, longitude: -1.5491, keys: ["leeds"] },
-  {
-    label: "Cambridge, UK",
-    latitude: 52.2053,
-    longitude: 0.1218,
-    keys: ["cambridge uk", "cambridge england", "cambridge united kingdom", "cambridgeshire"]
-  },
-  {
-    label: "Reading, UK",
-    latitude: 51.4543,
-    longitude: -0.9781,
-    keys: ["reading uk", "reading berkshire", "reading england", "reading united kingdom"]
-  },
-  { label: "Belfast, UK", latitude: 54.5973, longitude: -5.9301, keys: ["belfast"] },
-  {
-    label: "United Kingdom",
-    latitude: 54.0,
-    longitude: -2.0,
-    keys: ["united kingdom", "great britain", "scotland", "northern ireland", "uk remote", "remote uk"]
-  },
-  { label: "Amsterdam, Netherlands", latitude: 52.3676, longitude: 4.9041, keys: ["amsterdam"] },
-  { label: "Rotterdam, Netherlands", latitude: 51.9244, longitude: 4.4777, keys: ["rotterdam"] },
-  { label: "Utrecht, Netherlands", latitude: 52.0907, longitude: 5.1214, keys: ["utrecht"] },
-  { label: "Eindhoven, Netherlands", latitude: 51.4416, longitude: 5.4697, keys: ["eindhoven"] },
-  {
-    label: "The Hague, Netherlands",
-    latitude: 52.0705,
-    longitude: 4.3007,
-    keys: ["the hague", "den haag", "s gravenhage"]
-  },
-  {
-    label: "Netherlands",
-    latitude: 52.1326,
-    longitude: 5.2913,
-    keys: ["netherlands", "nederland", "noord holland", "zuid holland"]
-  },
-  { label: "Warsaw, Poland", latitude: 52.2297, longitude: 21.0122, keys: ["warsaw", "warszawa"] },
-  { label: "Kraków, Poland", latitude: 50.0647, longitude: 19.945, keys: ["krakow", "cracow"] },
-  { label: "Wrocław, Poland", latitude: 51.1079, longitude: 17.0385, keys: ["wroclaw"] },
-  { label: "Gdańsk, Poland", latitude: 54.352, longitude: 18.6466, keys: ["gdansk"] },
-  { label: "Poznań, Poland", latitude: 52.4064, longitude: 16.9252, keys: ["poznan"] },
-  { label: "Katowice, Poland", latitude: 50.2649, longitude: 19.0238, keys: ["katowice"] },
-  { label: "Poland", latitude: 51.9194, longitude: 19.1451, keys: ["poland", "polska"] },
-  { label: "Copenhagen, Denmark", latitude: 55.6761, longitude: 12.5683, keys: ["copenhagen", "kobenhavn"] },
-  { label: "Aarhus, Denmark", latitude: 56.1629, longitude: 10.2039, keys: ["aarhus"] },
-  { label: "Denmark", latitude: 56.2639, longitude: 9.5018, keys: ["denmark", "danmark"] },
-  { label: "Stockholm, Sweden", latitude: 59.3293, longitude: 18.0686, keys: ["stockholm"] },
-  { label: "Gothenburg, Sweden", latitude: 57.7089, longitude: 11.9746, keys: ["gothenburg", "goteborg"] },
-  { label: "Malmö, Sweden", latitude: 55.605, longitude: 13.0038, keys: ["malmo"] },
-  { label: "Sweden", latitude: 60.1282, longitude: 18.6435, keys: ["sweden", "sverige"] },
-  { label: "Helsinki, Finland", latitude: 60.1699, longitude: 24.9384, keys: ["helsinki", "espoo"] },
-  { label: "Tampere, Finland", latitude: 61.4978, longitude: 23.761, keys: ["tampere"] },
-  { label: "Finland", latitude: 61.9241, longitude: 25.7482, keys: ["finland", "suomi"] },
-  { label: "Oslo, Norway", latitude: 59.9139, longitude: 10.7522, keys: ["oslo"] },
-  { label: "Bergen, Norway", latitude: 60.3913, longitude: 5.3221, keys: ["bergen norway", "bergen no"] },
-  { label: "Norway", latitude: 60.472, longitude: 8.4689, keys: ["norway", "norge"] },
-  { label: "Brussels, Belgium", latitude: 50.8503, longitude: 4.3517, keys: ["brussels", "bruxelles", "brussel"] },
-  { label: "Antwerp, Belgium", latitude: 51.2194, longitude: 4.4025, keys: ["antwerp", "antwerpen"] },
-  { label: "Ghent, Belgium", latitude: 51.0543, longitude: 3.7174, keys: ["ghent", "gent"] },
-  { label: "Belgium", latitude: 50.5039, longitude: 4.4699, keys: ["belgium", "belgie", "belgique"] },
-  {
-    label: "Dublin, Ireland",
-    latitude: 53.3498,
-    longitude: -6.2603,
-    keys: ["dublin ireland", "dublin ie", "county dublin"]
-  },
-  { label: "Cork, Ireland", latitude: 51.8985, longitude: -8.4756, keys: ["cork ireland", "county cork"] },
-  { label: "Galway, Ireland", latitude: 53.2707, longitude: -9.0568, keys: ["galway"] },
-  { label: "Ireland", latitude: 53.1424, longitude: -7.6921, keys: ["ireland", "eire"] },
-  { label: "Graz, Austria", latitude: 47.0707, longitude: 15.4395, keys: ["graz"] },
-  { label: "Austria", latitude: 47.5162, longitude: 14.5501, keys: ["austria", "osterreich"] },
-  { label: "Lisbon, Portugal", latitude: 38.7223, longitude: -9.1393, keys: ["lisbon", "lisboa"] },
-  { label: "Porto, Portugal", latitude: 41.1579, longitude: -8.6291, keys: ["porto portugal", "porto pt"] },
-  { label: "Portugal", latitude: 39.3999, longitude: -8.2245, keys: ["portugal"] },
-  { label: "Auckland, New Zealand", latitude: -36.8485, longitude: 174.7633, keys: ["auckland"] },
-  {
-    label: "Wellington, New Zealand",
-    latitude: -41.2865,
-    longitude: 174.7762,
-    keys: ["wellington new zealand", "wellington nz"]
-  },
-  {
-    label: "Christchurch, New Zealand",
-    latitude: -43.5321,
-    longitude: 172.6362,
-    keys: ["christchurch nz", "christchurch canterbury"]
-  },
-  { label: "New Zealand", latitude: -40.9006, longitude: 174.886, keys: ["new zealand"] },
-  { label: "Johannesburg, South Africa", latitude: -26.2041, longitude: 28.0473, keys: ["johannesburg", "sandton"] },
-  { label: "Cape Town, South Africa", latitude: -33.9249, longitude: 18.4241, keys: ["cape town"] },
-  { label: "Pretoria, South Africa", latitude: -25.7479, longitude: 28.2293, keys: ["pretoria"] },
-  { label: "South Africa", latitude: -30.5595, longitude: 22.9375, keys: ["south africa"] },
-  { label: "Berlin, Germany", latitude: 52.52, longitude: 13.405, keys: ["berlin"] },
-  { label: "Hamburg, Germany", latitude: 53.5511, longitude: 9.9937, keys: ["hamburg"] },
-  { label: "Munich, Germany", latitude: 48.1351, longitude: 11.582, keys: ["munich", "munchen", "muenchen"] },
-  { label: "Frankfurt, Germany", latitude: 50.1109, longitude: 8.6821, keys: ["frankfurt", "frankfurt am main"] },
-  { label: "Cologne, Germany", latitude: 50.9375, longitude: 6.9603, keys: ["cologne", "koln", "koeln"] },
-  { label: "Stuttgart, Germany", latitude: 48.7758, longitude: 9.1829, keys: ["stuttgart"] },
-  { label: "Düsseldorf, Germany", latitude: 51.2277, longitude: 6.7735, keys: ["dusseldorf", "duesseldorf"] },
-  { label: "Germany", latitude: 51.1657, longitude: 10.4515, keys: ["germany", "deutschland"] },
-  {
-    label: "Paris, France",
-    latitude: 48.8566,
-    longitude: 2.3522,
-    keys: ["paris", "ile de france", "hauts de seine"]
-  },
-  { label: "Lyon, France", latitude: 45.764, longitude: 4.8357, keys: ["lyon", "limonest"] },
-  {
-    label: "Lille, France",
-    latitude: 50.6292,
-    longitude: 3.0573,
-    keys: ["lille", "la madeleine", "roubaix", "hauts de france", "nord"]
-  },
-  {
-    label: "Toulouse, France",
-    latitude: 43.6047,
-    longitude: 1.4442,
-    keys: ["toulouse", "haute garonne"]
-  },
-  {
-    label: "Montpellier, France",
-    latitude: 43.6108,
-    longitude: 3.8767,
-    keys: ["montpellier", "herault"]
-  },
-  {
-    label: "Aix-en-Provence, France",
-    latitude: 43.5297,
-    longitude: 5.4474,
-    keys: ["aix en provence"]
-  },
-  {
-    label: "Marseille, France",
-    latitude: 43.2965,
-    longitude: 5.3698,
-    keys: ["marseille", "allauch"]
-  },
-  { label: "Toulon, France", latitude: 43.1242, longitude: 5.928, keys: ["toulon", "var"] },
-  { label: "France", latitude: 46.2276, longitude: 2.2137, keys: ["france"] },
-  { label: "Madrid, Spain", latitude: 40.4168, longitude: -3.7038, keys: ["madrid"] },
-  { label: "Barcelona, Spain", latitude: 41.3874, longitude: 2.1686, keys: ["barcelona"] },
-  { label: "Valencia, Spain", latitude: 39.4699, longitude: -0.3763, keys: ["valencia spain", "valencia es"] },
-  { label: "Seville, Spain", latitude: 37.3891, longitude: -5.9845, keys: ["sevilla", "seville"] },
-  { label: "Bilbao, Spain", latitude: 43.263, longitude: -2.935, keys: ["bilbao"] },
-  { label: "Málaga, Spain", latitude: 36.7213, longitude: -4.4214, keys: ["malaga"] },
-  { label: "Zaragoza, Spain", latitude: 41.6488, longitude: -0.8891, keys: ["zaragoza"] },
-  {
-    label: "Palma, Spain",
-    latitude: 39.5696,
-    longitude: 2.6502,
-    keys: ["palma de mallorca", "palma mallorca", "palma spain", "palma es"]
-  },
-  { label: "Albacete, Spain", latitude: 38.9942, longitude: -1.8564, keys: ["albacete"] },
-  {
-    label: "Vitoria-Gasteiz, Spain",
-    latitude: 42.8467,
-    longitude: -2.6727,
-    keys: ["vitoria gasteiz", "alava"]
-  },
-  { label: "Spain", latitude: 40.4637, longitude: -3.7492, keys: ["spain", "espana"] },
-  { label: "Milan, Italy", latitude: 45.4642, longitude: 9.19, keys: ["milan", "milano"] },
-  { label: "Rome, Italy", latitude: 41.9028, longitude: 12.4964, keys: ["rome", "roma"] },
-  { label: "Turin, Italy", latitude: 45.0703, longitude: 7.6869, keys: ["turin", "torino"] },
-  { label: "Italy", latitude: 41.8719, longitude: 12.5674, keys: ["italy", "italia"] },
-  {
-    label: "Zurich, Switzerland",
-    latitude: 47.3769,
-    longitude: 8.5417,
-    keys: ["zurich", "fehraltorf", "uitikon", "dietikon", "horgen"]
-  },
-  { label: "Bern, Switzerland", latitude: 46.948, longitude: 7.4474, keys: ["bern mittelland", "zollikofen", "koniz"] },
-  {
-    label: "Basel, Switzerland",
-    latitude: 47.5596,
-    longitude: 7.5886,
-    keys: ["basel", "basel city", "liestal", "basel landschaft"]
-  },
-  { label: "Geneva, Switzerland", latitude: 46.2044, longitude: 6.1432, keys: ["geneva", "genf"] },
-  { label: "Lausanne, Switzerland", latitude: 46.5197, longitude: 6.6323, keys: ["lausanne"] },
-  { label: "St. Gallen, Switzerland", latitude: 47.4245, longitude: 9.3767, keys: ["st gallen", "sankt gallen", "teufen"] },
-  { label: "Aarau, Switzerland", latitude: 47.3904, longitude: 8.0457, keys: ["aarau"] },
-  { label: "Schwyz, Switzerland", latitude: 47.0207, longitude: 8.6541, keys: ["schwyz"] },
-  { label: "Lucerne, Switzerland", latitude: 47.0502, longitude: 8.3093, keys: ["lucerne", "luzern", "kriens"] },
-  { label: "Chur, Switzerland", latitude: 46.8508, longitude: 9.532, keys: ["chur", "plessur"] },
-  { label: "Sarnen, Switzerland", latitude: 46.8961, longitude: 8.2453, keys: ["sarnen", "obwalden"] },
-  { label: "Fribourg, Switzerland", latitude: 46.8065, longitude: 7.1619, keys: ["fribourg", "villars sur glane", "saane"] },
-  { label: "Switzerland", latitude: 46.8182, longitude: 8.2275, keys: ["switzerland", "schweiz", "suisse", "svizzera"] },
-  { label: "Sydney, Australia", latitude: -33.8688, longitude: 151.2093, keys: ["sydney", "new south wales"] },
-  { label: "Melbourne, Australia", latitude: -37.8136, longitude: 144.9631, keys: ["melbourne", "victoria australia"] },
-  { label: "Brisbane, Australia", latitude: -27.4698, longitude: 153.0251, keys: ["brisbane", "queensland australia"] },
-  { label: "Perth, Australia", latitude: -31.9523, longitude: 115.8613, keys: ["perth australia", "perth wa australia", "perth western australia"] },
-  { label: "Adelaide, Australia", latitude: -34.9285, longitude: 138.6007, keys: ["adelaide", "south australia"] },
-  { label: "Canberra, Australia", latitude: -35.2809, longitude: 149.13, keys: ["canberra", "australian capital territory"] },
-  { label: "Australia", latitude: -25.2744, longitude: 133.7751, keys: ["australia", "remote australia", "australian remote"] },
-  { label: "Hyderabad, India", latitude: 17.385, longitude: 78.4867, keys: ["hyderabad"] },
-  { label: "Bengaluru, India", latitude: 12.9716, longitude: 77.5946, keys: ["bengaluru", "bangalore"] },
-  { label: "Mumbai, India", latitude: 19.076, longitude: 72.8777, keys: ["mumbai", "navi mumbai"] },
-  { label: "Pune, India", latitude: 18.5204, longitude: 73.8567, keys: ["pune"] },
-  { label: "Chennai, India", latitude: 13.0827, longitude: 80.2707, keys: ["chennai"] },
-  { label: "Gurugram, India", latitude: 28.4595, longitude: 77.0266, keys: ["gurugram", "gurgaon"] },
-  { label: "Noida, India", latitude: 28.5355, longitude: 77.391, keys: ["noida"] },
-  { label: "New Delhi, India", latitude: 28.6139, longitude: 77.209, keys: ["new delhi", "delhi india", "delhi ncr", "delhi dl india"] },
-  { label: "Kolkata, India", latitude: 22.5726, longitude: 88.3639, keys: ["kolkata"] },
-  { label: "Kochi, India", latitude: 9.9312, longitude: 76.2673, keys: ["kochi india", "kochi ernakulam", "kochi kerala", "kochi kl india"] },
-  { label: "Indore, India", latitude: 22.7196, longitude: 75.8577, keys: ["indore"] },
-  { label: "Ahmedabad, India", latitude: 23.0225, longitude: 72.5714, keys: ["ahmedabad"] },
-  { label: "India", latitude: 20.5937, longitude: 78.9629, keys: ["india"] },
-  { label: "Singapore", latitude: 1.3521, longitude: 103.8198, keys: ["singapore"] },
-  { label: "Cebu City, Philippines", latitude: 10.3157, longitude: 123.8854, keys: ["cebu city"] },
-  { label: "Manila, Philippines", latitude: 14.5995, longitude: 120.9842, keys: ["manila"] },
-  { label: "Seoul, South Korea", latitude: 37.5665, longitude: 126.978, keys: ["seoul"] },
-  { label: "Tel Aviv, Israel", latitude: 32.0853, longitude: 34.7818, keys: ["tel aviv"] },
-  { label: "Japan", latitude: 36.2048, longitude: 138.2529, keys: ["japan remote"] }
+// The first match wins, so "Irving, TX" comes before "Dallas, TX". The keys of a
+// metro area filter come from metro-areas.ts; only its extra pin keys are here. A key
+// that contains a shorter one, such as "remote australia", still matches a part of
+// "Remote; Australia, Canada".
+const locationCoordinates = [
+  ["Washington, DC", 38.9072, -77.0369],
+  ["New York, NY", 40.7128, -74.006, "new york city", "new york new york"],
+  ["San Francisco, CA", 37.7749, -122.4194],
+  ["San Jose, CA", 37.3382, -121.8863],
+  ["Mountain View, CA", 37.3861, -122.0839, "mountain view"],
+  ["Los Angeles, CA", 34.0522, -118.2437, "hawthorne los angeles", "claremont los angeles"],
+  ["Costa Mesa, CA", 33.6411, -117.9187, "costa mesa", "stanton orange county"],
+  ["San Diego, CA", 32.7157, -117.1611],
+  ["Seattle, WA", 47.6062, -122.3321, "greater seattle area"],
+  ["Portland, OR", 45.5152, -122.6784],
+  ["Phoenix, AZ", 33.4484, -112.074],
+  ["Salt Lake City, UT", 40.7608, -111.891, "salt lake city", "sandy salt lake"],
+  ["Denver, CO", 39.7392, -104.9903],
+  ["Irving, TX", 32.814, -96.9489, "irving texas"],
+  ["Dallas, TX", 32.7767, -96.797, "highland park dallas", "irving dallas"],
+  ["Austin, TX", 30.2672, -97.7431],
+  ["Brownsville, TX", 25.9017, -97.4975, "brownsville", "starbase"],
+  ["Houston, TX", 29.7604, -95.3698],
+  ["Lafayette, LA", 30.2241, -92.0198, "lafayette parish"],
+  ["Tampa, FL", 27.9506, -82.4572, "tampa"],
+  ["Jacksonville, FL", 30.3322, -81.6557, "jacksonville florida"],
+  ["Miami, FL", 25.7617, -80.1918],
+  ["Huntsville, AL", 34.7304, -86.5861, "huntsville", "triana madison county"],
+  ["Birmingham, UK", 52.4862, -1.8904, "birmingham united kingdom", "birmingham england", "west midlands"],
+  ["Birmingham, AL", 33.5186, -86.8104, "birmingham", "malvern geneva"],
+  ["Atlanta, GA", 33.749, -84.388],
+  ["Charlotte, NC", 35.2271, -80.8431],
+  ["Mooresville, NC", 35.5849, -80.8101],
+  ["Raleigh-Durham, NC", 35.7796, -78.6382],
+  ["Nashville, TN", 36.1627, -86.7816],
+  ["Memphis, TN", 35.1495, -90.049, "memphis", "bartlett shelby"],
+  ["Chicago, IL", 41.8781, -87.6298],
+  ["Detroit, MI", 42.3314, -83.0458],
+  ["Columbus, OH", 39.9612, -82.9988],
+  ["Indianapolis, IN", 39.7684, -86.1581],
+  ["Milwaukee, WI", 43.0389, -87.9065, "saint francis milwaukee"],
+  ["Kansas City, MO", 39.0997, -94.5786],
+  ["Philadelphia, PA", 39.9526, -75.1652],
+  ["Pittsburgh, PA", 40.4406, -79.9959, "pittsburgh", "pennsylvania us"],
+  ["Buffalo, NY", 42.8864, -78.8784, "cheektowaga", "erie county"],
+  ["Jersey City, NJ", 40.7178, -74.0431],
+  [
+    "Wilmington, DE", 39.7391, -75.5398, "wilmington delaware", "wilmington new castle", "newark new castle",
+    "manor new castle"
+  ],
+  ["Boston, MA", 42.3601, -71.0589, "east boston"],
+  ["Baltimore, MD", 39.2904, -76.6122],
+  ["Vienna, Austria", 48.2082, 16.3738, "vienna at", "wien"],
+  ["Northern Virginia", 38.8462, -77.3064, "rosslyn arlington"],
+  ["Maryland", 39.0458, -76.6413],
+  ["Alaska", 64.2008, -149.4937, "alaska us"],
+  [
+    "United States", 39.8283, -98.5795, "remote teleworker us", "remote us", "location negotiable", "us remote",
+    "united states remote", "united states", "usa"
+  ],
+  ["Toronto, Canada", 43.6532, -79.3832, "toronto"],
+  [
+    "Mississauga, Canada", 43.589, -79.6441, "mississauga", "markham ontario", "markham on canada", "markham canada",
+    "brampton ontario", "brampton on canada", "brampton canada"
+  ],
+  ["Vancouver, Canada", 49.2827, -123.1207, "vancouver", "burnaby", "surrey bc", "richmond bc"],
+  ["Montreal, Canada", 45.5017, -73.5673, "montreal"],
+  ["Ottawa, Canada", 45.4215, -75.6972, "ottawa", "kanata"],
+  ["Calgary, Canada", 51.0447, -114.0719, "calgary"],
+  ["Edmonton, Canada", 53.5461, -113.4938, "edmonton"],
+  ["Waterloo, Canada", 43.4643, -80.5204, "waterloo ontario", "waterloo on canada", "kitchener"],
+  ["London, Canada", 42.9849, -81.2453, "london ontario", "london on canada"],
+  ["Canada", 56.1304, -106.3468, "canada"],
+  ["Mexico City, Mexico", 19.4326, -99.1332],
+  ["Guadalajara, Mexico", 20.6597, -103.3496],
+  ["Monterrey, Mexico", 25.6866, -100.3161],
+  ["Mexico", 23.6345, -102.5528, "mexico"],
+  ["Guatemala City, Guatemala", 14.6349, -90.5069],
+  ["Guatemala", 15.7835, -90.2308, "guatemala"],
+  ["Belize", 17.1899, -88.4976, "belize"],
+  ["San Salvador, El Salvador", 13.6929, -89.2182],
+  ["El Salvador", 13.7942, -88.8965, "el salvador"],
+  ["Tegucigalpa, Honduras", 14.0723, -87.1921],
+  ["Honduras", 15.2, -86.2419, "honduras"],
+  ["Managua, Nicaragua", 12.115, -86.2362],
+  ["Nicaragua", 12.8654, -85.2072, "nicaragua"],
+  ["San José, Costa Rica", 9.9281, -84.0907],
+  ["Costa Rica", 9.7489, -83.7534, "costa rica"],
+  ["Panama City, Panama", 8.9824, -79.5199],
+  ["Panama", 8.538, -80.7821, "panama"],
+  ["Central America", 12.769, -85.6024, "central america", "centroamerica", "america central", "centro america"],
+  ["São Paulo, Brazil", -23.5505, -46.6333, "sao paulo sp", "sao paulo brasil"],
+  ["Rio de Janeiro, Brazil", -22.9068, -43.1729],
+  ["Brasília, Brazil", -15.7975, -47.8919, "brasilia", "brasilia df"],
+  ["Brazil", -14.235, -51.9253, "brazil", "brasil"],
+  ["Buenos Aires, Argentina", -34.6037, -58.3816],
+  ["Argentina", -38.4161, -63.6167, "argentina"],
+  ["Santiago, Chile", -33.4489, -70.6693],
+  ["Chile", -35.6751, -71.543, "chile"],
+  ["Bogotá, Colombia", 4.711, -74.0721],
+  ["Medellín, Colombia", 6.2476, -75.5658],
+  ["Colombia", 4.5709, -74.2973, "colombia"],
+  ["Lima, Peru", -12.0464, -77.0428],
+  ["Peru", -9.19, -75.0152, "peru"],
+  ["Quito, Ecuador", -0.1807, -78.4678],
+  ["Guayaquil, Ecuador", -2.1894, -79.8891],
+  ["Ecuador", -1.8312, -78.1834, "ecuador"],
+  ["Montevideo, Uruguay", -34.9011, -56.1645],
+  ["Uruguay", -32.5228, -55.7658, "uruguay"],
+  ["Asunción, Paraguay", -25.2637, -57.5759],
+  ["Paraguay", -23.4425, -58.4438, "paraguay"],
+  ["La Paz, Bolivia", -16.5, -68.15],
+  ["Santa Cruz, Bolivia", -17.8146, -63.1561],
+  ["Bolivia", -16.2902, -63.5887, "bolivia"],
+  ["Santo Domingo, Dominican Republic", 18.4861, -69.9312, "santo domingo do", "santo domingo dr"],
+  ["Dominican Republic", 18.7357, -70.1627, "dominican republic", "republica dominicana"],
+  ["Kingston, Jamaica", 17.9714, -76.7931],
+  ["Jamaica", 18.1096, -77.2975, "jamaica"],
+  ["San Juan, Puerto Rico", 18.4655, -66.1057],
+  ["Puerto Rico", 18.2208, -66.5901, "puerto rico"],
+  ["Caribbean", 15, -73, "caribbean", "caribe", "west indies"],
+  [
+    "Latin America", -15.7801, -47.9292, "latam", "latin america", "south america", "america latina",
+    "america do sul", "latinoamerica"
+  ],
+  [
+    "East London, South Africa", -33.0153, 27.9116, "east london buffalo city", "east london eastern cape",
+    "east london za"
+  ],
+  ["London, UK", 51.5072, -0.1276],
+  ["Manchester, UK", 53.4808, -2.2426, "manchester england", "manchester united kingdom", "greater manchester"],
+  ["Edinburgh, UK", 55.9533, -3.1883, "edinburgh"],
+  ["Glasgow, UK", 55.8642, -4.2518, "glasgow"],
+  ["Bristol, UK", 51.4545, -2.5879, "bristol england", "bristol united kingdom"],
+  ["Leeds, UK", 53.8008, -1.5491, "leeds"],
+  ["Cambridge, UK", 52.2053, 0.1218, "cambridge england", "cambridge united kingdom", "cambridgeshire"],
+  ["Reading, UK", 51.4543, -0.9781, "reading berkshire", "reading england", "reading united kingdom"],
+  ["Belfast, UK", 54.5973, -5.9301, "belfast"],
+  [
+    "United Kingdom", 54, -2, "united kingdom", "great britain", "scotland", "northern ireland", "uk remote",
+    "remote uk"
+  ],
+  ["Amsterdam, Netherlands", 52.3676, 4.9041, "amsterdam"],
+  ["Rotterdam, Netherlands", 51.9244, 4.4777, "rotterdam"],
+  ["Utrecht, Netherlands", 52.0907, 5.1214, "utrecht"],
+  ["Eindhoven, Netherlands", 51.4416, 5.4697, "eindhoven"],
+  ["The Hague, Netherlands", 52.0705, 4.3007, "the hague", "den haag", "s gravenhage"],
+  ["Netherlands", 52.1326, 5.2913, "netherlands", "nederland", "noord holland", "zuid holland"],
+  ["Warsaw, Poland", 52.2297, 21.0122, "warsaw", "warszawa"],
+  ["Kraków, Poland", 50.0647, 19.945, "krakow", "cracow"],
+  ["Wrocław, Poland", 51.1079, 17.0385, "wroclaw"],
+  ["Gdańsk, Poland", 54.352, 18.6466, "gdansk"],
+  ["Poznań, Poland", 52.4064, 16.9252, "poznan"],
+  ["Katowice, Poland", 50.2649, 19.0238, "katowice"],
+  ["Poland", 51.9194, 19.1451, "poland", "polska"],
+  ["Copenhagen, Denmark", 55.6761, 12.5683, "copenhagen", "kobenhavn"],
+  ["Aarhus, Denmark", 56.1629, 10.2039, "aarhus"],
+  ["Denmark", 56.2639, 9.5018, "denmark", "danmark"],
+  ["Stockholm, Sweden", 59.3293, 18.0686, "stockholm"],
+  ["Gothenburg, Sweden", 57.7089, 11.9746, "gothenburg", "goteborg"],
+  ["Malmö, Sweden", 55.605, 13.0038, "malmo"],
+  ["Sweden", 60.1282, 18.6435, "sweden", "sverige"],
+  ["Helsinki, Finland", 60.1699, 24.9384, "helsinki", "espoo"],
+  ["Tampere, Finland", 61.4978, 23.761, "tampere"],
+  ["Finland", 61.9241, 25.7482, "finland", "suomi"],
+  ["Oslo, Norway", 59.9139, 10.7522, "oslo"],
+  ["Bergen, Norway", 60.3913, 5.3221, "bergen no"],
+  ["Norway", 60.472, 8.4689, "norway", "norge"],
+  ["Brussels, Belgium", 50.8503, 4.3517, "brussels", "bruxelles", "brussel"],
+  ["Antwerp, Belgium", 51.2194, 4.4025, "antwerp", "antwerpen"],
+  ["Ghent, Belgium", 51.0543, 3.7174, "ghent", "gent"],
+  ["Belgium", 50.5039, 4.4699, "belgium", "belgie", "belgique"],
+  ["Dublin, Ireland", 53.3498, -6.2603, "dublin ie", "county dublin"],
+  ["Cork, Ireland", 51.8985, -8.4756, "county cork"],
+  ["Galway, Ireland", 53.2707, -9.0568, "galway"],
+  ["Ireland", 53.1424, -7.6921, "ireland", "eire"],
+  ["Graz, Austria", 47.0707, 15.4395, "graz"],
+  ["Austria", 47.5162, 14.5501, "austria", "osterreich"],
+  ["Lisbon, Portugal", 38.7223, -9.1393, "lisbon", "lisboa"],
+  ["Porto, Portugal", 41.1579, -8.6291, "porto pt"],
+  ["Portugal", 39.3999, -8.2245, "portugal"],
+  ["Auckland, New Zealand", -36.8485, 174.7633, "auckland"],
+  ["Wellington, New Zealand", -41.2865, 174.7762, "wellington nz"],
+  ["Christchurch, New Zealand", -43.5321, 172.6362, "christchurch nz", "christchurch canterbury"],
+  ["New Zealand", -40.9006, 174.886, "new zealand"],
+  ["Johannesburg, South Africa", -26.2041, 28.0473, "johannesburg", "sandton"],
+  ["Cape Town, South Africa", -33.9249, 18.4241, "cape town"],
+  ["Pretoria, South Africa", -25.7479, 28.2293, "pretoria"],
+  ["South Africa", -30.5595, 22.9375, "south africa"],
+  ["Berlin, Germany", 52.52, 13.405],
+  ["Hamburg, Germany", 53.5511, 9.9937, "hamburg"],
+  ["Munich, Germany", 48.1351, 11.582],
+  ["Frankfurt, Germany", 50.1109, 8.6821, "frankfurt am main"],
+  ["Cologne, Germany", 50.9375, 6.9603, "cologne", "koln", "koeln"],
+  ["Stuttgart, Germany", 48.7758, 9.1829, "stuttgart"],
+  ["Düsseldorf, Germany", 51.2277, 6.7735, "dusseldorf", "duesseldorf"],
+  ["Germany", 51.1657, 10.4515, "germany", "deutschland"],
+  ["Paris, France", 48.8566, 2.3522],
+  ["Lyon, France", 45.764, 4.8357, "lyon", "limonest"],
+  ["Lille, France", 50.6292, 3.0573, "lille", "la madeleine", "roubaix", "hauts de france", "nord"],
+  ["Toulouse, France", 43.6047, 1.4442, "toulouse", "haute garonne"],
+  ["Montpellier, France", 43.6108, 3.8767, "montpellier", "herault"],
+  ["Aix-en-Provence, France", 43.5297, 5.4474, "aix en provence"],
+  ["Marseille, France", 43.2965, 5.3698, "marseille", "allauch"],
+  ["Toulon, France", 43.1242, 5.928, "toulon", "var"],
+  ["France", 46.2276, 2.2137, "france"],
+  ["Madrid, Spain", 40.4168, -3.7038],
+  ["Barcelona, Spain", 41.3874, 2.1686],
+  ["Valencia, Spain", 39.4699, -0.3763, "valencia es"],
+  ["Seville, Spain", 37.3891, -5.9845],
+  ["Bilbao, Spain", 43.263, -2.935],
+  ["Málaga, Spain", 36.7213, -4.4214],
+  ["Zaragoza, Spain", 41.6488, -0.8891],
+  ["Palma, Spain", 39.5696, 2.6502],
+  ["Albacete, Spain", 38.9942, -1.8564, "albacete"],
+  ["Vitoria-Gasteiz, Spain", 42.8467, -2.6727, "vitoria gasteiz", "alava"],
+  ["Spain", 40.4637, -3.7492, "spain", "espana"],
+  ["Milan, Italy", 45.4642, 9.19],
+  ["Rome, Italy", 41.9028, 12.4964, "rome", "roma"],
+  ["Turin, Italy", 45.0703, 7.6869, "turin", "torino"],
+  ["Italy", 41.8719, 12.5674, "italy", "italia"],
+  ["Zurich, Switzerland", 47.3769, 8.5417],
+  ["Bern, Switzerland", 46.948, 7.4474, "bern mittelland", "zollikofen", "koniz"],
+  ["Basel, Switzerland", 47.5596, 7.5886, "basel", "basel city", "basel landschaft", "liestal"],
+  ["Geneva, Switzerland", 46.2044, 6.1432, "geneva", "genf"],
+  ["Lausanne, Switzerland", 46.5197, 6.6323, "lausanne"],
+  ["St. Gallen, Switzerland", 47.4245, 9.3767, "st gallen", "sankt gallen", "teufen"],
+  ["Aarau, Switzerland", 47.3904, 8.0457, "aarau"],
+  ["Schwyz, Switzerland", 47.0207, 8.6541, "schwyz"],
+  ["Lucerne, Switzerland", 47.0502, 8.3093, "lucerne", "luzern", "kriens"],
+  ["Chur, Switzerland", 46.8508, 9.532, "chur", "plessur"],
+  ["Sarnen, Switzerland", 46.8961, 8.2453, "sarnen", "obwalden"],
+  ["Fribourg, Switzerland", 46.8065, 7.1619, "fribourg", "villars sur glane", "saane"],
+  ["Switzerland", 46.8182, 8.2275, "switzerland", "schweiz", "suisse", "svizzera"],
+  ["Sydney, Australia", -33.8688, 151.2093, "sydney", "new south wales"],
+  ["Melbourne, Australia", -37.8136, 144.9631, "melbourne", "victoria australia"],
+  ["Brisbane, Australia", -27.4698, 153.0251, "brisbane", "queensland australia"],
+  ["Perth, Australia", -31.9523, 115.8613, "perth wa australia", "perth western australia"],
+  ["Adelaide, Australia", -34.9285, 138.6007, "adelaide", "south australia"],
+  ["Canberra, Australia", -35.2809, 149.13, "canberra", "australian capital territory"],
+  ["Australia", -25.2744, 133.7751, "australia", "australian remote", "remote australia"],
+  ["Hyderabad, India", 17.385, 78.4867, "hyderabad"],
+  ["Bengaluru, India", 12.9716, 77.5946, "bengaluru", "bangalore"],
+  ["Mumbai, India", 19.076, 72.8777, "mumbai", "navi mumbai"],
+  ["Pune, India", 18.5204, 73.8567, "pune"],
+  ["Chennai, India", 13.0827, 80.2707, "chennai"],
+  ["Gurugram, India", 28.4595, 77.0266, "gurugram", "gurgaon"],
+  ["Noida, India", 28.5355, 77.391, "noida"],
+  ["New Delhi, India", 28.6139, 77.209, "new delhi", "delhi india", "delhi ncr", "delhi dl india"],
+  ["Kolkata, India", 22.5726, 88.3639, "kolkata"],
+  ["Kochi, India", 9.9312, 76.2673, "kochi ernakulam", "kochi kerala", "kochi kl india"],
+  ["Indore, India", 22.7196, 75.8577, "indore"],
+  ["Ahmedabad, India", 23.0225, 72.5714, "ahmedabad"],
+  ["India", 20.5937, 78.9629, "india"],
+  ["Singapore", 1.3521, 103.8198, "singapore"],
+  ["Cebu City, Philippines", 10.3157, 123.8854, "cebu city"],
+  ["Manila, Philippines", 14.5995, 120.9842, "manila"],
+  ["Seoul, South Korea", 37.5665, 126.978, "seoul"],
+  ["Tel Aviv, Israel", 32.0853, 34.7818, "tel aviv"],
+  ["Japan", 36.2048, 138.2529, "japan remote"]
+] as const satisfies readonly Coordinate[];
+
+type PinLabel = (typeof locationCoordinates)[number][0];
+
+export const mapLocationLabels = locationCoordinates.map(([label]) => label);
+
+const searchableLocationCoordinates = locationCoordinates.map(([label, latitude, longitude, ...keys]) => {
+  const normalizedLabel = normalizeLocation(label);
+  const isCity = label.includes(",");
+  const country = countryOfLabel(label);
+  return {
+    pin: { label, latitude, longitude },
+    normalizedLabel,
+    // A region label is not a key, because "Kochi, Japan" is not the Japan pin.
+    normalizedKeys: [...(isCity ? [normalizedLabel] : []), ...metroPinKeywords(label), ...keys],
+    country,
+    // A trailing US state rules out these pins, as in "Peru, IL".
+    yieldsToUsState: country
+      ? { everywhere: true, pins: true, "city-pins": isCity, never: false }[country.usStateWins]
+      : ["Caribbean", "Central America"].includes(label)
+  };
+});
+
+const unitedStates = searchableLocationCoordinates.find(({ country }) => country?.code === "US");
+
+type SearchableCoordinate = (typeof searchableLocationCoordinates)[number];
+
+const germanLocationKeys = [
+  ...searchableLocationCoordinates
+    .filter(({ country }) => country?.code === "DE")
+    .flatMap(({ normalizedKeys }) => normalizedKeys),
+  // German cities without a pin.
+  "dresden",
+  "leipzig",
+  "bremen"
 ];
 
-export const mapLocationLabels = locationCoordinates.map(({ label }) => label);
-
-const searchableLocationCoordinates: Array<Coordinate & { normalizedKeys: string[]; normalizedLabel: string }> = [];
-const germanLocationKeys: string[] = [];
-
-for (const coordinate of locationCoordinates) {
-  const normalizedKeys: string[] = [];
-  // A city label is also a key. A region label is not, because "Kochi, Japan" is not the Japan pin.
-  const keys = coordinate.label.includes(",") ? [coordinate.label, ...coordinate.keys] : coordinate.keys;
-  for (const key of keys) {
-    const normalized = normalizeLocation(key);
-    if (normalized) normalizedKeys.push(normalized);
-  }
-  searchableLocationCoordinates.push({ ...coordinate, normalizedKeys, normalizedLabel: normalizeLocation(coordinate.label) });
-  if (isGermanMapLocation(coordinate.label)) germanLocationKeys.push(...normalizedKeys);
-}
-// Unmapped German cities still used as country evidence for DE suffixes.
-germanLocationKeys.push("dresden", "leipzig", "bremen");
-
-export function isGermanMapLocation(label: string | undefined) {
-  return label === "Germany" || Boolean(label?.endsWith(", Germany"));
-}
-
-export function hasGermanLocationEvidence(
-  location: string,
-  mapLocation?: JobMapLocation
-) {
-  if (isGermanMapLocation(mapLocation?.label)) {
-    return true;
-  }
-
+export function hasGermanLocationEvidence(location: string, mapLocation?: JobMapLocation) {
   const normalized = normalizeLocation(location);
-  if (germanLocationKeys.some((key) => containsNormalizedLocationKey(normalized, key))) {
-    return true;
-  }
-
-  return isGermanMapLocation(resolveJobMapLocation(location)?.label);
+  return /(?:^|, )Germany$/.test(mapLocation?.label ?? "")
+    || germanLocationKeys.some((key) => containsKey(normalized, key));
 }
 
 export function resolveJobMapLocation(location: string): JobMapLocation | undefined {
-  const normalizedLocation = normalizeLocation(location);
-  const parts = location.split(";");
+  const fullLocation = normalizeLocation(location);
+  const parts = location.split(";").map(normalizeLocation);
 
-  for (let index = 0; index < parts.length; index++) {
-    const part = parts[index];
-    const next = normalizeLocation(parts[index + 1] ?? "");
-    const stateQualifier = isUsStateOnlyQualifier(next) ? next : "";
-    const collisionContext = stateQualifier
-      ? `${normalizeLocation(part)} ${stateQualifier}`
-      : normalizeLocation(part);
-    const resolved = resolveSingleJobMapLocation(part, normalizedLocation, collisionContext, Boolean(stateQualifier));
-    if (resolved) return resolved;
+  for (const [index, part] of parts.entries()) {
+    // "Paris; TX" lists a city and its state apart.
+    const next = parts[index + 1] ?? "";
+    const context = isUsStateOnly(next) ? `${part} ${next}` : part;
+    const match = countryNamed(part)?.code === "US"
+      ? unitedStates
+      : searchableLocationCoordinates.find((coordinate) =>
+        matchesCoordinate(coordinate, part, fullLocation)
+        && !isNamesake(coordinate, context, fullLocation)
+        && !isInUsState(coordinate, context));
+    if (match) return { ...match.pin };
   }
   return undefined;
 }
 
-function resolveSingleJobMapLocation(
-  location: string,
-  normalizedFullLocation = normalizeLocation(location),
-  normalizedCollisionContext = normalizeLocation(location),
-  hasAdjacentUsState = false
-): JobMapLocation | undefined {
-  const normalized = normalizeLocation(location);
-
-  if (!normalized || /^\d+ locations$/.test(normalized)) {
-    return undefined;
-  }
-
-  if (normalized === "us" || normalized === "usa" || normalized === "united states") {
-    return getCoordinate("United States");
-  }
-
-  const coordinate = searchableLocationCoordinates.find((candidate) =>
-    !isInternationalCityWithExplicitUsState(candidate.label, normalizedCollisionContext, normalizedFullLocation, hasAdjacentUsState) &&
-    (candidate.normalizedLabel === normalized || candidate.normalizedKeys.some((key) =>
-      containsNormalizedLocationKey(normalized, key)
-      || (containsNormalizedLocationKey(normalizedFullLocation, key)
-        && containsNormalizedLocationKey(key, normalized))
-    ))
-  );
-
-  return coordinate ? toMapLocation(coordinate) : undefined;
+function matchesCoordinate(coordinate: SearchableCoordinate, part: string, fullLocation: string) {
+  const { normalizedKeys, normalizedLabel } = coordinate;
+  return normalizedLabel === part
+    || normalizedKeys.some((key) =>
+      containsKey(part, key) || (containsKey(fullLocation, key) && containsKey(key, part)));
 }
 
-function isInternationalCityWithExplicitUsState(
-  label: string,
-  normalizedLocation: string,
-  normalizedFullLocation = normalizedLocation,
-  hasAdjacentUsState = false
-) {
-  if (
-    label === "San Jose, CA" &&
-    hasCostaRicaContext(normalizedFullLocation) &&
-    !hasCaliforniaContext(normalizedLocation)
-  ) {
-    return true;
-  }
+type NamesakeTest = (context: string, fullLocation: string) => boolean;
 
-  if ((label === "Mexico" || label.endsWith(", Mexico")) && isNewMexicoUsLocation(normalizedLocation)) {
-    return true;
-  }
+/** Other places that share the name of one pin. */
+const pinNamesakes: Partial<Record<PinLabel, NamesakeTest>> = {
+  "San Jose, CA": (context, fullLocation) =>
+    (containsKey(fullLocation, "costa rica") || containsKey(fullLocation, "san jose cr"))
+    && !(getUsStateSuffix(context) === "ca" || containsKey(context, "california")),
+  "London, UK": (context) => containsKey(context, "south africa"),
+  Canada: isLaCanadaUsCity
+};
 
-  if ((label === "Jamaica" || label.endsWith(", Jamaica")) && isJamaicaUsNeighborhood(normalizedLocation)) {
-    return true;
-  }
+/** Other places that share the name of a country, for all of its pins. */
+const countryNamesakes: Partial<Record<CountryCode, NamesakeTest>> = {
+  IE: (context) => containsKey(context, "northern ireland"),
+  JM: isJamaicaUsNeighborhood,
+  MX: isNewMexicoUsLocation,
+  PA: isAmbiguousPanamaCity
+};
 
-  if (label === "Canada" && isLaCanadaUsCity(normalizedLocation)) {
-    return true;
-  }
-
-  if (
-    label === "London, UK" &&
-    containsNormalizedLocationKey(normalizedLocation, "south africa")
-  ) {
-    return true;
-  }
-
-  if (
-    (label === "Ireland" || label.endsWith(", Ireland")) &&
-    containsNormalizedLocationKey(normalizedLocation, "northern ireland")
-  ) {
-    return true;
-  }
-
-  if (
-    (label === "Panama" || label.endsWith(", Panama")) &&
-    isAmbiguousPanamaCity(normalizedLocation)
-  ) {
-    return true;
-  }
-
-  if (!isUsStateGuardedInternationalLabel(label)) {
-    return false;
-  }
-
-  const strippedTail = stripUsLocationTail(normalizedLocation);
-  const state = getUsStateSuffix(strippedTail);
-  const stateName = getUsStateNameSuffix(strippedTail);
-  const explicitUsCountry = hasUsCountryToken(normalizedLocation);
-  // German cities may use DE as a country code, Canadian cities may use CA,
-  // and Indian locations may use IN as a country code (or TN for Chennai,
-  // Tamil Nadu) unless an explicit US country token is present; spelled-out US
-  // state names and other abbreviations retain the full US-state collision check.
-  return (state !== undefined || stateName !== undefined || hasAdjacentUsState)
-    && !(!explicitUsCountry && state === "ca" && label.endsWith(", Canada"))
-    && !(!explicitUsCountry && state === "de" && label.endsWith(", Germany"))
-    && !(!explicitUsCountry && state === "in" && (label === "India" || label.endsWith(", India")))
-    && !(!explicitUsCountry && state === "tn" && label === "Chennai, India");
+function isNamesake({ country, pin }: SearchableCoordinate, context: string, fullLocation: string) {
+  const matches = pinNamesakes[pin.label] ?? (country && countryNamesakes[country.code]);
+  return matches?.(context, fullLocation) ?? false;
 }
 
-const usStateGuardedInternationalCountries = [
-  "Austria",
-  "Belgium",
-  "Brazil",
-  "Canada",
-  "Denmark",
-  "Finland",
-  "Ireland",
-  "Netherlands",
-  "New Zealand",
-  "Norway",
-  "Peru",
-  "Poland",
-  "Portugal",
-  "South Africa",
-  "Sweden",
-  "United Kingdom",
-  "Chile",
-  "Colombia",
-  "Mexico",
-  "Panama",
-  "Guatemala",
-  "Belize",
-  "El Salvador",
-  "Honduras",
-  "Nicaragua",
-  "Costa Rica",
-  "Ecuador",
-  "Uruguay",
-  "Paraguay",
-  "Bolivia",
-  "Dominican Republic",
-  "Jamaica",
-  "Puerto Rico",
-  "India",
-  "Singapore",
-  "Spain"
-] as const;
-
-function isUsStateGuardedInternationalLabel(label: string) {
-  if (
-    label === "Caribbean" ||
-    label === "Central America" ||
-    label.endsWith(", Germany") ||
-    label.endsWith(", Australia") ||
-    label.endsWith(", UK")
-  ) {
-    return true;
-  }
-
-  return usStateGuardedInternationalCountries.some(
-    (country) => label === country || label.endsWith(`, ${country}`)
-  );
+/** Whether the text ends in a US state, so a foreign pin's name means a US town. */
+function isInUsState({ country, pin: { label }, yieldsToUsState }: SearchableCoordinate, context: string) {
+  const state = yieldsToUsState ? trailingUsState(context) : undefined;
+  if (state === undefined) return false;
+  if (hasUsCountryToken(context) || country?.usStateWins === "everywhere" || label === "Canada") return true;
+  // "Berlin, DE" and "Pune, IN" end in a country code, and Tamil Nadu shares its code with Tennessee.
+  return state !== country?.code.toLowerCase() && !(state === "tn" && label === "Chennai, India");
 }
 
-function hasCostaRicaContext(normalizedLocation: string) {
-  return (
-    containsNormalizedLocationKey(normalizedLocation, "costa rica") ||
-    containsNormalizedLocationKey(normalizedLocation, "san jose cr")
-  );
+function countryOfLabel(label: string) {
+  return countryNamed(normalizeLocation(label.slice(label.lastIndexOf(",") + 1)));
 }
 
-function hasCaliforniaContext(normalizedLocation: string) {
-  return (
-    getUsStateSuffix(normalizedLocation) === "ca" ||
-    containsNormalizedLocationKey(normalizedLocation, "california")
-  );
-}
-
-function containsNormalizedLocationKey(normalizedLocation: string, normalizedKey: string) {
-  return ` ${normalizedLocation} `.includes(` ${normalizedKey} `);
-}
-
-function getCoordinate(label: string) {
-  const coordinate = locationCoordinates.find((candidate) => candidate.label === label);
-  return coordinate ? toMapLocation(coordinate) : undefined;
-}
-
-function toMapLocation({ label, latitude, longitude }: Coordinate): JobMapLocation {
-  return { label, latitude, longitude };
+function containsKey(normalizedLocation: string, key: string) {
+  return ` ${normalizedLocation} `.includes(` ${key} `);
 }
 
 function normalizeLocation(value: string) {
-  return value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+  return foldDiacritics(value)
     .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
+    .trim();
 }

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { resolveJobMapLocation } from "../../src/lib/map-location";
 import { inferLocationCurrency } from "../../src/lib/job-trust";
-import { inferAddressCountry } from "../../src/lib/rich-result-schema";
+import { inferAddressCountry, remoteApplicantCountries } from "../../src/lib/rich-result-schema";
 import { makeJob } from "./shared";
 
 test("DE map suffix exception is limited to German cities", () => {
@@ -80,4 +80,19 @@ test("La Cañada, California is not read as Canada", () => {
     assert.equal(inferAddressCountry(makeJob({ location, mapLocation: resolveJobMapLocation(location) })), "CA", location);
     assert.equal(inferLocationCurrency(location), "CAD", location);
   }
+});
+
+test("New Mexico is a US state in the map label too, and a country named earlier still wins", () => {
+  const countryAt = (location: string, label: string) =>
+    inferAddressCountry({ location, mapLocation: { label, latitude: 1, longitude: 1 } });
+  assert.equal(countryAt("Santa Fe", "Santa Fe, New Mexico"), "US");
+  assert.equal(countryAt("Lima, Peru", "New Mexico"), "PE");
+  assert.equal(countryAt("Santa Fe", "Santa Fe, Mexico"), "MX");
+  assert.deepEqual(remoteApplicantCountries(makeJob({ location: "Remote, New Mexico", workplace: "Remote" })), []);
+});
+
+test("Ireland inside another word that ends in northern is not the country", () => {
+  assert.equal(inferAddressCountry({ location: "nnorthern ireland" }), undefined);
+  assert.equal(inferAddressCountry({ location: "Belfast, Northern Ireland" }), "GB");
+  assert.equal(inferAddressCountry({ location: "Cork, Ireland" }), "IE");
 });
