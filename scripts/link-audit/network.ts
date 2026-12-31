@@ -14,6 +14,7 @@ type Lookup = (hostname: string) => Promise<LookupAddress[]>;
 type Dependencies = { lookup?: Lookup; fetch?: typeof globalThis.fetch };
 
 const maxRedirects = 5;
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
 /** Validates and pins each hop. The caller owns the final response body and cleanup. */
 export async function requestPublic(
@@ -35,8 +36,8 @@ export async function requestPublic(
     try {
       const init: RequestInit & { dispatcher: Agent } = { signal, headers, redirect: "manual", dispatcher: agent };
       const response: Response = await fetch(current.href, init);
-      const location: string | false | null = [301, 302, 303, 307, 308].includes(response.status) && response.headers.get("location");
-      if (!location) return { response, cleanup };
+      const location: string | null = response.headers.get("location");
+      if (!location || !redirectStatuses.has(response.status)) return { response, cleanup };
       await response.body?.cancel();
       current = new URL(location, current);
     } catch (error) {
@@ -72,8 +73,11 @@ async function resolveUrl(url: URL, lookup: Lookup, allowedInternalOrigin?: stri
   const host = hostname.replace(/^\[|\]$/g, "");
   const family = isIP(host);
   const addresses = family ? [{ address: host, family }] : await lookup(host);
-  if (addresses.length === 0) throw new UnsafeDestinationError("Audit hostname has no valid addresses");
-  if (origin !== allowedInternalOrigin && !addresses.every(({ address }) => isPublicAddress(address))) {
+  if (addresses.length === 0 || addresses.some(({ address }) => !isIP(address))) {
+    throw new UnsafeDestinationError("Audit hostname has no valid addresses");
+  }
+  const isAllowedOrigin = allowedInternalOrigin && new URL(allowedInternalOrigin).origin === origin;
+  if (!isAllowedOrigin && !addresses.every(({ address }) => isPublicAddress(address))) {
     throw new UnsafeDestinationError("Audit destination resolves to a non-public address");
   }
   return addresses;

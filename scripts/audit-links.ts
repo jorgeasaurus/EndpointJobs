@@ -2,9 +2,8 @@ import { writeFile } from "node:fs/promises";
 
 import { z } from "zod";
 
-import feedData from "../src/data/jobs.json";
 import { isActiveJob } from "../src/lib/jobs";
-import type { JobsFeed } from "../src/types/job";
+import { getPublishedJobsFeed } from "../src/lib/published-jobs-feed";
 import { auditExternal } from "./link-audit/external";
 import { auditInternal } from "./link-audit/internal";
 
@@ -16,7 +15,8 @@ const settings = z.object({
 const { LINK_AUDIT_BASE_URL: base, LINK_AUDIT_OUTPUT: output, LINK_AUDIT_SCOPE: scope } = settings;
 
 const startedAt = new Date();
-const feed = feedData as JobsFeed;
+// Without credentials this is the committed snapshot.
+const feed = await getPublishedJobsFeed({});
 const jobs = feed.jobs.filter((job) => isActiveJob(job, startedAt));
 const internal = scope === "external" ? undefined : await auditInternal(base);
 const external = scope === "internal" ? undefined : await auditExternal(jobs, internal?.externalNavigation);

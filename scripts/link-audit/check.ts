@@ -106,12 +106,14 @@ export function normalizeLink(href: string, base: string) {
 }
 
 // Complete tags are consumed, so quoted attribute values cannot introduce fake anchors.
-const attributeText = String.raw`(?![\w:-])[^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*`;
+const attributeText = String.raw`[^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*`;
+const endOfName = String.raw`\b(?![a-z\d:-]+\b)`;
 const markup = new RegExp([
   String.raw`<!--[\s\S]*?(?:-->|$)`,
-  String.raw`<(script|style|textarea|title)${attributeText}>[\s\S]*?(?:</\1\s*>|$)`,
-  `<a(?<anchor>${attributeText})>`,
-  String.raw`</?[a-z][\w:-]*${attributeText}>`
+  "<![^>]*>",
+  String.raw`<(script|style|textarea|title)${endOfName}${attributeText}>[\s\S]*?(?:</\1\s*>|$)`,
+  `<a${endOfName}(?<anchor>${attributeText})>`,
+  `</?[a-z]${attributeText}>`
 ].join("|"), "gi");
 const attribute = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
@@ -139,10 +141,14 @@ function isSameResource(requested: string, final: string) {
 }
 
 function canonicalUrl(value: string) {
-  const { host, pathname, searchParams } = new URL(value);
+  const url = new URL(value);
+  url.protocol = "https:";
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/$/, "");
   const identity = new URLSearchParams(
-    [...searchParams].filter(([key]) => !/^utm_/i.test(key) && key !== "trk" && key !== "gh_src")
+    [...url.searchParams].filter(([key]) => !/^utm_/i.test(key) && key !== "trk" && key !== "gh_src")
   );
   identity.sort();
-  return `${host}${pathname.replace(/\/$/, "")}?${identity}`;
+  url.search = identity.toString();
+  return url.href;
 }

@@ -97,3 +97,21 @@ test("redirect loops stop after five hops and DNS obeys the shared abort signal"
   });
   await assert.rejects(pending, /audit timeout/);
 });
+
+test("the internal allowance is read as an origin and never admits a non-IP answer", async () => {
+  const request = (url: string, allowedInternalOrigin: string, address: string) =>
+    requestPublic(url, { ...options(), allowedInternalOrigin }, {
+      lookup: async () => [{ address, family: 4 }],
+      fetch: async () => new Response("ok")
+    });
+  for (const allowed of ["http://localhost:3000/", "HTTP://LOCALHOST:3000", "http://localhost:3000/jobs?page=2"]) {
+    const { response, cleanup } = await request("http://localhost:3000/x", allowed, "127.0.0.1");
+    assert.equal(response.status, 200, allowed);
+    await cleanup();
+  }
+  await assert.rejects(request("http://localhost:3001/x", "http://localhost:3000/", "127.0.0.1"), UnsafeDestinationError);
+  await assert.rejects(
+    request("http://localhost:3000/x", "http://localhost:3000", "not-an-ip"),
+    /Audit hostname has no valid addresses/
+  );
+});
