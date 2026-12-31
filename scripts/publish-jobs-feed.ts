@@ -9,22 +9,27 @@ import {
   defaultJobsFeedRevalidateUrl,
   jobsFeedPathname,
   jobsFeedSnapshotUrl,
-  jobsFeedVersionPathname
+  jobsFeedVersionPathname,
+  jobsFeedVersionUrl
 } from "../src/lib/jobs-feed-config";
 import { parsePublishedJobsFeed } from "../src/lib/published-jobs-feed";
 
-type Snapshot = { feedUrl: string; updatedAt: string };
+/** `updatedAt` is undefined when the file does not name a date. It is still published. */
+type Snapshot = { feedUrl: string; updatedAt: string | undefined };
 
-const feedSchema = z.object({ updatedAt: z.iso.datetime() });
+const feedSchema = z.object({ updatedAt: z.string().trim().min(1) });
 const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
 
 const snapshot = await uploadFeed();
 // Written before the slower follow-up steps: the workflow commits jobs.json only when this is false.
 setOutput("published", String(snapshot !== undefined));
 if (snapshot) {
-  await publishVersion(snapshot);
-  await waitForUpdate(snapshot.feedUrl, snapshot.updatedAt, (body) => parsePublishedJobsFeed(body)?.updatedAt);
-  await revalidateSite(snapshot.updatedAt);
+  const { feedUrl, updatedAt } = snapshot;
+  if (updatedAt) {
+    await publishVersion(feedUrl, updatedAt);
+    await waitForUpdate(feedUrl, updatedAt, (body) => parsePublishedJobsFeed(body)?.updatedAt);
+  }
+  await revalidateSite(updatedAt);
 }
 
 async function uploadFeed(): Promise<Snapshot | undefined> {
@@ -34,26 +39,35 @@ async function uploadFeed(): Promise<Snapshot | undefined> {
   }
   try {
     const body = await readFile("src/data/jobs.json");
-    const { updatedAt } = feedSchema.parse(JSON.parse(body.toString("utf8")));
     const { url } = await upload(jobsFeedPathname, body, "application/json");
     console.log(`Published jobs feed to ${url}`);
-    return { feedUrl: url, updatedAt };
+    return { feedUrl: url, updatedAt: readUpdatedAt(body.toString("utf8")) };
   } catch (error) {
     console.error("Blob publish failed. The workflow will commit jobs.json instead.", error);
     return undefined;
   }
 }
 
-async function publishVersion({ updatedAt }: Snapshot) {
+function readUpdatedAt(body: string) {
   try {
-    const { url } = await upload(jobsFeedVersionPathname, updatedAt, "text/plain");
-    await waitForUpdate(url, updatedAt, (body) => body.trim());
+    return feedSchema.parse(JSON.parse(body)).updatedAt;
+  } catch {
+    return undefined;
+  }
+}
+
+async function publishVersion(feedUrl: string, updatedAt: string) {
+  const versionUrl = jobsFeedVersionUrl(feedUrl);
+  if (!versionUrl) return;
+  try {
+    await upload(jobsFeedVersionPathname, updatedAt, "text/plain");
+    await waitForUpdate(versionUrl, updatedAt, (body) => body.trim());
   } catch (error) {
     console.error("Jobs feed version pointer was not updated. Revalidation will wait on the feed snapshot.", error);
   }
 }
 
-async function revalidateSite(updatedAt: string) {
+async function revalidateSite(updatedAt?: string) {
   const secret = process.env.REVALIDATE_SECRET?.trim();
   if (!secret) {
     console.warn("REVALIDATE_SECRET is unset. Pages keep the previous HTML until the daily revalidate backstop.");
