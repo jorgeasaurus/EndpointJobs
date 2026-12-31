@@ -12,6 +12,7 @@ import { decodePreferences, encodePreferences } from "../../src/lib/account/pref
 import { jobsForBoardView, presentBoardResults } from "../../src/lib/account/records";
 import { savedBoardQuery } from "../../src/components/job-board/use-board-results";
 import { privateHeaders, readE2eSavedIds } from "../../src/lib/account/saved-board";
+import { accountRoutes } from "./fixtures/load-account-routes";
 import { makeJob } from "./shared";
 
 const feed = {
@@ -189,6 +190,33 @@ test("saved board access uses the caller session and the dev fixture never bypas
   assert.match(savedMapRoute, /headers: privateHeaders/);
   assert.doesNotMatch(`${loader}\n${savedRoute}\n${savedMapRoute}`, /service_role|SUPABASE_SERVICE_ROLE_KEY|createAdminClient/);
   assert.doesNotMatch(publicRoute, /saved_jobs|requireAccountUser|service_role/);
+});
+
+test("fixture IDs, even an empty set, replace the caller's rows, and everyone else needs a session", async () => {
+  const { savedIdsForRequest, setSignedIn } = await accountRoutes;
+  const savedIds = async (query: string) => {
+    const saved = await savedIdsForRequest(new URLSearchParams(query));
+    return saved.kind === "ids" ? [...saved.ids] : saved.response.status;
+  };
+  const previous = process.env.E2E_FIXTURES;
+  try {
+    process.env.E2E_FIXTURES = "1";
+    assert.deepEqual(await savedIds("e2e-saved=job-a,job-b"), ["job-a", "job-b"]);
+    assert.deepEqual(await savedIds("e2e-saved="), []);
+    assert.deepEqual(await savedIds(""), ["job-1"]);
+
+    delete process.env.E2E_FIXTURES;
+    assert.deepEqual(await savedIds("e2e-saved=job-a"), ["job-1"]);
+    setSignedIn(false);
+    assert.equal(await savedIds("e2e-saved=job-a"), 401);
+    process.env.E2E_FIXTURES = "1";
+    assert.deepEqual(await savedIds("e2e-saved=job-a"), ["job-a"]);
+    assert.equal(await savedIds(""), 401);
+  } finally {
+    setSignedIn(true);
+    if (previous === undefined) delete process.env.E2E_FIXTURES;
+    else process.env.E2E_FIXTURES = previous;
+  }
 });
 
 test("unsaving a visible job updates the saved page immediately", () => {

@@ -6,7 +6,7 @@ export const AUTH_TOKEN_TIMEOUT_MS = 8000;
 type FetchInput = RequestInfo | URL;
 
 function pathOf(input: FetchInput): string {
-  const href = input instanceof Request ? input.url : String(input);
+  const href = typeof input === "string" || input instanceof URL ? String(input) : input.url;
   return URL.canParse(href) ? new URL(href).pathname : "";
 }
 
@@ -30,7 +30,7 @@ export function fetchWithAuthDeadline(input: FetchInput, init?: RequestInit): Pr
 
 /** True when a Supabase client request targets /auth/v1/* rather than /rest/v1/* database or RPC calls. */
 export function isSupabaseAuthRequest(input: FetchInput): boolean {
-  return pathOf(input).includes("/auth/v1/");
+  return /(?:^|\/)auth\/v1\//.test(pathOf(input));
 }
 
 /** Applies the auth deadline only to /auth/v1/* requests, so database and RPC calls are not cut off at 2s. */

@@ -22,7 +22,7 @@ import {
   type AccountClient
 } from "../../src/lib/account/store";
 
-import { importWithStubs } from "./harness-bundle";
+import { accountRoutes as routes } from "./fixtures/load-account-routes";
 
 test("saved board filters restore only on a clean board URL", () => {
   const filters = { ...initialFilterState, query: "Intune", salaryOnly: true };
@@ -33,6 +33,7 @@ test("saved board filters restore only on a clean board URL", () => {
   assert.equal(decoded?.hideViewed, true);
   assert.equal(shouldRestoreSavedFilters("/board", ""), true);
   assert.equal(shouldRestoreSavedFilters("/board", "?q=Jamf"), false);
+  assert.equal(shouldRestoreSavedFilters("/board", "??q=Jamf"), false, "/board??q=Jamf filters the page too");
   assert.equal(shouldRestoreSavedFilters("/intune", ""), false);
   assert.equal(decodePreferences(null), null);
   assert.equal(decodePreferences([]), null);
@@ -159,14 +160,6 @@ function fakeClient(calls: unknown[], seed: { preferences: unknown; saved: unkno
   };
 }
 
-const routes = importWithStubs<typeof import("./fixtures/account-routes")>(
-  new URL("./fixtures/account-routes.ts", import.meta.url),
-  {
-    "@/lib/account/require-user": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url),
-    "@/lib/published-jobs-feed": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url)
-  }
-);
-
 function jsonRequest(
   method: "POST" | "PUT",
   body: unknown,
@@ -278,5 +271,27 @@ test("account export fails with 500 when any of the four Supabase queries errors
     } finally {
       resetQueryErrors();
     }
+  }
+});
+
+test("an account that is already deleted reports success when the local sign-out fails", async () => {
+  const { deleteAccount, setSignOut, writes } = await routes;
+  const failures = [
+    () => { throw new Error("sign-out threw"); },
+    () => Promise.reject(new Error("sign-out rejected"))
+  ];
+  try {
+    for (const signOut of failures) {
+      writes.length = 0;
+      setSignOut(signOut);
+      const cookie = "sb-project-auth-token=session";
+      const response = await deleteAccount(jsonRequest("POST", { confirmation: deleteAccountConfirmation }, { cookie }));
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { deleted: true });
+      assert.match(response.headers.get("set-cookie") ?? "", /^sb-project-auth-token=;.*Max-Age=0/i);
+      assert.deepEqual(writes, [{ op: "deleteUser", values: { id: "user-1" } }]);
+    }
+  } finally {
+    setSignOut(async () => undefined);
   }
 });

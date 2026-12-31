@@ -19,9 +19,12 @@ export const POST = accountWriteRoute({ requireJson: true }, async ({ supabase, 
     return errorResponse(503, "Account deletion is not configured");
   }
 
-  // The auth user is already gone, so the local revoke can fail. The cookies
-  // are expired on this response either way.
-  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch {
+    // The auth user is already gone, so the local revoke can fail. The cookies
+    // are expired on this response either way.
+  }
 
   const response = NextResponse.json({ deleted: true });
   expireAuthCookies(request, response);

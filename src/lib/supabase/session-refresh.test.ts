@@ -83,6 +83,7 @@ test("fetchWithAuthOnlyDeadline applies the auth deadline only to /auth/v1/* req
   assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/saved_jobs?select=job_id"), false);
   assert.equal(isSupabaseAuthRequest("https://project.supabase.co/rest/v1/rpc/record_job_view"), false);
   assert.equal(isSupabaseAuthRequest("not a url"), false);
+  assert.equal(isSupabaseAuthRequest("project:auth/v1/user"), true);
 
   const seen: { url: string; hasSignal: boolean }[] = [];
   const stubFetch: typeof fetch = async (input, init) => {

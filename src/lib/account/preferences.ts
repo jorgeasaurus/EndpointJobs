@@ -42,7 +42,7 @@ export function filtersForPreferenceSave(input: {
 
 /** Only a board URL without filters of its own takes the saved ones. */
 export function shouldRestoreSavedFilters(pathname: string, search: string) {
-  const params = new URLSearchParams(search);
+  const params = new URLSearchParams(search.replace(/^\?/, ""));
   return /^\/*(?:board)?\/*$/.test(pathname) && !filterSearchParamKeys.some((key) => params.has(key));
 }
 
