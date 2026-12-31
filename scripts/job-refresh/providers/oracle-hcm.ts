@@ -1,40 +1,27 @@
-import type { Job, Workplace } from "../../../src/types/job";
+import { z } from "zod";
+
+import type { Job } from "../../../src/types/job";
+import { closingDate, publicationDate, timeLeft, toEmployerJob } from "../employer-snapshot";
+import { buildUrl, fetchJson, HttpError } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
-  addDays,
   buildStableJobId,
-  cleanText,
-  getJobStaleDays,
+  formatProviderError,
   normalizeEmploymentTypeLabel,
-  parseStrictIsoDate,
-  stripHtml,
-  toEndpointJob
+  parseWorkplace,
+  stripHtml
 } from "../shared";
-
-type OracleRequisition = {
-  Id: string;
-  Title: string;
-  ExternalPostedStartDate?: string;
-  ExternalPostedEndDate?: string;
-  ExternalDescriptionStr?: string;
-  ExternalQualificationsStr?: string;
-  ExternalResponsibilitiesStr?: string;
-  PrimaryLocation?: string;
-  WorkplaceType?: string;
-  JobSchedule?: string;
-};
 
 const publicOrigin = "https://fa-etum-saasfaprod1.fa.ocs.oraclecloud.com";
 const site = { number: "floridablue", company: "Florida Blue" };
 const queries = ["macOS", "Jamf", "Intune", "endpoint"];
 const pageSize = 25;
-const maxPages = 3;
 const maxDetails = 50;
-const providerTimeoutMs = 60_000;
 
+/** Stops the whole refresh: a partial Oracle HCM snapshot must never be published. */
 export class OracleHcmIncompleteSnapshotError extends Error {
   constructor(cause: unknown) {
-    super(`Oracle HCM incomplete snapshot: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`Oracle HCM incomplete snapshot: ${formatProviderError(cause)}`, { cause });
     this.name = "OracleHcmIncompleteSnapshotError";
   }
 }
@@ -44,162 +31,136 @@ export const oracleHcmProvider: ProviderAdapter<"oraclehcm"> = {
   displayName: "Oracle HCM",
   defaultUrl: `${publicOrigin}/hcmRestApi/resources/latest`,
   fetchJobs: async ({ url, fetchedAt }) => {
+    const api = { url, deadline: Date.now() + 60_000 };
     try {
-      return await fetchOracleJobs(url, fetchedAt);
+      const jobs: Job[] = [];
+      for (const id of await findRequisitions(api)) {
+        const requisition = await fetchRequisition(api, id);
+        const job = requisition && toOracleJob(requisition, fetchedAt);
+        if (job) jobs.push(job);
+      }
+      return jobs;
     } catch (error) {
       throw new OracleHcmIncompleteSnapshotError(error);
     }
   }
 };
 
-async function fetchOracleJobs(url: string, fetchedAt: Date): Promise<Job[]> {
-  const apiBaseUrl = url.replace(/\/+$/, "");
-  const deadline = Date.now() + providerTimeoutMs;
+type Api = { url: string; deadline: number };
+
+const malformed = "malformed requisition";
+const listedRequisition = z.looseObject({
+  Id: z.string(malformed).regex(/^\d+$/, malformed),
+  Title: z.string(malformed).trim().min(1, malformed)
+}, malformed);
+const searchResponse = z.object({
+  items: z.tuple([
+    z.object({ requisitionList: z.array(listedRequisition), TotalJobsCount: z.int().nonnegative() })
+  ], z.unknown())
+});
+
+const optionalText = z.string().nullish();
+const openRequisition = listedRequisition.extend({
+  ExternalPostedStartDate: publicationDate,
+  ExternalPostedEndDate: closingDate,
+  ExternalDescriptionStr: optionalText,
+  ExternalResponsibilitiesStr: optionalText,
+  ExternalQualificationsStr: optionalText,
+  PrimaryLocation: optionalText,
+  WorkplaceType: optionalText,
+  JobSchedule: optionalText
+});
+type Requisition = z.output<typeof openRequisition>;
+
+async function requestOracle<Schema extends z.ZodType>(
+  { url, deadline }: Api,
+  path: string,
+  params: Record<string, string>,
+  schema: Schema
+) {
+  const result = await fetchJson("Oracle HCM", buildUrl(url, { onlyData: "true", ...params }, path), schema, {
+    // "node" is what this tenant has always been sent; it may not accept another client.
+    headers: { "accept-language": "en-US", "user-agent": "node" },
+    signal: AbortSignal.timeout(Math.min(20_000, timeLeft(deadline)))
+  });
+  timeLeft(deadline);
+  return result;
+}
+
+/** Collects the requisition IDs of every query, and rejects any result that is not complete. */
+async function findRequisitions(api: Api) {
   const ids = new Set<string>();
-  // Fail the provider on incomplete searches, rather than publishing a partial source snapshot.
   for (const query of queries) {
-    const queryIds = new Set<string>();
-    let queryTotal: number | undefined;
-    for (let page = 0; page < maxPages; page += 1) {
-      const searchUrl = new URL(`${apiBaseUrl}/recruitingCEJobRequisitions`);
-      searchUrl.searchParams.set("onlyData", "true");
-      searchUrl.searchParams.set("expand", "requisitionList");
-      searchUrl.searchParams.set("finder", `findReqs;siteNumber=${site.number},keyword=${query},limit=${pageSize},offset=${page * pageSize}`);
-      const payload = await requestItems(searchUrl, deadline);
-      const result = payload?.[0];
-      if (!isRecord(result) || !Array.isArray(result.requisitionList)
-        || typeof result.TotalJobsCount !== "number"
-        || !Number.isSafeInteger(result.TotalJobsCount) || result.TotalJobsCount < 0) {
-        throw new Error("Oracle HCM search did not include requisitionList and a nonnegative safe integer TotalJobsCount");
-      }
-      if (queryTotal !== undefined && result.TotalJobsCount !== queryTotal) {
+    const found = new Set<string>();
+    let reportedTotal: number | undefined;
+    do {
+      const { items: [page] } = await requestOracle(api, "recruitingCEJobRequisitions", {
+        expand: "requisitionList",
+        finder: `findReqs;siteNumber=${site.number},keyword=${query},limit=${pageSize},offset=${found.size}`
+      }, searchResponse);
+      reportedTotal ??= page.TotalJobsCount;
+      if (page.TotalJobsCount !== reportedTotal) {
         throw new Error("Oracle HCM search TotalJobsCount changed during pagination");
       }
-      queryTotal = result.TotalJobsCount;
-      const expectedPageSize = Math.min(pageSize, Math.max(0, result.TotalJobsCount - page * pageSize));
-      if (result.requisitionList.length !== expectedPageSize) {
+      if (page.requisitionList.length !== Math.min(pageSize, reportedTotal - found.size)) {
         throw new Error("Oracle HCM search result count did not match TotalJobsCount");
       }
-      for (const raw of result.requisitionList) {
-        if (!isRequisition(raw)) throw new Error("Oracle HCM search included a malformed requisition");
-        if (queryIds.has(raw.Id)) {
-          throw new Error(`Oracle HCM query ${query} repeated requisition ${raw.Id}`);
-        }
-        queryIds.add(raw.Id);
-        ids.add(raw.Id);
-        if (ids.size > maxDetails) {
-          throw new Error(`Oracle HCM exceeded the ${maxDetails} detail result bound`);
-        }
+      for (const { Id: id } of page.requisitionList) {
+        addUnique(found, id);
+        ids.add(id);
       }
-      if ((page + 1) * pageSize >= result.TotalJobsCount) {
-        if (queryIds.size !== result.TotalJobsCount) {
-          throw new Error(`Oracle HCM query ${query} unique result count did not match TotalJobsCount`);
-        }
-        break;
-      }
-      if (page === maxPages - 1) {
-        throw new Error(`Oracle HCM query ${query} exceeded the ${pageSize * maxPages} result bound`);
-      }
-    }
+      if (ids.size > maxDetails) throw new Error(`Oracle HCM exceeded the ${maxDetails} detail result bound`);
+    } while (found.size < reportedTotal);
   }
-  const jobs: Job[] = [];
-  for (const id of ids) {
-    const detailUrl = new URL(`${apiBaseUrl}/recruitingCEJobRequisitionDetails`);
-    detailUrl.searchParams.set("onlyData", "true");
-    detailUrl.searchParams.set("finder", `ById;Id=${id}`);
-    const payload = await requestItems(detailUrl, deadline, { allowMissing: true });
+  return ids;
+}
+
+function addUnique(found: Set<string>, id: string) {
+  if (found.has(id)) throw new Error(`Oracle HCM search repeated requisition ${id}`);
+  found.add(id);
+}
+
+async function fetchRequisition(api: Api, id: string) {
+  const schema = z.object({ items: z.array(z.unknown()) });
+  try {
+    const { items } = await requestOracle(
+      api, "recruitingCEJobRequisitionDetails", { finder: `ById;Id=${id}` }, schema
+    );
+    const listed = items.map((item) => listedRequisition.safeParse(item).data).find((item) => item?.Id === id);
+    if (!listed) throw new Error(`Oracle HCM missing detail for ${id}`);
+    const parsed = openRequisition.safeParse(listed);
+    if (parsed.success) return parsed.data;
+    const [issue] = parsed.error.issues;
+    throw new Error(`Oracle HCM invalid ${issue?.path.join(".")}: ${issue?.message} for ${id}`);
+  } catch (error) {
     // A requisition can close between search and detail requests.
-    if (payload === null) continue;
-    const detail = payload.find((item) => isRequisition(item) && item.Id === id);
-    if (!isRequisition(detail)) throw new Error(`Oracle HCM missing detail for ${id}`);
-    const job = normalizeOracleRequisition(detail, fetchedAt);
-    if (job) jobs.push(job);
+    if (error instanceof HttpError && [404, 410].includes(error.status)) return undefined;
+    throw error;
   }
-  return jobs;
 }
 
-async function requestItems(url: URL, deadline: number, { allowMissing = false } = {}): Promise<unknown[] | null> {
-  const remainingMs = deadline - Date.now();
-  if (remainingMs <= 0) throw new Error("Oracle HCM exceeded the 60 second provider deadline");
-  const response = await fetch(url, {
-    headers: { accept: "application/json", "accept-language": "en-US" },
-    signal: AbortSignal.timeout(Math.min(20_000, remainingMs))
-  });
-  if (Date.now() >= deadline) throw new Error("Oracle HCM exceeded the 60 second provider deadline");
-  if (allowMissing && (response.status === 404 || response.status === 410)) return null;
-  if (!response.ok) throw new Error(`Oracle HCM request failed: ${response.status}`);
-  const body: unknown = await response.json();
-  if (Date.now() >= deadline) throw new Error("Oracle HCM exceeded the 60 second provider deadline");
-  if (!isRecord(body) || !Array.isArray(body.items)) {
-    throw new Error("Oracle HCM response did not include items");
-  }
-  return body.items;
-}
-
-function normalizeOracleRequisition(raw: OracleRequisition, fetchedAt: Date): Job | null {
-  const optionalTextFields = [
-    "ExternalPostedStartDate", "ExternalPostedEndDate", "ExternalDescriptionStr",
-    "ExternalResponsibilitiesStr", "ExternalQualificationsStr", "PrimaryLocation",
-    "WorkplaceType", "JobSchedule"
-  ] as const;
-  for (const field of optionalTextFields) {
-    if (raw[field] != null && typeof raw[field] !== "string") {
-      const label = field === "ExternalPostedEndDate" ? "closing date" : field;
-      throw new Error(`Oracle HCM invalid ${label} for ${raw.Id}`);
-    }
-  }
-  const postingDate = raw.ExternalPostedStartDate?.trim();
-  const postedAt = parseStrictIsoDate(postingDate);
-  if (!postedAt) throw new Error(`Oracle HCM invalid posting date for ${raw.Id}`);
-  const closingDate = raw.ExternalPostedEndDate?.trim();
-  const parsedClosingDate = parseStrictIsoDate(closingDate);
-  if (closingDate && !parsedClosingDate) {
-    throw new Error(`Oracle HCM invalid closing date for ${raw.Id}`);
-  }
-  // Date-only deadlines include the employer's full closing day.
-  const closesAt = parsedClosingDate && /^\d{4}-\d{2}-\d{2}$/.test(closingDate ?? "")
-    ? new Date(new Date(parsedClosingDate).getTime() + 86_400_000 - 1).toISOString()
-    : parsedClosingDate;
+function toOracleJob(raw: Requisition, fetchedAt: Date) {
   const description = [raw.ExternalDescriptionStr, raw.ExternalResponsibilitiesStr, raw.ExternalQualificationsStr]
-    .map((value) => typeof value === "string" ? stripHtml(value).trim() : "").filter(Boolean).join("\n\n");
-  // Never manufacture publication dates or replace unavailable employer details with search snippets.
+    .map((value) => stripHtml(value ?? "").trim()).filter(Boolean).join("\n\n");
+  // Never replace unavailable employer details with search snippets.
   if (!description) throw new Error(`Oracle HCM missing description for ${raw.Id}`);
+  const postedAt = raw.ExternalPostedStartDate;
   if (new Date(postedAt) > fetchedAt) return null;
-  const staleDays = getJobStaleDays();
-  const freshnessEnd = addDays(new Date(postedAt), staleDays).toISOString();
-  const staleAfter = closesAt && closesAt < freshnessEnd ? closesAt : freshnessEnd;
-  if (new Date(staleAfter) <= fetchedAt) return null;
-  const sourceUrl = new URL(`/hcmUI/CandidateExperience/en/sites/${site.number}/job/${encodeURIComponent(raw.Id)}`, publicOrigin).toString();
-  const workplace: Workplace | undefined = raw.WorkplaceType === "Hybrid" ? "Hybrid"
-    : raw.WorkplaceType === "Remote" ? "Remote"
-    : raw.WorkplaceType === "On-site" ? "On-site" : undefined;
-  const job = toEndpointJob({
+  const sourceUrl = `${publicOrigin}/hcmUI/CandidateExperience/en/sites/${site.number}/job/${raw.Id}`;
+  return toEmployerJob({
     id: buildStableJobId("oraclehcm", site.number, raw.Id, sourceUrl),
-    title: cleanText(raw.Title),
+    title: raw.Title,
     company: site.company,
-    location: cleanText(raw.PrimaryLocation),
-    workplace,
+    location: raw.PrimaryLocation ?? undefined,
+    workplace: parseWorkplace(raw.WorkplaceType),
     postedAt,
     fetchedAt,
-    staleAfter,
     source: "Oracle HCM",
     sourceUrl,
-    applyUrl: sourceUrl,
     attributionLabel: site.company,
     termsProfile: "public-api",
     description,
     descriptionFormat: "text",
     employmentType: normalizeEmploymentTypeLabel(raw.JobSchedule)
-  });
-  // Preserve the actual closing timestamp independently of feed freshness.
-  return job ? { ...job, ...(closesAt ? { expiresAt: closesAt } : {}) } : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object";
-}
-
-function isRequisition(value: unknown): value is OracleRequisition {
-  return isRecord(value) && typeof value.Id === "string" && /^\d+$/.test(value.Id)
-    && typeof value.Title === "string" && Boolean(value.Title.trim());
+  }, new Date(postedAt), raw.ExternalPostedEndDate);
 }
