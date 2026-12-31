@@ -1,40 +1,25 @@
 "use client";
 
+import { BriefcaseBusiness, ExternalLink, GitCompareArrows, MapPin } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 
 import { getJobPath } from "@/app/site-metadata";
 import { ApplyLink } from "@/components/apply-link";
-import {
-  BriefcaseBusiness,
-  Clock3,
-  ExternalLink,
-  GitCompareArrows,
-  MapPin
-} from "lucide-react";
-
-import { salaryLabelWithCurrency } from "@/lib/currency";
-import { cardSourceLabels, isBoilerplateListingText, presentSummary } from "@/lib/listing-copy";
-import { formatPostedDate, getCardPostedLabel } from "@/lib/jobs";
-import { getJobWorkplace } from "@/lib/workplace";
+import { PostedDate, SourceLabels } from "@/components/job-labels";
+import { SaveButton } from "@/components/save-button";
 import type { BoardListing } from "@/lib/board-page";
+import { salaryLabelWithCurrency } from "@/lib/currency";
 import { presentSalary } from "@/lib/job-trust";
+import { isBoilerplateListingText, presentSummary } from "@/lib/listing-copy";
+import { getJobWorkplace } from "@/lib/workplace";
 
 import { ToolChips } from "./tool-chips";
 import { VisaSponsorship } from "./visa-sponsorship";
 
 const cardToolLimit = 4;
 
-export function JobCard({
-  compareDisabled,
-  isCompared,
-  isSaved = false,
-  isViewed = false,
-  job,
-  onToggleComparison,
-  onToggleSaved,
-  query
-}: {
+type JobCardProps = {
   compareDisabled: boolean;
   isCompared: boolean;
   isSaved?: boolean;
@@ -43,32 +28,23 @@ export function JobCard({
   onToggleComparison: (job: BoardListing) => void;
   onToggleSaved?: (job: BoardListing) => void;
   query: string;
-}) {
-  const presentation = presentJobCard(job);
+};
+
+export function JobCard(props: JobCardProps) {
+  const { isViewed, job, query } = props;
   const salary = presentSalary(job);
-  const salaryLabel = salary ? salaryLabelWithCurrency(salary) : "";
+  const salaryLabel = salary && salaryLabelWithCurrency(salary);
+  const summary = isBoilerplateListingText(job.summary) ? "" : presentSummary(job.summary);
 
   return (
     <article className="job-card" id={`job-${job.id}`}>
       <div className="job-card-top">
         <span className="job-card-pills">
-          {presentation.sourceLabels.badge ? <span className="source-pill">{presentation.sourceLabels.badge}</span> : null}
-          {presentation.sourceLabels.detail ? (
-            <span className="attribution-label" title={presentation.sourceLabels.detail}>
-              {presentation.sourceLabels.detail}
-            </span>
-          ) : null}
+          <SourceLabels job={job} />
           {isViewed ? <span className="viewed-pill">Viewed</span> : null}
-          {presentation.language ? <span className="language-pill">{presentation.language}</span> : null}
+          {job.language ? <span className="language-pill">{job.language}</span> : null}
         </span>
-        {presentation.postedKnown ? (
-          <time className="posted-pill" dateTime={job.postedAt} title={formatPostedDate(job.postedAt)}>
-            <Clock3 size={15} aria-hidden="true" />
-            {presentation.postedLabel}
-          </time>
-        ) : (
-          <span className="posted-pill">{presentation.postedLabel}</span>
-        )}
+        <PostedDate className="posted-pill" iconSize={15} job={job} />
       </div>
 
       <div className="job-main">
@@ -91,9 +67,9 @@ export function JobCard({
         </div>
       </div>
 
-      {presentation.displaySummary ? (
+      {summary ? (
         <p className="summary">
-          <HighlightedText query={query} text={presentation.displaySummary} />
+          <HighlightedText query={query} text={summary} />
         </p>
       ) : null}
 
@@ -110,14 +86,7 @@ export function JobCard({
         <ToolChips platforms={[]} tools={job.tools} limit={cardToolLimit} />
       </div>
 
-      <JobCardActions
-        compareDisabled={compareDisabled}
-        isCompared={isCompared}
-        isSaved={isSaved}
-        job={job}
-        onToggleComparison={onToggleComparison}
-        onToggleSaved={onToggleSaved}
-      />
+      <JobCardActions {...props} />
     </article>
   );
 }
@@ -125,22 +94,15 @@ export function JobCard({
 function JobCardActions({
   compareDisabled,
   isCompared,
-  isSaved,
+  isSaved = false,
   job,
   onToggleComparison,
   onToggleSaved
-}: {
-  compareDisabled: boolean;
-  isCompared: boolean;
-  isSaved: boolean;
-  job: BoardListing;
-  onToggleComparison: (job: BoardListing) => void;
-  onToggleSaved?: (job: BoardListing) => void;
-}) {
+}: JobCardProps) {
   return (
     <div className="job-actions">
       <button
-        aria-pressed={isCompared ? "true" : "false"}
+        aria-pressed={isCompared}
         className={`action-button compare-button${isCompared ? " is-active" : ""}`}
         disabled={compareDisabled}
         type="button"
@@ -149,16 +111,7 @@ function JobCardActions({
         <GitCompareArrows size={16} aria-hidden="true" />
         {isCompared ? "Selected" : "Compare"}
       </button>
-      {onToggleSaved ? (
-        <button
-          aria-pressed={isSaved ? "true" : "false"}
-          className={`action-button save-button${isSaved ? " is-active" : ""}`}
-          type="button"
-          onClick={() => onToggleSaved(job)}
-        >
-          {isSaved ? "Saved" : "Save"}
-        </button>
-      ) : null}
+      {onToggleSaved ? <SaveButton isSaved={isSaved} onClick={() => onToggleSaved(job)} /> : null}
       {job.applyUrl ? (
         <ApplyLink className="apply-link" href={job.applyUrl} placement="board">
           Apply
@@ -174,59 +127,15 @@ function JobCardActions({
   );
 }
 
-type HighlightPart = {
-  isMatch: boolean;
-  text: string;
-};
-
-function presentJobCard(job: BoardListing) {
-  const postedLabel = getCardPostedLabel(job);
-
-  return {
-    displaySummary: isBoilerplateListingText(job.summary) ? "" : presentSummary(job.summary),
-    language: job.language,
-    postedKnown: postedLabel !== "Date unknown",
-    postedLabel,
-    sourceLabels: cardSourceLabels(job.source, job.attributionLabel)
-  };
-}
-
 function HighlightedText({ query, text }: { query: string; text: string }) {
-  return getHighlightParts(text, query).map((part, index) =>
-    part.isMatch ? (
-      <mark className="search-hit" key={part.text + index}>
-        {part.text}
-      </mark>
-    ) : (
-      <Fragment key={part.text + index}>{part.text}</Fragment>
-    )
+  const phrase = query.trim();
+  if (phrase.length < 2) return text;
+
+  // The capture group keeps each match in the split result.
+  const pattern = new RegExp(`(${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
+  return text.split(pattern).map((part, index) =>
+    part.toLowerCase() === phrase.toLowerCase()
+      ? <mark className="search-hit" key={index}>{part}</mark>
+      : <Fragment key={index}>{part}</Fragment>
   );
-}
-
-function getHighlightParts(text: string, query: string): HighlightPart[] {
-  const normalizedQuery = query.trim();
-
-  if (normalizedQuery.length < 2) {
-    return [{ isMatch: false, text }];
-  }
-
-  const pattern = new RegExp(`(${escapeRegExp(normalizedQuery)})`, "ig");
-  const parts = text.split(pattern);
-
-  const highlightedParts: HighlightPart[] = [];
-
-  for (const part of parts) {
-    if (!part) continue;
-
-    highlightedParts.push({
-      isMatch: part.toLowerCase() === normalizedQuery.toLowerCase(),
-      text: part
-    });
-  }
-
-  return highlightedParts;
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

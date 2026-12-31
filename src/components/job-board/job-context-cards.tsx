@@ -1,5 +1,6 @@
 import { CheckCircle2, Database, ExternalLink } from "lucide-react";
 
+import { parseHttpUrl } from "@/components/http-url";
 import { formatUpdatedAt } from "@/lib/jobs";
 import type { Job } from "@/types/job";
 
@@ -8,7 +9,8 @@ import { ToolChips } from "./tool-chips";
 // Adapted from Beautiful UI's Context Cards primitive.
 // https://www.beautifului.dev/#context-cards
 export function JobContextCards({ job }: { job: Job }) {
-  const sourceUrl = getSafeExternalUrl(job.sourceUrl);
+  const sourceUrl = parseHttpUrl(job.sourceUrl);
+  const stackSize = job.platforms.length + job.tools.length;
 
   return (
     <section className="job-context" aria-labelledby="job-context-heading">
@@ -53,33 +55,22 @@ export function JobContextCards({ job }: { job: Job }) {
           </div>
         </dl>
         {sourceUrl ? (
-          <a href={sourceUrl} rel="noopener noreferrer" target="_blank">
+          <a href={sourceUrl.toString()} rel="noopener noreferrer" target="_blank">
             View source listing
             <ExternalLink size={14} aria-hidden="true" />
           </a>
         ) : null}
       </article>
 
-      {job.platforms.length + job.tools.length > 0 ? (
+      {stackSize > 0 ? (
         <article className="job-context-card job-context-card--stack">
           <header>
             <h3>Detected stack</h3>
-            <strong>{job.platforms.length + job.tools.length}</strong>
+            <strong>{stackSize}</strong>
           </header>
           <ToolChips platforms={job.platforms} tools={job.tools} variant="grouped" />
         </article>
       ) : null}
     </section>
   );
-}
-
-function getSafeExternalUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
 }

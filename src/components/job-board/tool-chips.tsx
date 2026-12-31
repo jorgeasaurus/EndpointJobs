@@ -1,5 +1,7 @@
-import type { EndpointTool, Platform } from "@/types/job";
+import type { ReactNode } from "react";
+
 import { getEndpointToolLabel } from "@/lib/job-taxonomy";
+import type { EndpointTool, Platform } from "@/types/job";
 
 // Adapted from Beautiful UI's Tool Chips primitive.
 // https://www.beautifului.dev/#tool-chips
@@ -14,75 +16,64 @@ export function ToolChips({
   variant?: "compact" | "grouped";
   limit?: number;
 }) {
-  if (platforms.length === 0 && tools.length === 0) return null;
+  if (platforms.length + tools.length === 0) return null;
 
-  if (variant === "compact") {
-    const visiblePlatforms = platforms.slice(0, limit);
-    const visibleTools = tools.slice(0, Math.max(0, limit - visiblePlatforms.length));
-    const hiddenCount = platforms.length + tools.length - visiblePlatforms.length - visibleTools.length;
-    const hiddenTechnologyLabel = hiddenCount === 1 ? "technology" : "technologies";
-
+  if (variant === "grouped") {
     return (
-      <ul
-        className="tag-row tool-chips"
-        aria-label="Matched tools and platforms"
-      >
-        {visiblePlatforms.map((platform) => (
-          <li
-            aria-label={`Platform: ${platform}`}
-            className="tool-chip tool-chip--platform"
-            key={`platform-${platform}`}
-          >
-            {platform}
-          </li>
-        ))}
-        {visibleTools.map((tool) => (
-          <li
-            aria-label={`Tool: ${getEndpointToolLabel(tool)}`}
-            className="tool-chip tool-chip--tool"
-            key={`tool-${tool}`}
-          >
-            {getEndpointToolLabel(tool)}
-          </li>
-        ))}
-        {hiddenCount > 0 ? (
-          <li
-            aria-label={`${hiddenCount} additional ${hiddenTechnologyLabel}; open job details to view`}
-            className="tool-chip tool-chip--more"
-          >
-            +{hiddenCount} more
-          </li>
-        ) : null}
-      </ul>
+      <div className="tool-chip-groups">
+        <ChipGroup title="Platforms" variant="platform" labels={platforms} />
+        <ChipGroup title="Tools" variant="tool" labels={tools.map(getEndpointToolLabel)} />
+      </div>
     );
   }
 
+  const visiblePlatforms = platforms.slice(0, limit);
+  const visibleTools = tools.slice(0, limit - visiblePlatforms.length);
   return (
-    <div className="tool-chip-groups">
-      {platforms.length > 0 ? (
-        <section>
-          <h4>Platforms</h4>
-          <div className="tool-chips">
-            {platforms.map((platform) => (
-              <span className="tool-chip tool-chip--platform" key={platform}>
-                {platform}
-              </span>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      {tools.length > 0 ? (
-        <section>
-          <h4>Tools</h4>
-          <div className="tool-chips">
-            {tools.map((tool) => (
-              <span className="tool-chip tool-chip--tool" key={tool}>
-                {getEndpointToolLabel(tool)}
-              </span>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
+    <ul className="tag-row tool-chips" aria-label="Matched tools and platforms">
+      <PlatformChips platforms={visiblePlatforms} />
+      <EndpointToolChips tools={visibleTools} />
+      <HiddenChips
+        count={platforms.length + tools.length - visiblePlatforms.length - visibleTools.length}
+        hint="; open job details to view"
+      />
+    </ul>
   );
+}
+
+function ChipGroup({ labels, title, variant }: { labels: readonly string[]; title: string; variant: string }) {
+  if (labels.length === 0) return null;
+  return (
+    <section>
+      <h4>{title}</h4>
+      <div className="tool-chips">
+        {labels.map((label) => (
+          <span className={`tool-chip tool-chip--${variant}`} key={label}>{label}</span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function PlatformChips({ platforms }: { platforms: readonly Platform[] }) {
+  return platforms.map((platform) => (
+    <Chip key={platform} label={`Platform: ${platform}`} variant="platform">{platform}</Chip>
+  ));
+}
+
+export function EndpointToolChips({ tools }: { tools: readonly EndpointTool[] }) {
+  return tools.map((tool) => {
+    const label = getEndpointToolLabel(tool);
+    return <Chip key={tool} label={`Tool: ${label}`} variant="tool">{label}</Chip>;
+  });
+}
+
+export function HiddenChips({ count, hint = "" }: { count: number; hint?: string }) {
+  if (count === 0) return null;
+  const noun = count === 1 ? "technology" : "technologies";
+  return <Chip label={`${count} additional ${noun}${hint}`} variant="more">+{count} more</Chip>;
+}
+
+function Chip({ children, label, variant }: { children: ReactNode; label: string; variant: string }) {
+  return <li aria-label={label} className={`tool-chip tool-chip--${variant}`}>{children}</li>;
 }

@@ -1,20 +1,10 @@
 "use client";
 
 import { useRecordJobView, useSavedJob } from "@/components/job-board/use-account-board";
+import { SaveButton } from "@/components/save-button";
 
 export function JobAccountActions({ jobId }: { jobId: string }) {
   useRecordJobView(jobId);
-  const saved = useSavedJob(jobId);
-  if (!saved.signedIn) return null;
-
-  return (
-    <button
-      aria-pressed={saved.saved ? "true" : "false"}
-      className={`action-button save-button${saved.saved ? " is-active" : ""}`}
-      type="button"
-      onClick={() => void saved.toggle()}
-    >
-      {saved.saved ? "Saved" : "Save"}
-    </button>
-  );
+  const { saved, signedIn, toggle } = useSavedJob(jobId);
+  return signedIn ? <SaveButton isSaved={saved} onClick={() => void toggle()} /> : null;
 }
