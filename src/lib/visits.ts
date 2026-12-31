@@ -1,5 +1,4 @@
-import { z } from "zod";
-
+import { fieldsOf } from "@/lib/json";
 import { isKnownCrawler } from "@/lib/known-crawler";
 
 // Kept apart from other sites' keys, so several projects can share one database.
@@ -9,9 +8,6 @@ const automatedBrowser = /HeadlessChrome|Lighthouse/;
 
 type VisitStore = { key: string; token: string; url: string };
 type Environment = Record<string, string | undefined>;
-
-// A key that was never written reads as null.
-const storeAnswer = z.object({ result: z.unknown().transform((result) => Number(result ?? 0)) });
 
 /** Reads the variables that Vercel's Upstash Redis integration adds, under either of its names. */
 export function resolveVisitStore(env: Environment = process.env): VisitStore | null {
@@ -41,7 +37,9 @@ export async function runVisitCommand(command: "get" | "incr", store: VisitStore
   });
   if (!response.ok) throw new Error(`visit store responded with HTTP ${response.status}`);
 
-  const { result: count } = storeAnswer.parse(await response.json());
+  const answer = fieldsOf(await response.json());
+  // A key that was never written reads as null.
+  const count = answer ? Number(answer.result ?? 0) : Number.NaN;
   if (!Number.isSafeInteger(count) || count < 0) throw new Error("visit store returned an invalid count");
   return count;
 }
