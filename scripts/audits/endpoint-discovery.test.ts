@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deriveTools, inferRoleFamily, isEndpointRelevant, normalizeSearchText } from "../job-refresh/shared";
+import { deriveMatchReasons, derivePlatforms, deriveTools, inferRoleFamily, isEndpointRelevant, normalizeSearchText } from "../job-refresh/shared";
 import { endpointToolDefinitions, identifiesEndpointRole, managementTools } from "../../src/lib/job-taxonomy";
 
 function matches(title: string, description: string) {
@@ -55,4 +55,26 @@ test("corporate endpoint security titles take precedence over Windows platform e
   for (const title of ["Staff Corporate Security Engineer", "Security Engineer, Corp IT"]) {
     assert.equal(inferRoleFamily(normalizeSearchText(`${title} Manage Windows devices with Jamf and Intune`), ["Jamf", "Intune"], ["Windows"]), "Endpoint Security");
   }
+});
+
+test("a posting that names no platform is not given one", () => {
+  const text = normalizeSearchText("Endpoint Engineer Own endpoint lifecycle and device management.");
+  const platforms = derivePlatforms(text);
+
+  assert.deepEqual(platforms, []);
+  assert.deepEqual(deriveMatchReasons(text, [], platforms), ["Endpoint engineering", "Device management"]);
+  assert.deepEqual(deriveMatchReasons("", [], []), ["Endpoint role"]);
+  assert.deepEqual(derivePlatforms(normalizeSearchText("Manage Windows and macOS endpoints")), ["macOS", "Windows"]);
+});
+
+test("the role family is Endpoint Engineering unless the posting says otherwise", () => {
+  const familyOf = (value: string) => {
+    const text = normalizeSearchText(value);
+    return inferRoleFamily(text, deriveTools(text), derivePlatforms(text));
+  };
+
+  assert.equal(familyOf("Endpoint Engineer Own endpoint lifecycle with Intune."), "Endpoint Engineering");
+  assert.equal(familyOf("Endpoint Engineer Manage Windows devices."), "Windows Platform");
+  assert.equal(familyOf("Endpoint Engineer Manage macOS devices."), "macOS Platform");
+  assert.equal(familyOf("Endpoint Engineer Run the Jamf tenant."), "macOS Platform");
 });
