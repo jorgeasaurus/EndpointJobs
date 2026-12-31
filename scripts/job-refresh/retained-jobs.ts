@@ -3,27 +3,20 @@ import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import type { Job, JobsFeed } from "../../src/types/job";
 import { validateFeed } from "./feed-safety";
 
-export function getValidatedPreviousSerpApiJobs(feed: JobsFeed) {
-  return getValidatedPreviousSourceJobs(feed, serpApiJobSourceName);
-}
-
 export function getValidatedPreviousSourceJobs(feed: JobsFeed, source: string) {
+  // A feed read from disk is only checked as far as its job list, so an entry can still be null.
   const jobs = feed.jobs.filter((job) => job?.source === source);
   validateFeed({ ...feed, jobs });
+  // validateFeed only checks that a URL is present. Workday matches its text.
+  for (const { id, sourceUrl } of jobs) {
+    if (typeof sourceUrl !== "string") throw new Error(`Job ${id} has a malformed sourceUrl`);
+  }
   return jobs;
 }
 
-export function mergeRetainedSerpApiJobs(
-  currentJobs: Job[],
-  previousJobs: Job[],
-  now: Date
-) {
-  const currentJobIds = new Set(currentJobs.map((job) => job.id));
-  const retainedJobs = previousJobs.filter((job) => (
-    job.source === serpApiJobSourceName &&
-    !currentJobIds.has(job.id) &&
-    !isSourceFreshnessExpired(job, now)
-  ));
-
-  return [...currentJobs, ...retainedJobs];
+export function mergeRetainedSerpApiJobs(currentJobs: Job[], previousJobs: Job[], now: Date) {
+  const currentJobIds = new Set(currentJobs.map(({ id }) => id));
+  return [...currentJobs, ...previousJobs.filter((job) => (
+    job.source === serpApiJobSourceName && !currentJobIds.has(job.id) && !isSourceFreshnessExpired(job, now)
+  ))];
 }
