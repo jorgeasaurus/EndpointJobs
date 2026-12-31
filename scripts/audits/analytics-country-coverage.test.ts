@@ -4,6 +4,10 @@ import test from "node:test";
 import { inferLocationCurrency } from "../../src/lib/job-trust";
 import { resolveJobMapLocation } from "../../src/lib/map-location";
 import { inferAddressCountry, remoteApplicantCountries } from "../../src/lib/rich-result-schema";
+import {
+  formatQualifiedCountry,
+  qualifyLocationForCountry
+} from "../job-refresh/country-location";
 import { partitionJobCountryCodes } from "../job-refresh/high-volume-countries";
 import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
 import { prioritizeRapidApiCountryCodes } from "../job-refresh/providers/rapidapi-daily-jobs";
@@ -230,8 +234,38 @@ test("Map pins, country inference, and currencies handle new markets without US 
 
   assert.equal(inferAddressCountry(makeJob({ location: "New England, MA", mapLocation: undefined })), "US");
   assert.equal(inferAddressCountry(makeJob({ location: "Sydney, New South Wales, Australia", mapLocation: undefined })), "AU");
+  assert.equal(inferLocationCurrency("London, SE"), undefined);
+  assert.equal(inferLocationCurrency("London SE"), undefined);
+  assert.equal(resolveJobMapLocation("London, Canada")?.label, "London, Canada");
+  assert.equal(resolveJobMapLocation("Waterloo, Canada")?.label, "Waterloo, Canada");
+  assert.equal(resolveJobMapLocation("Christchurch, New Zealand")?.label, "Christchurch, New Zealand");
+  assert.equal(resolveJobMapLocation("Christchurch, UK"), undefined);
+  assert.equal(resolveJobMapLocation("Christchurch, England"), undefined);
+  assert.equal(resolveJobMapLocation("Christchurch, Dorset"), undefined);
+  assert.equal(resolveJobMapLocation("Brampton, Ontario, Canada")?.label, "Mississauga, Canada");
+  assert.equal(resolveJobMapLocation("Brampton, UK"), undefined);
+  assert.equal(resolveJobMapLocation("Brampton, Cumbria"), undefined);
   assert.deepEqual(
     remoteApplicantCountries(makeJob({ location: "Remote - Netherlands; Poland; Sweden", workplace: "Remote" })),
     ["NL", "PL", "SE"]
   );
+});
+
+test("Country qualification expands Canadian CA and newly added ISO codes without rewriting California", () => {
+  assert.equal(formatQualifiedCountry("ca"), "Canada");
+  assert.equal(formatQualifiedCountry("se"), "Sweden");
+  assert.equal(formatQualifiedCountry("gb"), "United Kingdom");
+  assert.equal(formatQualifiedCountry("nl"), "Netherlands");
+  assert.equal(qualifyLocationForCountry("Toronto, Ontario, CA", "CA"), "Toronto, Ontario, Canada");
+  assert.equal(qualifyLocationForCountry("Toronto, ON, CA", "CA"), "Toronto, ON, Canada");
+  assert.equal(qualifyLocationForCountry("Toronto, CA", "CA"), "Toronto, Canada");
+  assert.equal(qualifyLocationForCountry("CA", "CA"), "Canada");
+  assert.equal(qualifyLocationForCountry("San Jose, CA", "CA"), "San Jose, CA");
+  assert.equal(qualifyLocationForCountry("Irvine, CA", "CA"), "Irvine, CA");
+  assert.equal(qualifyLocationForCountry("Toronto, ON, CA; Austin, TX", "CA"), "Toronto, ON, Canada; Austin, TX");
+
+  const torontoLoc = qualifyLocationForCountry("Toronto, Ontario, CA", "CA");
+  assert.equal(resolveJobMapLocation(torontoLoc)?.label, "Toronto, Canada");
+  assert.equal(inferAddressCountry(makeJob({ location: torontoLoc, mapLocation: resolveJobMapLocation(torontoLoc) })), "CA");
+  assert.equal(inferLocationCurrency(torontoLoc), "CAD");
 });

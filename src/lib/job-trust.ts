@@ -62,7 +62,6 @@ const countryCodeCurrencies = new Map<string, string>([
   ["ch", "CHF"],
   ["au", "AUD"],
   ["dk", "DKK"],
-  ["se", "SEK"],
   ["mx", "MXN"],
   ["br", "BRL"],
   ["pl", "PLN"],

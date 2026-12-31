@@ -6,15 +6,23 @@ import { resolveJobMapLocation } from "./map-location";
 import { cleanText } from "./shared";
 
 type CountryQualifier = {
-  code: "in" | "sg";
-  currency: "INR" | "SGD";
-  isoCode: "IN" | "SG";
-  label: "India" | "Singapore";
+  code: "ca" | "in" | "sg";
+  currency: "CAD" | "INR" | "SGD";
+  isoCode: "CA" | "IN" | "SG";
+  label: "Canada" | "India" | "Singapore";
   pattern: RegExp;
   trailingCode: RegExp;
 };
 
-const countryQualifiers: Record<"in" | "sg", CountryQualifier> = {
+const countryQualifiers: Record<"ca" | "in" | "sg", CountryQualifier> = {
+  ca: {
+    code: "ca",
+    currency: "CAD",
+    isoCode: "CA",
+    label: "Canada",
+    pattern: /\bcanada\b/i,
+    trailingCode: /(?:,\s*[Cc][Aa]|\s+CA)$/
+  },
   in: {
     code: "in",
     currency: "INR",
@@ -32,6 +40,46 @@ const countryQualifiers: Record<"in" | "sg", CountryQualifier> = {
     trailingCode: /(?:,\s*[Ss][Gg]|\s+SG)$/
   }
 };
+
+const expandedCountryLabels: Record<string, string> = {
+  at: "Austria",
+  au: "Australia",
+  be: "Belgium",
+  ca: "Canada",
+  dk: "Denmark",
+  fi: "Finland",
+  gb: "United Kingdom",
+  ie: "Ireland",
+  in: "India",
+  nl: "Netherlands",
+  no: "Norway",
+  nz: "New Zealand",
+  pl: "Poland",
+  pt: "Portugal",
+  se: "Sweden",
+  sg: "Singapore",
+  za: "South Africa"
+};
+
+const canadianRegionCodes = new Set([
+  "ab", "bc", "mb", "nb", "nl", "ns", "nt", "nu", "on", "pe", "qc", "sk", "yt"
+]);
+
+const canadianRegionNames = new Set([
+  "alberta", "british columbia", "manitoba", "new brunswick",
+  "newfoundland", "newfoundland and labrador", "northwest territories",
+  "nova scotia", "nunavut", "ontario", "prince edward island", "quebec",
+  "saskatchewan", "yukon"
+]);
+
+const knownCanadianPlaces = new Set([
+  ...canadianRegionNames,
+  "brampton", "burnaby", "calgary", "edmonton", "gatineau", "halifax",
+  "hamilton", "kanata", "kelowna", "kitchener", "laval", "markham",
+  "mississauga", "montreal", "oakville", "ottawa", "quebec city", "regina",
+  "richmond hill", "saskatoon", "st john s", "surrey", "toronto",
+  "vancouver", "vaughan", "victoria", "waterloo", "winnipeg"
+]);
 
 // ISO 3166-2:IN state/UT codes (plus legacy OR and UK for Uttarakhand) that can
 // appear in Indian locations and collide with US state or ISO country codes.
@@ -60,6 +108,7 @@ const knownIndianPlaces = new Set([
 
 function matchCountryQualifier(value: string | undefined): CountryQualifier | undefined {
   const normalized = cleanText(value).toLowerCase();
+  if (normalized === "ca" || normalized === "canada") return countryQualifiers.ca;
   if (normalized === "in" || normalized === "india") return countryQualifiers.in;
   if (normalized === "sg" || normalized === "singapore") return countryQualifiers.sg;
   return undefined;
@@ -81,7 +130,9 @@ export function formatQualifiedCountry(
 
   const code = cleanText(countryCode);
   const qualifier = resolveCountryQualifier(code);
-  return qualifier ? qualifier.label : code;
+  if (qualifier) return qualifier.label;
+
+  return expandedCountryLabels[code.toLowerCase()] ?? code;
 }
 
 export function joinUniqueLocationParts(parts: Array<string | undefined>) {
@@ -99,11 +150,11 @@ export function joinUniqueLocationParts(parts: Array<string | undefined>) {
   return unique.join(", ");
 }
 
-function stripTrailingIndianRegionCode(value: string) {
+function stripTrailingRegionCode(value: string, regionCodes: ReadonlySet<string>) {
   const match = value.match(/^(.*),\s*([a-z]{2})$/i);
   if (!match) return value;
   const [, prefix, code] = match;
-  if (!indianRegionCodes.has(code.toLowerCase())) return value;
+  if (!regionCodes.has(code.toLowerCase())) return value;
   const trimmedPrefix = cleanText(prefix);
   return trimmedPrefix || value;
 }
@@ -126,6 +177,29 @@ function canRewriteIndiaTrailingCode(withoutCode: string) {
   return Boolean(mapped && countryQualifiers.in.pattern.test(mapped.label));
 }
 
+function canRewriteCanadaTrailingCode(withoutCode: string) {
+  const parts = withoutCode.split(",").map(cleanText).filter(Boolean);
+  if (parts.length === 0) return false;
+
+  if (parts.length >= 2) {
+    const hasUsMarker = parts.some((part) => {
+      const folded = foldTokens(part);
+      return /\b(?:county|parish)\b/i.test(part) || isExplicitUsStateName(folded);
+    });
+    if (hasUsMarker) return false;
+    return parts.some((part) => {
+      const folded = foldTokens(part);
+      return canadianRegionCodes.has(folded) || canadianRegionNames.has(folded) || knownCanadianPlaces.has(folded);
+    });
+  }
+
+  const folded = foldTokens(withoutCode);
+  if (knownCanadianPlaces.has(folded)) return true;
+
+  const mapped = resolveJobMapLocation(withoutCode);
+  return Boolean(mapped && countryQualifiers.ca.pattern.test(mapped.label));
+}
+
 function conflictsWithTargetCountry(
   segment: string,
   withoutCode: string,
@@ -145,9 +219,15 @@ function conflictsWithTargetCountry(
     return true;
   }
 
+  if (qualifier.code === "ca" && hasTrailingCode && !canRewriteCanadaTrailingCode(withoutCode)) {
+    return true;
+  }
+
   const candidateText = qualifier.code === "in"
-    ? stripTrailingIndianRegionCode(withoutCode)
-    : withoutCode;
+    ? stripTrailingRegionCode(withoutCode, indianRegionCodes)
+    : qualifier.code === "ca"
+      ? stripTrailingRegionCode(withoutCode, canadianRegionCodes)
+      : withoutCode;
 
   const inferredCountry = inferAddressCountry({ location: candidateText, mapLocation });
   if (inferredCountry && inferredCountry !== qualifier.isoCode) {

@@ -329,7 +329,20 @@ const locationCoordinates: Coordinate[] = [
     ]
   },
   { label: "Toronto, Canada", latitude: 43.6532, longitude: -79.3832, keys: ["toronto"] },
-  { label: "Mississauga, Canada", latitude: 43.589, longitude: -79.6441, keys: ["mississauga", "markham", "brampton"] },
+  {
+    label: "Mississauga, Canada",
+    latitude: 43.589,
+    longitude: -79.6441,
+    keys: [
+      "mississauga",
+      "markham on",
+      "markham ontario",
+      "markham canada",
+      "brampton on",
+      "brampton ontario",
+      "brampton canada"
+    ]
+  },
   { label: "Vancouver, Canada", latitude: 49.2827, longitude: -123.1207, keys: ["vancouver", "burnaby", "surrey bc", "richmond bc"] },
   { label: "Montreal, Canada", latitude: 45.5017, longitude: -73.5673, keys: ["montreal"] },
   { label: "Ottawa, Canada", latitude: 45.4215, longitude: -75.6972, keys: ["ottawa", "kanata"] },
@@ -620,7 +633,12 @@ const locationCoordinates: Coordinate[] = [
     longitude: 174.7762,
     keys: ["wellington new zealand", "wellington nz"]
   },
-  { label: "Christchurch, New Zealand", latitude: -43.5321, longitude: 172.6362, keys: ["christchurch"] },
+  {
+    label: "Christchurch, New Zealand",
+    latitude: -43.5321,
+    longitude: 172.6362,
+    keys: ["christchurch nz", "christchurch canterbury"]
+  },
   { label: "New Zealand", latitude: -40.9006, longitude: 174.886, keys: ["new zealand"] },
   { label: "Johannesburg, South Africa", latitude: -26.2041, longitude: 28.0473, keys: ["johannesburg", "sandton"] },
   { label: "Cape Town, South Africa", latitude: -33.9249, longitude: 18.4241, keys: ["cape town"] },
