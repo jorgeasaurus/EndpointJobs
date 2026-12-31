@@ -14,7 +14,7 @@ export type WorkdaySite = {
 };
 
 type DefaultSite = Omit<WorkdaySite, "details"> & {
-  /** Rejects the snapshot when a job's details are missing. */
+  /** Read by the audits. It means `details: "required"`. */
   fetchDetails?: true;
 };
 
@@ -119,14 +119,14 @@ export const defaultWorkdaySites: readonly DefaultSite[] = [
   ].map((site) => ({ ...site, fetchDetails: true as const }))
 ];
 
+const defaultSites = defaultWorkdaySites.map(({ fetchDetails, ...site }): WorkdaySite => (
+  { ...site, details: fetchDetails ? "required" : "preferred" }
+));
+
 /** The sites in JOB_WORKDAY_SITES ("Name|url|query;query|details", separated by ";;"), or the defaults. */
-export function getWorkdaySites(): WorkdaySite[] {
+export function getWorkdaySites(): readonly WorkdaySite[] {
   const configured = process.env.JOB_WORKDAY_SITES;
-  if (!configured) {
-    return defaultWorkdaySites.map(({ fetchDetails, ...site }) => (
-      { ...site, details: fetchDetails ? "required" : "preferred" }
-    ));
-  }
+  if (!configured) return defaultSites;
   const entries = configured.split(";;").map((entry) => entry.trim()).filter(Boolean);
   if (entries.length === 0) throw new Error("JOB_WORKDAY_SITES must include at least one site");
   return entries.map(parseSite);
@@ -142,8 +142,7 @@ function parseSite(entry: string): WorkdaySite {
 }
 
 function inheritDetails(url: string) {
-  const known = defaultWorkdaySites.find((site) => site.url === url.replace(/\/+$/, ""));
-  return known?.fetchDetails ? "required" : "preferred";
+  return defaultSites.find((site) => site.url === url.replace(/\/+$/, ""))?.details ?? "preferred";
 }
 
 function parseDetails(flag: string) {

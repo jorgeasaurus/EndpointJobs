@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { closingDate, publicationDate, timeLeft } from "../employer-snapshot";
-import { cleanText, getNonNegativeInteger, getPositiveInteger, stripHtml } from "../shared";
+import { closingDate, parseResponse, publicationDate, timeLeft } from "../employer-snapshot";
+import { cleanText, formatProviderError, getNonNegativeInteger, getPositiveInteger, stripHtml } from "../shared";
 import { required, rows, text, texts } from "../wire";
 
 export class WorkdayThrottledError extends Error {}
@@ -32,6 +32,7 @@ async function requestWorkday(url: string, init: RequestInit, deadline: number):
     switch (outcome.kind) {
       case "ok":
       case "closed":
+        timeLeft(deadline);
         return outcome;
       case "fatal":
         throw outcome.error;
@@ -56,13 +57,20 @@ async function attempt(url: string, init: RequestInit, deadline: number): Promis
   try {
     const signal = AbortSignal.timeout(Math.min(15_000, timeLeft(deadline)));
     const response = await fetch(url, { ...init, signal });
-    if (!response.ok) return classifyFailure(response);
-    const json: unknown = JSON.parse(await response.text());
-    timeLeft(deadline);
+    return response.ok ? parseBody(await response.text()) : classifyFailure(response);
+  } catch (error) {
+    return { kind: isTimeout(error) ? "transient" : "fatal", error };
+  }
+}
+
+/** A body that is not JSON is usually a bot check, which a retry can pass. */
+function parseBody(body: string): Outcome {
+  try {
+    const json: unknown = JSON.parse(body);
     return { kind: "ok", json };
   } catch (error) {
-    // A SyntaxError here is a body that is not JSON, such as a bot check.
-    return { kind: error instanceof SyntaxError || isTimeout(error) ? "transient" : "fatal", error };
+    const reason = formatProviderError(error);
+    return { kind: "transient", error: new Error(`Workday returned a non-JSON response: ${reason}`) };
   }
 }
 
@@ -87,21 +95,32 @@ function classifyFailure({ status, statusText, headers }: Response): Outcome {
   }
 }
 
-const timeoutCodes = new Set([
+const timeoutCodes = new Set<unknown>([
   "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"
 ]);
+const timeoutNames = new Set<unknown>(["ConnectTimeoutError", "HeadersTimeoutError", "BodyTimeoutError"]);
 
-/** Node wraps a connection timeout in a TypeError, sometimes with one error per attempted address. */
-function isTimeout(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error.name === "TimeoutError" || ("code" in error && timeoutCodes.has(String(error.code)))) return true;
-  return isTimeout(error.cause) || (error instanceof AggregateError && error.errors.some(isTimeout));
+/** An abort signal rejects with a TimeoutError. Node wraps the timeouts of its own client in a TypeError. */
+function isTimeout(error: unknown) {
+  if (error instanceof Error && error.name === "TimeoutError") return true;
+  return error instanceof TypeError && isTimeoutCause(error.cause, new Set());
 }
 
+/** A failed connection can hold one error per attempted address, and a cause can refer back to itself. */
+function isTimeoutCause(value: unknown, seen: Set<unknown>): boolean {
+  if (typeof value !== "object" || value === null || seen.has(value)) return false;
+  seen.add(value);
+  const { code, name, cause, errors }: { code?: unknown; name?: unknown; cause?: unknown; errors?: unknown } = value;
+  const nested: unknown[] = Array.isArray(errors) ? [cause, ...errors] : [cause];
+  return timeoutCodes.has(code) || timeoutNames.has(name) || nested.some((entry) => isTimeoutCause(entry, seen));
+}
+
+/** Blank means no retries. Anything but a list of milliseconds means the default. */
 function getThrottleDelays() {
-  const configured = process.env.JOB_WORKDAY_THROTTLE_DELAYS_MS?.trim() ?? "invalid";
-  const delays = /^(?:\d+(?:\s*,\s*\d+)*)?$/.test(configured) ? configured : "5000,15000,30000";
-  return delays.split(",").filter(Boolean).map(Number);
+  const configured = process.env.JOB_WORKDAY_THROTTLE_DELAYS_MS?.trim();
+  if (configured === "") return [];
+  const delays = configured?.split(",").map((delay) => delay.trim());
+  return delays?.every((delay) => /^\d+$/.test(delay)) ? delays.map(Number) : [5_000, 15_000, 30_000];
 }
 
 function getTransientDelays() {
@@ -114,7 +133,7 @@ function getTransientDelays() {
 function parseRetryAfter(header: string | null) {
   if (!header) return undefined;
   const seconds = Number(header);
-  const delayMs = Number.isNaN(seconds) ? Date.parse(header) - Date.now() : seconds * 1_000;
+  const delayMs = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(header) - Date.now();
   return Number.isNaN(delayMs) ? undefined : Math.min(Math.max(delayMs, 0), 30_000);
 }
 
@@ -175,13 +194,6 @@ const requestHeaders = {
   "user-agent": "Mozilla/5.0"
 };
 
-function parseResponse<Schema extends z.ZodType>(schema: Schema, json: unknown): z.output<Schema> {
-  const parsed = schema.safeParse(json);
-  if (parsed.success) return parsed.data;
-  const [issue] = parsed.error.issues;
-  throw new TypeError(`Workday response was malformed at ${issue?.path.join(".") || "root"}: ${issue?.message}`);
-}
-
 async function searchPage(siteUrl: string, query: string, offset: number, deadline: number) {
   const { origin } = new URL(siteUrl);
   const limit = getPositiveInteger(process.env.JOB_WORKDAY_RESULTS_PER_QUERY, 10);
@@ -191,7 +203,7 @@ async function searchPage(siteUrl: string, query: string, offset: number, deadli
     body: JSON.stringify({ appliedFacets: {}, limit, offset, searchText: query })
   }, deadline);
   if (response.kind === "closed") throw response.error;
-  return parseResponse(searchResponse, response.json);
+  return parseResponse("Workday", searchResponse, response.json);
 }
 
 /** One page, without the malformed rows. */
@@ -230,7 +242,7 @@ export async function fetchOpenDetail(siteUrl: string, externalPath: string, fet
   const baseUrl = siteUrl.replace(/\/+$/, "").replace(/\/jobs$/, "");
   const response = await requestWorkday(`${baseUrl}${externalPath}`, { headers: requestHeaders }, deadline);
   if (response.kind === "closed") return null;
-  const { jobPostingInfo: detail } = parseResponse(detailResponse, response.json);
+  const { jobPostingInfo: detail } = parseResponse("Workday", detailResponse, response.json);
   const expired = detail.endDate !== undefined && new Date(detail.endDate) <= fetchedAt;
   return detail.canApply === false || detail.posted === false || expired ? null : detail;
 }

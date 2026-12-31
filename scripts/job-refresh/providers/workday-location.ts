@@ -12,26 +12,28 @@ const stateCodes = new Map(Object.entries({
   wisconsin: "WI", wyoming: "WY"
 }));
 
-// "West Virginia" on its own is a state, not a place called West in Virginia.
-const placeThenState = new RegExp(`^(?!west virginia$)(.+?) (${[...stateCodes.keys()].join("|")}|[a-z]{2})$`, "i");
-
 /** Reads the location slug in "/job/US-TX-Fort-Worth/Title_R1" as "Fort Worth, TX". */
 export function parseWorkdayLocationFromExternalPath(externalPath: string) {
-  const slug = decodeURIComponent(externalPath).split("/")[2] ?? "";
-  const words = cleanText(slug.replace(/[_-]+/g, " ")).replace(/^usa? /i, "");
+  const [, slug = ""] = decodeURIComponent(externalPath).split("/").map(cleanText).filter(Boolean);
+  const parts = slug.split(/[_-]/).map(cleanText).filter(Boolean);
+  if (parts.length > 1 && /^usa?$/i.test(parts[0] ?? "")) parts.shift();
 
-  const [first = "", ...rest] = words.split(" ");
+  const [first = "", ...rest] = parts;
   const leadingState = getStateCode(first);
-  if (leadingState && rest.length > 0) return `${toTitleCase(rest.join(" "))}, ${leadingState}`;
+  if (leadingState && rest.length > 0) return `${toTitleCase(rest)}, ${leadingState}`;
 
-  const [, place, state] = placeThenState.exec(words) ?? [];
-  return place && state ? `${toTitleCase(place)}, ${getStateCode(state)}` : toTitleCase(words);
+  // Longest first: "West Virginia" is a state, not a place called West in Virginia.
+  for (const length of [3, 2, 1]) {
+    const state = getStateCode(parts.slice(-length).join(" "));
+    if (state) return parts.length > length ? `${toTitleCase(parts.slice(0, -length))}, ${state}` : toTitleCase(parts);
+  }
+  return toTitleCase(parts);
 }
 
 function getStateCode(name: string) {
   return stateCodes.get(name.toLowerCase()) ?? (/^[a-z]{2}$/i.test(name) ? name.toUpperCase() : undefined);
 }
 
-function toTitleCase(value: string) {
-  return value.toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+function toTitleCase(parts: string[]) {
+  return parts.join(" ").toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }

@@ -1,5 +1,5 @@
 import { isPostedDateKnown } from "../../../src/lib/jobs";
-import type { Job } from "../../../src/types/job";
+import type { Job, Workplace } from "../../../src/types/job";
 import { timeLeft, toEmployerJob } from "../employer-snapshot";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
 import {
@@ -9,8 +9,7 @@ import {
   inferWorkplace,
   normalizeEmploymentTypeLabel,
   normalizeSearchText,
-  parseRelativeAgeDate,
-  parseWorkplace
+  parseRelativeAgeDate
 } from "../shared";
 import {
   fetchOpenDetail,
@@ -60,7 +59,7 @@ async function fetchWorkdayJobs({ fetchedAt, previousJobs }: ProviderFetchContex
   for (const site of readSites()) {
     const snapshot = site.details === "required"
       ? await fetchRequiredSite({ site, fetchedAt }, previousJobs)
-      : await fetchTolerantSite({ site, fetchedAt }, getPublishedJobs(site, previousJobs ?? []));
+      : await fetchTolerantSite({ site, fetchedAt }, previousJobs);
     console.log(`Fetched ${snapshot.jobs.length} raw jobs from Workday/${site.name}`);
     snapshots.push(snapshot);
   }
@@ -131,7 +130,7 @@ async function fetchRequiredJob(run: SiteRun, posting: Posting, deadline: number
 type Listing = { posting: Posting; query: string; job: Job | null };
 
 /** Skips failed searches. Once the tenant throttles, its remaining queries would each wait through it too. */
-async function fetchTolerantSite(run: SiteRun, publishedJobs: Job[]): Promise<SiteSnapshot> {
+async function fetchTolerantSite(run: SiteRun, previousJobs: readonly Job[] = []): Promise<SiteSnapshot> {
   const { site } = run;
   const seenPaths = new Set<string>();
   const listings: Listing[] = [];
@@ -154,8 +153,8 @@ async function fetchTolerantSite(run: SiteRun, publishedJobs: Job[]): Promise<Si
 
   const jobs = site.details === "never"
     ? listings.map(({ job }) => job)
-    : await addDetails(run, listings, publishedJobs);
-  const carried = throttled ? getUnseenJobs(run, seenPaths, publishedJobs) : [];
+    : await addDetails(run, listings, previousJobs);
+  const carried = throttled ? getUnseenJobs(run, seenPaths, previousJobs) : [];
   if (carried.length > 0) {
     console.warn(`Carrying forward ${carried.length} jobs from the previous feed for throttled Workday/${site.name}`);
   }
@@ -167,23 +166,23 @@ async function fetchTolerantSite(run: SiteRun, publishedJobs: Job[]): Promise<Si
  * relevant job, one at a time and after the searches: a throttled tenant still lists its jobs. A failed
  * detail falls back to the published copy, then to the search result. Throttling ends the requests.
  */
-async function addDetails(run: SiteRun, listings: Listing[], publishedJobs: Job[]) {
+async function addDetails(run: SiteRun, listings: Listing[], previousJobs: readonly Job[]) {
   const { site, fetchedAt } = run;
   const jobs: Array<Job | null> = [];
   let throttled = false;
   for (const { posting, query, job } of listings) {
     if (!job || throttled) {
-      jobs.push(job && withPublishedDetails(job, publishedJobs));
+      jobs.push(job && withPublishedDetails(site, job, previousJobs));
       continue;
     }
     try {
       const detail = await fetchOpenDetail(site.url, posting.externalPath, fetchedAt, Infinity);
       // Only a closed posting is dropped. If its details fail the filters, the search result stays.
-      jobs.push(detail && (toTolerantJob(run, posting, query, detail) ?? job));
+      jobs.push(detail ? toTolerantJob(run, posting, query, detail) ?? job : null);
     } catch (error) {
       throttled = error instanceof WorkdayThrottledError;
       console.warn(`No details for Workday/${site.name} ${posting.externalPath}: ${formatProviderError(error)}`);
-      jobs.push(withPublishedDetails(job, publishedJobs));
+      jobs.push(withPublishedDetails(site, job, previousJobs));
     }
   }
   return jobs;
@@ -196,7 +195,8 @@ function toTolerantJob(run: SiteRun, posting: Posting, query: string, detail?: D
   return toEmployerJob({ ...candidate, id, relevanceOnlyParts: [query] }, run.fetchedAt, detail?.endDate);
 }
 
-function withPublishedDetails(job: Job, publishedJobs: Job[]): Job {
+function withPublishedDetails(site: WorkdaySite, job: Job, previousJobs: readonly Job[]): Job {
+  const publishedJobs = getPublishedJobs(site, previousJobs);
   const previous = publishedJobs.find(({ id }) => id === job.id);
   if (previous) {
     // The search just listed this job, so its freshness comes from today. So does
@@ -218,10 +218,10 @@ function withPublishedDetails(job: Job, publishedJobs: Job[]): Job {
  * when the site last listed them, so it limits how long they are kept. A posting this run did see is
  * left out, because its own result, closed included, is newer.
  */
-function getUnseenJobs({ site, fetchedAt }: SiteRun, seenPaths: ReadonlySet<string>, publishedJobs: Job[]) {
+function getUnseenJobs({ site, fetchedAt }: SiteRun, seenPaths: ReadonlySet<string>, previousJobs: readonly Job[]) {
   const seenPostings = new Set([...seenPaths].map((path) => getPostingId(getJobUrl(site, path))));
   const oldest = fetchedAt.getTime() - maxCarryForwardMs;
-  return publishedJobs.filter((job) => (
+  return getPublishedJobs(site, previousJobs).filter((job) => (
     !seenPostings.has(getPostingId(job.sourceUrl))
     && Date.parse(job.fetchedAt) >= oldest
     && Date.parse(job.staleAfter) > fetchedAt.getTime()
@@ -255,6 +255,10 @@ function takeUnseen(postings: Posting[], seenPaths: Set<string>) {
   });
 }
 
+const workplaceLabels = new Map<string, Workplace>([
+  ["remote", "Remote"], ["hybrid", "Hybrid"], ["on-site", "On-site"], ["onsite", "On-site"], ["on site", "On-site"]
+]);
+
 const noDetail = {
   title: "", jobDescription: "", location: "", additionalLocations: [], startDate: "", remoteType: "", timeType: ""
 };
@@ -271,11 +275,11 @@ function describePosting({ site, fetchedAt }: SiteRun, posting: Posting, detail:
     title,
     company: site.name,
     location,
-    workplace: parseWorkplace(remoteType) ?? inferWorkdayWorkplace(location, evidence),
+    workplace: workplaceLabels.get(normalizeSearchText(remoteType)) ?? inferWorkdayWorkplace(location, evidence),
     // A start date in the future is not a publication date.
     postedAt: startDate && new Date(startDate) <= fetchedAt
       ? startDate
-      : parseRelativeAgeDate(posting.postedOn, fetchedAt),
+      : parsePostedOn(posting.postedOn, fetchedAt),
     postedAtEvidence: posting.postedOn,
     fetchedAt,
     source: "Workday",
@@ -288,6 +292,14 @@ function describePosting({ site, fetchedAt }: SiteRun, posting: Posting, detail:
     haystackParts: [remoteType],
     employmentType: normalizeEmploymentTypeLabel(detail.timeType)
   };
+}
+
+/** Reads only Workday's own wording, because loose text such as "Posted 3" also parses as a date. */
+function parsePostedOn(postedOn: string | undefined, fetchedAt: Date) {
+  const text = normalizeSearchText(postedOn ?? "");
+  const age = /\byesterday\b/.exec(text)
+    ?? /\b(?:today|just posted)\b|posted \d+\+? (?:day|week|month)s? ago/.exec(text);
+  return age ? parseRelativeAgeDate(age[0], fetchedAt) : undefined;
 }
 
 function inferWorkdayWorkplace(location: string, evidence: string) {

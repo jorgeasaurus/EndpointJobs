@@ -10,6 +10,17 @@ export function timeLeft(deadline: number) {
   return milliseconds;
 }
 
+export function parseResponse<Schema extends z.ZodType>(
+  label: string,
+  schema: Schema,
+  json: unknown
+): z.output<Schema> {
+  const parsed = schema.safeParse(json);
+  if (parsed.success) return parsed.data;
+  const [issue] = parsed.error.issues;
+  throw new TypeError(`${label} response was malformed at ${issue?.path.join(".") || "root"}: ${issue?.message}`);
+}
+
 export const publicationDate = z.string("invalid posting date")
   .transform(parseStrictIsoDate)
   .pipe(z.string("invalid posting date"));

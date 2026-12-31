@@ -409,3 +409,45 @@ test("Oracle HCM preserves timestamp closing deadlines and exact expiration boun
   assert.equal(job.staleAfter, job.expiresAt);
   assert.deepEqual(await oracleHcmProvider.fetchJobs({ url: oracleHcmProvider.defaultUrl, fetchedAt: new Date("2026-09-12T12:30:00.000Z") }), []);
 });
+
+for (const status of [404, 410]) {
+  test(`Oracle HCM rejects a detail ${status} that arrives at the provider deadline`, async (t) => {
+    let now = 0;
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+      if (new URL(String(input)).pathname.endsWith("recruitingCEJobRequisitions")) {
+        return Response.json({ items: [{ TotalJobsCount: 1, requisitionList: [detail] }] });
+      }
+      now = 60_000;
+      return new Response(null, { status });
+    });
+    await assert.rejects(fetchJobs, (error: unknown) => error instanceof OracleHcmIncompleteSnapshotError && /provider deadline/.test(error.message));
+  });
+
+  test(`Oracle HCM skips a detail ${status} whose body cannot be read`, async (t) => {
+    const records = [{ ...detail, Id: "7" }, detail];
+    t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("recruitingCEJobRequisitions")) {
+        return Response.json({ items: [{ TotalJobsCount: 2, requisitionList: records }] });
+      }
+      if (url.searchParams.get("finder") !== "ById;Id=7") return Response.json({ items: [detail] });
+      const body = new ReadableStream({ start: (stream) => stream.error(new DOMException("Timed out", "TimeoutError")) });
+      return new Response(body, { status });
+    });
+    const jobs = await fetchJobs();
+    assert.deepEqual(jobs.map((job) => job?.sourceUrl.split("/").at(-1)), [detail.Id]);
+  });
+}
+
+test("Oracle HCM accepts only its exact workplace labels", async (t) => {
+  const expected = [
+    ["Hybrid", "Hybrid"], ["Remote", "Remote"], ["On-site", "On-site"],
+    ["remote", "On-site"], ["hybrid ", "On-site"], ["Onsite", "On-site"]
+  ];
+  installFetch(t, expected.map(([WorkplaceType], index) => ({
+    ...detail, Id: String(index), WorkplaceType, ExternalDescriptionStr: "Manage macOS endpoints with Jamf Pro."
+  })));
+  const jobs = await fetchJobs();
+  assert.deepEqual(jobs.map((job, index) => [expected[index]?.[0], job?.workplace]), expected);
+});

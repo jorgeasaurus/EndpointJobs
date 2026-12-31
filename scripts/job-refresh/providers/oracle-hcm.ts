@@ -1,14 +1,13 @@
 import { z } from "zod";
 
-import type { Job } from "../../../src/types/job";
-import { closingDate, publicationDate, timeLeft, toEmployerJob } from "../employer-snapshot";
-import { buildUrl, fetchJson, HttpError } from "../http";
+import type { Job, Workplace } from "../../../src/types/job";
+import { closingDate, parseResponse, publicationDate, timeLeft, toEmployerJob } from "../employer-snapshot";
+import { buildUrl, HttpError } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
   buildStableJobId,
   formatProviderError,
   normalizeEmploymentTypeLabel,
-  parseWorkplace,
   stripHtml
 } from "../shared";
 
@@ -17,6 +16,7 @@ const site = { number: "floridablue", company: "Florida Blue" };
 const queries = ["macOS", "Jamf", "Intune", "endpoint"];
 const pageSize = 25;
 const maxDetails = 50;
+const workplaces: Workplace[] = ["Remote", "Hybrid", "On-site"];
 
 /** Stops the whole refresh: a partial Oracle HCM snapshot must never be published. */
 export class OracleHcmIncompleteSnapshotError extends Error {
@@ -78,13 +78,15 @@ async function requestOracle<Schema extends z.ZodType>(
   params: Record<string, string>,
   schema: Schema
 ) {
-  const result = await fetchJson("Oracle HCM", buildUrl(url, { onlyData: "true", ...params }, path), schema, {
-    // "node" is what this tenant has always been sent; it may not accept another client.
-    headers: { "accept-language": "en-US", "user-agent": "node" },
+  const response = await fetch(buildUrl(url, { onlyData: "true", ...params }, path), {
+    headers: { accept: "application/json", "accept-language": "en-US" },
     signal: AbortSignal.timeout(Math.min(20_000, timeLeft(deadline)))
   });
   timeLeft(deadline);
-  return result;
+  if (!response.ok) throw new HttpError("Oracle HCM", response.status, response.statusText, "");
+  const json: unknown = await response.json();
+  timeLeft(deadline);
+  return parseResponse("Oracle HCM", schema, json);
 }
 
 /** Collects the requisition IDs of every query, and rejects any result that is not complete. */
@@ -126,9 +128,9 @@ async function fetchRequisition(api: Api, id: string) {
     const { items } = await requestOracle(
       api, "recruitingCEJobRequisitionDetails", { finder: `ById;Id=${id}` }, schema
     );
-    const listed = items.map((item) => listedRequisition.safeParse(item).data).find((item) => item?.Id === id);
-    if (!listed) throw new Error(`Oracle HCM missing detail for ${id}`);
-    const parsed = openRequisition.safeParse(listed);
+    const item = items.find((candidate) => listedRequisition.safeParse(candidate).data?.Id === id);
+    if (!item) throw new Error(`Oracle HCM missing detail for ${id}`);
+    const parsed = openRequisition.safeParse(item);
     if (parsed.success) return parsed.data;
     const [issue] = parsed.error.issues;
     throw new Error(`Oracle HCM invalid ${issue?.path.join(".")}: ${issue?.message} for ${id}`);
@@ -152,7 +154,7 @@ function toOracleJob(raw: Requisition, fetchedAt: Date) {
     title: raw.Title,
     company: site.company,
     location: raw.PrimaryLocation ?? undefined,
-    workplace: parseWorkplace(raw.WorkplaceType),
+    workplace: workplaces.find((workplace) => workplace === raw.WorkplaceType),
     postedAt,
     fetchedAt,
     source: "Oracle HCM",
