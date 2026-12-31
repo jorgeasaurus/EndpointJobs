@@ -8,14 +8,10 @@ import { filterStateFromSearchParams } from "../../src/components/job-board/filt
 import { boardResultsRequest } from "../../src/components/job-board/use-board-results";
 import { devAuthFixture } from "../../src/lib/auth/dev-auth-fixture";
 import { queryBoardMap, queryBoardPage } from "../../src/lib/board-page";
-import {
-  decodePreferences,
-  encodePreferences,
-  savedOnlyFromBoardSearch
-} from "../../src/lib/account/preferences";
+import { decodePreferences, encodePreferences } from "../../src/lib/account/preferences";
 import { jobsForBoardView, presentBoardResults } from "../../src/lib/account/records";
 import { savedBoardQuery } from "../../src/components/job-board/use-board-results";
-import { readE2eSavedIds, savedBoardAccess } from "../../src/lib/account/saved-board";
+import { privateHeaders, readE2eSavedIds } from "../../src/lib/account/saved-board";
 import { makeJob } from "./shared";
 
 const feed = {
@@ -142,7 +138,6 @@ test("saved jobs only is a private preference and a shared URL cannot turn it on
   assert.equal(decoded?.hideViewed, true);
   assert.equal(decoded?.filters.query, "Intune");
   assert.equal(decodePreferences({ q: "Jamf", hideViewed: true })?.savedOnly, false);
-  assert.equal(savedOnlyFromBoardSearch("?savedOnly=1&saved=1"), false);
   assert.equal(filterStateFromSearchParams(new URLSearchParams("savedOnly=1&saved=1&q=Jamf")).query, "Jamf");
 
   const params = filterStateFromSearchParams(new URLSearchParams("q=Jamf"));
@@ -175,9 +170,6 @@ test("saved jobs only is a private preference and a shared URL cannot turn it on
 });
 
 test("saved board access uses the caller session and the dev fixture never bypasses production", () => {
-  assert.equal(savedBoardAccess({ fixtureIds: null, sessionIds: null }), null);
-  assert.deepEqual([...savedBoardAccess({ fixtureIds: null, sessionIds: ["job-a"] }) ?? []], ["job-a"]);
-  assert.equal(savedBoardAccess({ fixtureIds: new Set(), sessionIds: ["job-a"] })?.size, 0);
   assert.equal(readE2eSavedIds("job-a,job-b", false), null);
   assert.equal(readE2eSavedIds(null, true), null);
   assert.deepEqual([...readE2eSavedIds("job-a, job-a", true) ?? []], ["job-a"]);
@@ -191,9 +183,10 @@ test("saved board access uses the caller session and the dev fixture never bypas
   assert.match(loader, /from\("saved_jobs"\)/);
   assert.match(loader, /user\.id/);
   assert.match(savedRoute, /savedIdsForRequest/);
-  assert.match(savedRoute, /private, no-store/);
+  assert.deepEqual(privateHeaders, { "Cache-Control": "private, no-store" });
+  assert.match(savedRoute, /headers: privateHeaders/);
   assert.match(savedMapRoute, /savedIdsForRequest/);
-  assert.match(savedMapRoute, /private, no-store/);
+  assert.match(savedMapRoute, /headers: privateHeaders/);
   assert.doesNotMatch(`${loader}\n${savedRoute}\n${savedMapRoute}`, /service_role|SUPABASE_SERVICE_ROLE_KEY|createAdminClient/);
   assert.doesNotMatch(publicRoute, /saved_jobs|requireAccountUser|service_role/);
 });

@@ -1,8 +1,10 @@
-import { filterSearchParamKeys } from "@/lib/board-search-params";
-import { filterStateFromSearchParams, filterStateToBoardSearchParams } from "@/components/job-board/filter-url";
 import type { FilterState } from "@/components/job-board/filter-model";
+import { filterStateFromSearchParams, filterStateToBoardSearchParams } from "@/components/job-board/filter-url";
+import { filterSearchParamKeys } from "@/lib/board-search-params";
 
-const preferenceSchemaVersion = 1;
+import { isRecord } from "./records";
+
+export const preferenceSchemaVersion = 1;
 
 export type SavedPreferences = {
   filters: FilterState;
@@ -11,33 +13,22 @@ export type SavedPreferences = {
 };
 
 export function encodePreferences({ filters, hideViewed, savedOnly }: SavedPreferences) {
-  const params = filterStateToBoardSearchParams(filters, 1);
-  params.delete("page");
   const stored: Record<string, string | boolean> = { hideViewed, savedOnly };
-  for (const [key, value] of params) stored[key] = value;
+  for (const [key, value] of filterStateToBoardSearchParams(filters, 1)) stored[key] = value;
   return stored;
 }
 
-/** A board link never turns Saved jobs only on, even when savedOnly or saved is present. */
-export function savedOnlyFromBoardSearch(search: string) {
-  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-  params.delete("savedOnly");
-  params.delete("saved");
-  return false;
-}
-
 export function decodePreferences(value: unknown): SavedPreferences | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
   const params = new URLSearchParams();
   for (const key of filterSearchParamKeys) {
-    const item = record[key];
-    if (typeof item === "string" && item) params.set(key, item);
+    const item = value[key];
+    if (typeof item === "string") params.set(key, item);
   }
   return {
     filters: filterStateFromSearchParams(params),
-    hideViewed: record.hideViewed === true,
-    savedOnly: record.savedOnly === true
+    hideViewed: value.hideViewed === true,
+    savedOnly: value.savedOnly === true
   };
 }
 
@@ -46,15 +37,13 @@ export function filtersForPreferenceSave(input: {
   savedFilters: FilterState | null;
   pageFiltersOwned: boolean;
 }) {
-  if (input.pageFiltersOwned || !input.savedFilters) return input.pageFilters;
-  return input.savedFilters;
+  return input.pageFiltersOwned ? input.pageFilters : input.savedFilters ?? input.pageFilters;
 }
 
+/** Only a board URL without filters of its own takes the saved ones. */
 export function shouldRestoreSavedFilters(pathname: string, search: string) {
-  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-  if (filterSearchParamKeys.some((key) => params.has(key))) return false;
-  const segment = pathname.replace(/^\/+|\/+$/g, "");
-  return segment === "" || segment === "board";
+  const params = new URLSearchParams(search);
+  return /^\/*(?:board)?\/*$/.test(pathname) && !filterSearchParamKeys.some((key) => params.has(key));
 }
 
 export function preferenceRow(userId: string, preferences: SavedPreferences, updatedAt: string) {

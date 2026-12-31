@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { listSavedJobs, type AccountClient } from "@/lib/account/store";
+import { accountClient, listSavedJobs } from "@/lib/account/store";
 import { ParallaxBackground } from "@/components/job-board/parallax-background";
 import { SiteFooter } from "@/components/job-board/site-footer";
 import { Topbar } from "@/components/job-board/topbar";
@@ -94,9 +94,8 @@ async function loadAccount() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
-  const client = supabase as unknown as AccountClient;
   const [saved, views] = await Promise.all([
-    listSavedJobs(client, data.user.id),
+    listSavedJobs(accountClient(supabase), data.user.id),
     supabase.from("job_views").select("job_id", { count: "exact", head: true }).eq("user_id", data.user.id)
   ]);
   return {

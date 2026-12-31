@@ -1,5 +1,6 @@
 const REDIRECT_BASE = "http://127.0.0.1";
 const MAX_NEXT_LENGTH = 2048;
+const MAX_DECODE_ROUNDS = 5;
 const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F\u2028\u2029]/;
 
 /**
@@ -12,21 +13,16 @@ const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F\u2028\u2029]/;
  * and 100%25 are not rewritten.
  */
 export function safeNextPath(input: string | null | undefined): string {
-  if (typeof input !== "string") return "/";
-  const trimmed = input.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_NEXT_LENGTH) return "/";
-
-  const decoded = decodedForValidation(trimmed);
-  if (decoded === null) return "/";
-  if (!isSafeRelative(decoded) || !isSafeRelative(trimmed)) return "/";
-  return trimmed;
+  const next = input?.trim() ?? "";
+  if (next.length > MAX_NEXT_LENGTH) return "/";
+  const decoded = fullyDecoded(next);
+  return decoded !== null && isSafeRelative(decoded) && isSafeRelative(next) ? next : "/";
 }
 
 export function safeRedirectUrl(origin: string, next: string | null | undefined): URL {
   const base = new URL(origin);
   const destination = new URL(safeNextPath(next), base);
-  if (destination.origin !== base.origin) return new URL("/", base);
-  return destination;
+  return destination.origin === base.origin ? destination : new URL("/", base);
 }
 
 export function buildOAuthRedirectTo(origin: string, pathAndQuery: string): string {
@@ -35,45 +31,34 @@ export function buildOAuthRedirectTo(origin: string, pathAndQuery: string): stri
   return url.toString();
 }
 
-function decodedForValidation(value: string): string | null {
+/** Decodes until nothing changes. Null when the input is malformed or still changes after the last round. */
+function fullyDecoded(value: string): string | null {
   let decoded = value;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    let next: string;
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round += 1) {
     try {
-      next = decodeURIComponent(decoded);
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) return decoded;
+      decoded = next;
     } catch {
-      return attempt === 0 ? null : decoded;
+      return round === 0 ? null : decoded;
     }
-    if (next === decoded) return decoded;
-    decoded = next;
-    if (attempt === 4) return null;
   }
-  return decoded;
+  return null;
 }
 
+/** The path must stay on the origin, also after the URL parser has rewritten it once. */
 function isSafeRelative(value: string): boolean {
-  const normalized = value.normalize("NFKC");
-  if (!normalized.startsWith("/") || normalized.startsWith("//") || normalized.startsWith("/\\")) return false;
-  if (normalized.includes("\\") || CONTROL_CHARACTERS.test(normalized)) return false;
+  const resolved = resolveLocalPath(value.normalize("NFKC"));
+  return resolved !== null && resolveLocalPath(resolved) !== null;
+}
 
-  let parsed: URL;
-  try {
-    parsed = new URL(normalized, REDIRECT_BASE);
-  } catch {
-    return false;
-  }
-  if (parsed.origin !== REDIRECT_BASE) return false;
+function resolveLocalPath(value: string): string | null {
+  if (!isPlainPath(value) || !URL.canParse(value, REDIRECT_BASE)) return null;
+  const { origin, pathname, search, hash } = new URL(value, REDIRECT_BASE);
+  const path = `${pathname}${search}${hash}`;
+  return origin === REDIRECT_BASE && isPlainPath(path) ? path : null;
+}
 
-  const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return false;
-
-  let confirmed: URL;
-  try {
-    confirmed = new URL(path, REDIRECT_BASE);
-  } catch {
-    return false;
-  }
-  if (confirmed.origin !== REDIRECT_BASE) return false;
-  const again = `${confirmed.pathname}${confirmed.search}${confirmed.hash}`;
-  return again.startsWith("/") && !again.startsWith("//");
+function isPlainPath(value: string): boolean {
+  return /^\/(?!\/)/.test(value) && !value.includes("\\") && !CONTROL_CHARACTERS.test(value);
 }

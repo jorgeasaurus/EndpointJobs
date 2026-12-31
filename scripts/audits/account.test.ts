@@ -11,10 +11,9 @@ import {
   shouldRestoreSavedFilters
 } from "../../src/lib/account/preferences";
 import {
-  buildAccountExport,
   deleteAccountConfirmation,
   deletionConfirmed,
-  hideViewedJobs,
+  jobsForBoardView,
   savedJobSnapshot
 } from "../../src/lib/account/records";
 import {
@@ -73,7 +72,7 @@ test("deleting an account signs out before the next page load", () => {
   const actions = readFileSync(new URL("../../src/app/account/account-actions.tsx", import.meta.url), "utf8");
   const hook = readFileSync(new URL("../../src/components/job-board/use-account-board.ts", import.meta.url), "utf8");
   assert.match(route, /signOut\(\{\s*scope:\s*"local"\s*\}\)/);
-  assert.match(route, /authCookiesToClear/);
+  assert.match(route, /expireAuthCookies\(request, response\)/);
   assert.match(actions, /signOut\(\{\s*scope:\s*"local"\s*\}\)/);
   assert.ok(actions.indexOf("signOut") < actions.indexOf('window.location.assign("/")'));
   assert.equal(hook.split("filtersRef.current = filters;").length, 2);
@@ -90,8 +89,9 @@ test("preference rows keep schema version 1", () => {
 
 test("viewed jobs can be hidden and saved snapshots stay small", () => {
   const jobs = [{ id: "a" }, { id: "b" }];
-  assert.deepEqual(hideViewedJobs(jobs, new Set(["a"]), true).map((job) => job.id), ["b"]);
-  assert.deepEqual(hideViewedJobs(jobs, new Set(["a"]), false).map((job) => job.id), ["a", "b"]);
+  const view = { savedIds: new Set<string>(), savedOnly: false, viewedIds: new Set(["a"]) };
+  assert.deepEqual(jobsForBoardView(jobs, { ...view, hideViewed: true }).map((job) => job.id), ["b"]);
+  assert.deepEqual(jobsForBoardView(jobs, { ...view, hideViewed: false }).map((job) => job.id), ["a", "b"]);
   assert.deepEqual(savedJobSnapshot({
     title: "Endpoint Engineer",
     company: "Example",
@@ -110,17 +110,6 @@ test("account deletion requires the confirmation phrase", () => {
   assert.equal(deletionConfirmed(deleteAccountConfirmation), true);
   assert.equal(deletionConfirmed("delete"), false);
   assert.equal(deletionConfirmed(undefined), false);
-});
-
-test("account export keeps the four user tables", () => {
-  const document = buildAccountExport({
-    exportedAt: "2026-10-27T00:00:00.000Z",
-    profile: { email: "a@example.com" },
-    preferences: { filters: {} },
-    savedJobs: [],
-    jobViews: [{ job_id: "job-1" }]
-  });
-  assert.deepEqual(Object.keys(document), ["exportedAt", "profile", "preferences", "savedJobs", "jobViews"]);
 });
 
 test("account store reads preferences and saved jobs for the signed-in user", async () => {
@@ -172,7 +161,10 @@ function fakeClient(calls: unknown[], seed: { preferences: unknown; saved: unkno
 
 const routes = importWithStubs<typeof import("./fixtures/account-routes")>(
   new URL("./fixtures/account-routes.ts", import.meta.url),
-  { "@/lib/account/require-user": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url) }
+  {
+    "@/lib/account/require-user": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url),
+    "@/lib/published-jobs-feed": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url)
+  }
 );
 
 function jsonRequest(
@@ -238,7 +230,7 @@ test("the views route needs a job id, and both write routes need a session", asy
 });
 
 test("account mutation routes reject cross-origin, missing-origin, same-site, and non-JSON requests", async () => {
-  const { deleteViews, postView, putPreferences, writes } = await routes;
+  const { deleteViews, postView, putPreferences, saveJob, unsaveJob, writes } = await routes;
   writes.length = 0;
 
   assert.equal((await putPreferences(jsonRequest("PUT", {}, { origin: "https://evil.example" }))).status, 403);
@@ -255,15 +247,16 @@ test("account mutation routes reject cross-origin, missing-origin, same-site, an
   assert.equal((await deleteViews(sameOriginDeleteRequest())).status, 200);
   assert.equal(writes.length, 1);
 
-  for (const file of [
-    "../../src/app/api/account/delete/route.ts",
-    "../../src/app/api/account/saved/route.ts",
-    "../../src/app/api/account/views/route.ts",
-    "../../src/app/api/account/preferences/route.ts"
-  ]) {
-    const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /rejectCrossOriginMutation/, `${file} must guard mutations with rejectCrossOriginMutation`);
+  for (const write of [saveJob, unsaveJob, postView, putPreferences, deleteViews]) {
+    writes.length = 0;
+    const wrongOrigin = jsonRequest("POST", { jobId: "job-3" }, { origin: "https://evil.example" });
+    const wrongSite = jsonRequest("POST", { jobId: "job-3" }, { "sec-fetch-site": "cross-site" });
+    assert.equal((await write(wrongOrigin)).status, 403);
+    assert.equal((await write(wrongSite)).status, 403);
+    assert.deepEqual(writes, []);
   }
+  const deleteRoute = readFileSync(new URL("../../src/app/api/account/delete/route.ts", import.meta.url), "utf8");
+  assert.match(deleteRoute, /export const POST = accountWriteRoute\(\{ requireJson: true \}/);
 });
 
 test("account export fails with 500 when any of the four Supabase queries errors", async () => {

@@ -1,6 +1,7 @@
 /**
  * Stands in for `@/lib/account/require-user`: user-1 is signed in unless a
- * test signs out, and every database write the routes make is logged.
+ * test signs out, and every database write the routes make is logged. Also
+ * stands in for the published feed, so no route leaves the process.
  */
 export const writes: { table?: string; op?: string; rpc?: string; values: Record<string, unknown> }[] = [];
 
@@ -67,4 +68,8 @@ const supabase = {
 
 export async function requireAccountUser() {
   return signedIn ? { supabase, user: { id: "user-1" } } : null;
+}
+
+export async function getPublishedJobsFeed() {
+  return { updatedAt: "2026-10-27T00:00:00.000Z", source: { name: "Audit", url: "https://example.com" }, jobs: [] };
 }

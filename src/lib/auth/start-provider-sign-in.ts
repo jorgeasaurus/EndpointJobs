@@ -5,34 +5,30 @@ export type OAuthProvider = "google" | "github";
 
 export const signInStartError = "Sign-in could not start. Try again in a moment.";
 
-type OAuthStart = (input: {
-  provider: OAuthProvider;
-  redirectTo: string;
-}) => Promise<{ error: { message: string } | null }>;
+type OAuthStart = { provider: OAuthProvider; redirectTo: string };
 
+/** Sends the browser to the provider. Resolves to a message when that did not start. */
 export async function startProviderSignIn(
   provider: OAuthProvider,
-  deps?: {
+  {
+    origin = window.location.origin,
+    pathAndQuery = `${window.location.pathname}${window.location.search}`,
+    start = startOAuth
+  }: {
     origin?: string;
     pathAndQuery?: string;
-    start?: OAuthStart;
-  }
+    start?: (input: OAuthStart) => Promise<{ error: { message: string } | null }>;
+  } = {}
 ): Promise<string | null> {
-  const origin = deps?.origin ?? window.location.origin;
-  const pathAndQuery = deps?.pathAndQuery ?? `${window.location.pathname}${window.location.search}`;
   const redirectTo = buildOAuthRedirectTo(origin, pathAndQuery);
   try {
-    const { error } = await (deps?.start ?? defaultStart)({ provider, redirectTo });
+    const { error } = await start({ provider, redirectTo });
     return error ? signInStartError : null;
   } catch {
     return signInStartError;
   }
 }
 
-async function defaultStart(input: { provider: OAuthProvider; redirectTo: string }) {
-  const { error } = await createClient().auth.signInWithOAuth({
-    provider: input.provider,
-    options: { redirectTo: input.redirectTo }
-  });
-  return { error };
+function startOAuth({ provider, redirectTo }: OAuthStart) {
+  return createClient().auth.signInWithOAuth({ provider, options: { redirectTo } });
 }

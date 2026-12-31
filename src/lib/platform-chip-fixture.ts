@@ -44,15 +44,12 @@ export function platformChipFixturesEnabled() {
   // Production renders keep NODE_ENV=production. `next build` also sets
   // NEXT_PHASE, so a development NODE_ENV during the build still cannot
   // bake this listing into the static site. Opt in with E2E_FIXTURES=1.
-  if (process.env.NODE_ENV === "production") return false;
-  if (productionPhases.has(process.env.NEXT_PHASE ?? "")) return false;
-  return process.env.E2E_FIXTURES === "1";
+  return process.env.NODE_ENV !== "production"
+    && !productionPhases.has(process.env.NEXT_PHASE ?? "")
+    && process.env.E2E_FIXTURES === "1";
 }
 
 export function seedPlatformChipFixture(jobs: readonly Job[], now = new Date()): Job[] {
-  if (!platformChipFixturesEnabled() || jobs.some((job) => job.id === platformChipFixtureId)) {
-    return [...jobs];
-  }
-
-  return [createPlatformChipFixture(now), ...jobs];
+  const isSeeded = jobs.some((job) => job.id === platformChipFixtureId);
+  return platformChipFixturesEnabled() && !isSeeded ? [createPlatformChipFixture(now), ...jobs] : [...jobs];
 }

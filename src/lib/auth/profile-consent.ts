@@ -17,7 +17,6 @@ export async function saveProfileOnSignIn(input: {
   updateEmail: (id: string, email: string) => Promise<{ error: unknown }>;
 }): Promise<{ error: unknown }> {
   const inserted = await input.insertProfile(input.profile);
-  if (!inserted.error) return { error: null };
-  if (inserted.error.code !== UNIQUE_VIOLATION) return { error: inserted.error };
+  if (inserted.error?.code !== UNIQUE_VIOLATION) return { error: inserted.error };
   return input.updateEmail(input.profile.id, input.profile.email);
 }

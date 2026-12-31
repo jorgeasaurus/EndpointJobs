@@ -1,14 +1,9 @@
-export function readE2eSavedIds(value: string | null, fixturesEnabled: boolean): ReadonlySet<string> | null {
-  if (!fixturesEnabled || value === null) return null;
-  return new Set(value.split(",").map((item) => item.trim()).filter(Boolean));
-}
+import { splitFixtureIds } from "@/lib/auth/dev-auth-fixture";
 
-/** Fixture ids win so harnesses can run without a session. Otherwise only the caller's rows are used. */
-export function savedBoardAccess(input: {
-  fixtureIds: ReadonlySet<string> | null;
-  sessionIds: readonly string[] | null;
-}): ReadonlySet<string> | null {
-  if (input.fixtureIds) return input.fixtureIds;
-  if (input.sessionIds) return new Set(input.sessionIds);
-  return null;
+/** Saved boards belong to one user, so no answer may be stored in a shared cache. */
+export const privateHeaders = { "Cache-Control": "private, no-store" };
+
+/** Saved IDs from the dev-only `e2e-saved` parameter, so harnesses can run without a session. */
+export function readE2eSavedIds(value: string | null, fixturesEnabled: boolean): ReadonlySet<string> | null {
+  return fixturesEnabled && value !== null ? new Set(splitFixtureIds(value)) : null;
 }
