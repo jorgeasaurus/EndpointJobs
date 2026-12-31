@@ -1,7 +1,14 @@
 import type { FilterState } from "@/components/job-board/filter-model";
 import { measureBoardStats, type BoardStats } from "@/lib/board-stats";
 import { filterJobs } from "@/lib/job-filters";
-import { listingLanguage, prepareBoardFeed, dedupeJobs, dedupeWorkplaceJobs, dedupedWorkplaceCounts, filterWorkplaceJobs } from "@/lib/job-trust";
+import {
+  dedupeJobs,
+  dedupeWorkplaceJobs,
+  dedupedWorkplaceCounts,
+  filterWorkplaceJobs,
+  listingLanguage,
+  prepareBoardFeed
+} from "@/lib/job-trust";
 import { seedPlatformChipFixture } from "@/lib/platform-chip-fixture";
 import type { JobMapRecord } from "@/lib/job-map";
 import { isActiveJob } from "@/lib/jobs";
@@ -16,15 +23,6 @@ export const boardCacheHeaders = {
   "Cache-Control": boardCacheControl,
   "Vercel-CDN-Cache-Control": boardCacheControl
 } as const;
-
-export const boardListingOmittedFields = [
-  "description",
-  "expiresAt",
-  "mapLocation",
-  "sourceUrl",
-  "staleAfter",
-  "termsProfile"
-] as const;
 
 export type BoardListing = Pick<
   Job,
@@ -71,96 +69,69 @@ export type BoardPage = {
 export type BoardMapJob = JobMapRecord;
 
 export function getActiveBoardFeed(feed: JobsFeed, now = new Date()): JobsFeed {
-  const preparedFeed = prepareBoardFeed(feed, now);
-
-  return {
-    ...preparedFeed,
-    jobs: seedPlatformChipFixture(preparedFeed.jobs, now)
-  };
+  return { ...feed, jobs: seedPlatformChipFixture(prepareBoardFeed(feed, now).jobs, now) };
 }
 
 export function getActiveSourceFeed(feed: JobsFeed, now = new Date()): JobsFeed {
-  return {
-    ...feed,
-    jobs: seedPlatformChipFixture(feed.jobs.filter((job) => isActiveJob(job, now)), now)
-  };
+  return { ...feed, jobs: seedPlatformChipFixture(feed.jobs.filter((job) => isActiveJob(job, now)), now) };
 }
+
+/** Reads a `page` query value. Anything but a positive whole number is page 1. */
+export function readPageNumber(value: string | null) {
+  const page = /^[1-9]\d*$/.test(value ?? "") ? Number(value) : 1;
+  return Number.isSafeInteger(page) ? page : 1;
+}
+
+type SavedIds = ReadonlySet<string> | null;
 
 export function queryBoardPage(
   feed: JobsFeed,
   filters: FilterState,
-  page: number,
+  requestedPage: number,
   pageSize = boardPageSize,
-  onlyJobIds?: ReadonlySet<string> | null
+  savedIds: SavedIds = null
 ): BoardPage {
   const activeJobs = feed.jobs;
-  const { matchedJobs, visibleJobs: visible } = onlyJobIds
-    ? selectSavedJobs(activeJobs, filters, onlyJobIds)
-    : selectVisibleJobs(activeJobs, filters);
-  const size = pageSize > 0 ? pageSize : boardPageSize;
-  const total = visible.length;
-  const totalPages = Math.max(1, Math.ceil(total / size));
-  const requested = Number.isFinite(page) ? Math.floor(page) : 1;
-  const safePage = total === 0 ? 1 : Math.min(Math.max(requested, 1), totalPages);
-  const start = (safePage - 1) * size;
+  const { matchedJobs, visibleJobs, inWorkplace } = selectVisibleJobs(activeJobs, filters, savedIds);
+  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
+  const page = Math.min(Math.max(Math.floor(requestedPage), 1), totalPages);
 
   return {
     updatedAt: feed.updatedAt,
     trackedJobsCount: dedupeJobs(activeJobs).length,
-    workplaceCounts: dedupedWorkplaceCounts(matchedJobs, onlyJobIds ? filterWorkplaceJobs : undefined),
-    total,
-    page: safePage,
-    pageSize: size,
+    workplaceCounts: dedupedWorkplaceCounts(matchedJobs, inWorkplace),
+    total: visibleJobs.length,
+    page,
+    pageSize,
     totalPages,
-    metrics: measureVisibleJobs(visible),
-    jobs: visible.slice(start, start + size).map(toBoardListing)
+    metrics: measureBoardStats(visibleJobs),
+    jobs: visibleJobs.slice((page - 1) * pageSize, page * pageSize).map(toBoardListing)
   };
 }
 
-export function queryBoardMap(
-  feed: JobsFeed,
-  filters: FilterState,
-  onlyJobIds?: ReadonlySet<string> | null
-): BoardMapJob[] {
-  const { visibleJobs: listed } = onlyJobIds
-    ? selectSavedJobs(feed.jobs, filters, onlyJobIds)
-    : selectVisibleJobs(feed.jobs, filters);
-  const jobs: BoardMapJob[] = [];
-
-  for (const job of listed) {
-    if (!job.mapLocation) continue;
-
-    jobs.push({
-      id: job.id,
-      title: job.title,
-      company: job.company,
-      attributionLabel: job.attributionLabel,
-      mapLocation: job.mapLocation,
-      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
-      ...(job.salary ? { salary: job.salary } : {})
-    });
-  }
-
-  return jobs;
+export function queryBoardMap(feed: JobsFeed, filters: FilterState, savedIds: SavedIds = null): BoardMapJob[] {
+  return selectVisibleJobs(feed.jobs, filters, savedIds).visibleJobs.flatMap((job) => {
+    const { id, title, company, attributionLabel, mapLocation, applyUrl, salary } = job;
+    if (!mapLocation) return [];
+    return [{ id, title, company, attributionLabel, mapLocation, ...withoutEmpty({ applyUrl, salary }) }];
+  });
 }
 
-export function findBoardJob(feed: JobsFeed, id: string) {
-  return feed.jobs.find((job) => job.id === id);
-}
-
-export function selectVisibleJobs(jobs: readonly Job[], filters: FilterState) {
-  const matchedJobs = filterJobs([...jobs], { ...filters, workplace: "Any" });
-
-  return {
-    matchedJobs,
-    visibleJobs: dedupeWorkplaceJobs(matchedJobs, filters.workplace)
-  };
+/**
+ * Jobs that match the filters, before and after the workplace filter. The board lists one copy of an
+ * opening. Saved copies all stay listed: each was saved by ID, and each can be unsaved.
+ */
+export function selectVisibleJobs(jobs: readonly Job[], filters: FilterState, savedIds: SavedIds = null) {
+  const inWorkplace = savedIds ? filterWorkplaceJobs : dedupeWorkplaceJobs;
+  const scopedJobs = jobs.filter((job) => !savedIds || savedIds.has(job.id));
+  const matchedJobs = filterJobs(scopedJobs, { ...filters, workplace: "Any" });
+  return { matchedJobs, visibleJobs: inWorkplace(matchedJobs, filters.workplace), inWorkplace };
 }
 
 export function toBoardListing(job: Job): BoardListing {
   const resolved = withResolvedWorkplace(job);
-  const language = listingLanguage(resolved);
-  const listing: BoardListing = {
+  const { visaSponsorship, postedAtEvidence, applyUrl, salary } = resolved;
+  return {
     id: resolved.id,
     title: resolved.title,
     company: resolved.company,
@@ -178,29 +149,16 @@ export function toBoardListing(job: Job): BoardListing {
     roleFamily: resolved.roleFamily,
     seniority: resolved.seniority,
     employmentType: resolved.employmentType,
-    hasDescription: Boolean(resolved.description?.trim())
-  };
-
-  if (resolved.visaSponsorship) listing.visaSponsorship = resolved.visaSponsorship;
-  if (resolved.postedAtEvidence) listing.postedAtEvidence = resolved.postedAtEvidence;
-  if (resolved.applyUrl) listing.applyUrl = resolved.applyUrl;
-  if (resolved.salary) listing.salary = resolved.salary;
-  if (language) listing.language = language;
-
-  return listing;
-}
-
-/** Saved copies of one opening all stay listed: each was saved by ID, and each can be unsaved. */
-function selectSavedJobs(jobs: readonly Job[], filters: FilterState, savedIds: ReadonlySet<string>) {
-  const savedJobs = jobs.filter((job) => savedIds.has(job.id));
-  const matchedJobs = filterJobs(savedJobs, { ...filters, workplace: "Any" });
-
-  return {
-    matchedJobs,
-    visibleJobs: filterWorkplaceJobs(matchedJobs, filters.workplace)
+    hasDescription: Boolean(resolved.description?.trim()),
+    ...withoutEmpty({ visaSponsorship, postedAtEvidence, applyUrl, salary, language: listingLanguage(resolved) })
   };
 }
 
-function measureVisibleJobs(jobs: readonly Job[]): BoardMetrics {
-  return measureBoardStats(jobs);
+/** Leaves empty fields out, so the page payload does not carry an `undefined` for each. */
+function withoutEmpty<T extends object>(fields: T): Partial<T> {
+  const kept: Partial<T> = { ...fields };
+  for (const key in kept) {
+    if (!kept[key]) delete kept[key];
+  }
+  return kept;
 }

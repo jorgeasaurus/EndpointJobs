@@ -10,7 +10,6 @@ import feedData from "../../src/data/jobs.json";
 import { filterJobs } from "../../src/lib/job-filters";
 import { dedupeJobs, dedupeWorkplaceJobs } from "../../src/lib/job-trust";
 import {
-  boardListingOmittedFields,
   boardPageSize,
   getActiveBoardFeed,
   queryBoardMap,
@@ -37,7 +36,7 @@ test("home board page serializes one trimmed page instead of the full feed", () 
   assert.ok(bytes * 10 < feedBytes, `page ${bytes} is not far enough below feed ${feedBytes}`);
 
   for (const job of page.jobs) {
-    for (const field of boardListingOmittedFields) {
+    for (const field of ["description", "expiresAt", "mapLocation", "sourceUrl", "staleAfter", "termsProfile"]) {
       assert.equal(Object.hasOwn(job, field), false, field);
     }
     assert.ok(job.title);

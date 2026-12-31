@@ -1,64 +1,15 @@
-import type { Job } from "@/types/job";
+import { isDirectSource } from "@/lib/job-sources";
 import { normalizeText } from "@/lib/text";
-
-const directJobSources = new Set([
-  "Amazon Jobs",
-  "Ashby",
-  "Greenhouse",
-  "Lever",
-  "Oracle HCM",
-  "Recruitee",
-  "SmartRecruiters",
-  "USAJOBS",
-  "Workday"
-]);
+import type { Job } from "@/types/job";
 
 // Descriptions shorter than this are too short to form a reliable cluster key,
 // so non-direct jobs below the floor stay canonical (no direct twin to defer to).
 const clusterDescriptionFloor = 1000;
 
-type CanonicalIndex = {
-  directIds: Set<string>;
-  representatives: Map<string, Job>;
-};
-
-function buildCanonicalIndex(jobs: readonly Job[]): CanonicalIndex {
-  const directIds = new Set<string>();
-  const representatives = new Map<string, Job>();
-
-  for (const job of jobs) {
-    if (!directJobSources.has(job.source) || !job.description) {
-      continue;
-    }
-
-    directIds.add(job.id);
-
-    const key = clusterKey(job.company, job.description);
-    if (!key) {
-      continue;
-    }
-
-    // Deterministic representative: keep the lexicographically smallest id so
-    // canonical resolution does not depend on feed ordering.
-    const current = representatives.get(key);
-    if (!current || job.id < current.id) {
-      representatives.set(key, job);
-    }
-  }
-
-  return { directIds, representatives };
-}
-
-function clusterKey(company: string, description: string | undefined) {
-  // Case-folding is explicit here: normalizeText is whitespace-only, and
-  // clustering must stay case-insensitive so cross-source twins match.
-  const normalizedDescription = normalizeText(description ?? "").toLowerCase();
-
-  if (normalizedDescription.length < clusterDescriptionFloor) {
-    return undefined;
-  }
-
-  return `${normalizeText(company).toLowerCase()} ${normalizedDescription}`;
+function clusterKey(job: Job) {
+  const description = normalizeText(job.description ?? "").toLowerCase();
+  if (description.length < clusterDescriptionFloor) return undefined;
+  return `${normalizeText(job.company).toLowerCase()} ${description}`;
 }
 
 /**
@@ -69,20 +20,13 @@ function clusterKey(company: string, description: string | undefined) {
  * so resolution is order-independent and stable across feed reordering.
  */
 export function getCanonicalSeoIndex(jobs: readonly Job[]): Map<string, string> {
-  const index = buildCanonicalIndex(jobs);
-  const canonicalIds = new Map<string, string>();
-
-  for (const job of jobs) {
-    const key = clusterKey(job.company, job.description);
-    const representative = key ? index.representatives.get(key) : undefined;
-    const canonicalId =
-      index.directIds.has(job.id) || !representative || representative.id === job.id
-        ? job.id
-        : representative.id;
-    canonicalIds.set(job.id, canonicalId);
+  const clustered = jobs.map((job) => ({ id: job.id, key: clusterKey(job), direct: isDirectSource(job) }));
+  const representatives = new Map<string | undefined, string>();
+  for (const { id, key, direct } of clustered) {
+    const current = representatives.get(key);
+    if (key && direct && (!current || id < current)) representatives.set(key, id);
   }
-
-  return canonicalIds;
+  return new Map(clustered.map(({ id, key, direct }) => [id, direct ? id : representatives.get(key) ?? id]));
 }
 
 export function getCanonicalSeoJobs(jobs: readonly Job[]) {
