@@ -18,33 +18,83 @@ import {
   siteUrl
 } from "./site-metadata";
 
+const websiteNode = {
+  "@type": "WebSite",
+  "@id": `${siteUrl}/#website`,
+  name: siteName,
+  url: siteUrl,
+  description: siteDescription,
+  inLanguage: "en-US",
+  keywords: siteKeywords.join(", "),
+  publisher: { "@id": `${siteUrl}/#publisher` },
+  potentialAction: {
+    "@type": "SearchAction",
+    target: `${siteUrl}/board?q={search_term_string}`,
+    "query-input": "required name=search_term_string"
+  }
+};
+
+const organizationNode = {
+  "@type": "Organization",
+  "@id": `${siteUrl}/#publisher`,
+  name: siteName,
+  url: siteUrl,
+  sameAs: [repositoryUrl]
+};
+
+const applicationNode = {
+  // A browser job board is a WebApplication. SoftwareApplication is the parent
+  // type, and some consumers only match that name, so both are emitted.
+  "@type": ["WebApplication", "SoftwareApplication"],
+  "@id": `${siteUrl}/#app`,
+  name: siteName,
+  url: siteUrl,
+  description: siteDescription,
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Any",
+  browserRequirements: "Requires JavaScript for filtering and map interactions",
+  isPartOf: { "@id": `${siteUrl}/#website` }
+};
+
+const siteBreadcrumbs = breadcrumbs(`${siteUrl}/`);
+
+function breadcrumbs(pageUrl: string, ...crumbs: { name: string; item: string }[]) {
+  return {
+    "@type": "BreadcrumbList",
+    "@id": `${pageUrl}#breadcrumbs`,
+    itemListElement: [{ name: siteName, item: siteUrl }, ...crumbs].map((crumb, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      ...crumb
+    }))
+  };
+}
+
 export function getLandingJsonLd() {
   return {
     "@context": "https://schema.org",
-    "@graph": [websiteNode(), organizationNode(), applicationNode(), breadcrumbNode()]
+    "@graph": [websiteNode, organizationNode, applicationNode, siteBreadcrumbs]
   };
 }
 
 export function getHomeJsonLd(feed: JobsFeed) {
-  const topListings = feed.jobs.slice(0, 20).map((job, index) => ({
-    "@type": "ListItem",
-    position: index + 1,
-    url: getJobUrl(job.id),
-    name: `${job.title} at ${job.company}`,
-    item: {
-      "@type": "Thing",
-      name: `${job.title} at ${job.company}`,
-      description: job.summary,
-      url: getJobUrl(job.id),
-      sameAs: job.applyUrl ?? job.sourceUrl
-    }
-  }));
+  const topListings = feed.jobs.slice(0, 20).map((job, index) => {
+    const url = getJobUrl(job.id);
+    const name = `${job.title} at ${job.company}`;
+    return {
+      "@type": "ListItem",
+      position: index + 1,
+      url,
+      name,
+      item: { "@type": "Thing", name, description: job.summary, url, sameAs: job.applyUrl ?? job.sourceUrl }
+    };
+  });
 
   return {
     "@context": "https://schema.org",
     "@graph": [
-      websiteNode(),
-      organizationNode(),
+      websiteNode,
+      organizationNode,
       {
         "@type": "CollectionPage",
         "@id": `${siteUrl}/board#listings`,
@@ -54,9 +104,7 @@ export function getHomeJsonLd(feed: JobsFeed) {
         inLanguage: "en-US",
         dateModified: feed.updatedAt,
         keywords: siteKeywords.join(", "),
-        isPartOf: {
-          "@id": `${siteUrl}/#website`
-        },
+        isPartOf: { "@id": websiteNode["@id"] },
         about: [
           "Endpoint Engineering",
           "macOS",
@@ -72,71 +120,8 @@ export function getHomeJsonLd(feed: JobsFeed) {
           itemListElement: topListings
         }
       },
-      applicationNode(),
-      breadcrumbNode()
-    ]
-  };
-}
-
-function websiteNode() {
-  return {
-    "@type": "WebSite",
-    "@id": `${siteUrl}/#website`,
-    name: siteName,
-    url: siteUrl,
-    description: siteDescription,
-    inLanguage: "en-US",
-    keywords: siteKeywords.join(", "),
-    publisher: {
-      "@id": `${siteUrl}/#publisher`
-    },
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${siteUrl}/board?q={search_term_string}`,
-      "query-input": "required name=search_term_string"
-    }
-  };
-}
-
-function organizationNode() {
-  return {
-    "@type": "Organization",
-    "@id": `${siteUrl}/#publisher`,
-    name: siteName,
-    url: siteUrl,
-    sameAs: [repositoryUrl]
-  };
-}
-
-function applicationNode() {
-  return {
-    // A browser job board is a WebApplication. SoftwareApplication is the parent
-    // type, and some consumers only match that name, so both are emitted.
-    "@type": ["WebApplication", "SoftwareApplication"],
-    "@id": `${siteUrl}/#app`,
-    name: siteName,
-    url: siteUrl,
-    description: siteDescription,
-    applicationCategory: "BusinessApplication",
-    operatingSystem: "Any",
-    browserRequirements: "Requires JavaScript for filtering and map interactions",
-    isPartOf: {
-      "@id": `${siteUrl}/#website`
-    }
-  };
-}
-
-function breadcrumbNode() {
-  return {
-    "@type": "BreadcrumbList",
-    "@id": `${siteUrl}/#breadcrumbs`,
-    itemListElement: [
-      {
-        "@type": "ListItem",
-        position: 1,
-        name: siteName,
-        item: siteUrl
-      }
+      applicationNode,
+      siteBreadcrumbs
     ]
   };
 }
@@ -144,33 +129,10 @@ function breadcrumbNode() {
 export function getJobJsonLd(job: Job) {
   const jobUrl = getJobUrl(job.id);
   const addressCountry = remoteApplicantCountries(job)[0] ?? inferAddressCountry(job);
-  const jobPosting = addressCountry && isRichResultEligible(job)
-    ? getJobPostingJsonLd(job, jobUrl, addressCountry)
-    : undefined;
-
+  const posting = addressCountry && isRichResultEligible(job) ? [getJobPostingJsonLd(job, jobUrl, addressCountry)] : [];
   return {
     "@context": "https://schema.org",
-    "@graph": [
-      ...(jobPosting ? [jobPosting] : []),
-      {
-        "@type": "BreadcrumbList",
-        "@id": `${jobUrl}#breadcrumbs`,
-        itemListElement: [
-          {
-            "@type": "ListItem",
-            position: 1,
-            name: siteName,
-            item: siteUrl
-          },
-          {
-            "@type": "ListItem",
-            position: 2,
-            name: `${job.title} at ${job.company}`,
-            item: jobUrl
-          }
-        ]
-      }
-    ]
+    "@graph": [...posting, breadcrumbs(jobUrl, { name: `${job.title} at ${job.company}`, item: jobUrl })]
   };
 }
 
@@ -187,19 +149,12 @@ function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
     url: jobUrl,
     title: job.title,
     description: formatDescriptionAsHtml(job.description ?? job.summary),
-    identifier: {
-      "@type": "PropertyValue",
-      name: job.company,
-      value: job.id
-    },
+    identifier: { "@type": "PropertyValue", name: job.company, value: job.id },
     datePosted: job.postedAt,
     ...(job.expiresAt ? { validThrough: job.expiresAt } : {}),
     employmentType: normalizeEmploymentType(job.employmentType),
     directApply: false,
-    hiringOrganization: {
-      "@type": "Organization",
-      name: job.company
-    },
+    hiringOrganization: { "@type": "Organization", name: job.company },
     ...(applicantCountries.length > 0
       ? {
           jobLocationType: "TELECOMMUTE",
@@ -221,7 +176,5 @@ function getJobPostingJsonLd(job: Job, jobUrl: string, addressCountry: string) {
 type JsonLdValue = string | number | boolean | null | undefined | JsonLdValue[] | { [key: string]: JsonLdValue };
 
 export function serializeJsonLd(value: JsonLdValue) {
-  // JSON.stringify(undefined) returns undefined (not a string), so coalesce the
-  // top-level value to keep this function total for every JsonLdValue input.
   return JSON.stringify(value ?? null).replace(/</g, "\\u003c");
 }

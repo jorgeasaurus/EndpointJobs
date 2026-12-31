@@ -4,16 +4,20 @@ import type { JobsFeed } from "@/types/job";
 
 const hourMs = 3_600_000;
 
-let cached: { feed: JobsFeed; hour: number; source: JobsFeed } | undefined;
+/** Runs `prepare` again only for a new feed snapshot or a new hour, so listing expiry still moves. */
+export function memoizeHourly<T>(prepare: (source: JobsFeed, now: Date) => T) {
+  let cached: { hour: number; source: JobsFeed; value: T } | undefined;
+  return (source: JobsFeed, now: Date) => {
+    const hour = Math.floor(now.getTime() / hourMs);
+    if (cached?.source !== source || cached.hour !== hour) cached = { hour, source, value: prepare(source, now) };
+    return cached.value;
+  };
+}
 
-/**
- * Prepares the active feed once per isolate. A new feed snapshot or a new hour
- * prepares it again, so listing expiry still moves.
- */
+const activeBoardFeed = memoizeHourly((source, now) =>
+  getActiveBoardFeed(source, new Date(Math.floor(now.getTime() / hourMs) * hourMs))
+);
+
 export function getMemoizedActiveBoardFeed(now = new Date(), source: JobsFeed = feedData as JobsFeed): JobsFeed {
-  const hour = Math.floor(now.getTime() / hourMs);
-  if (cached?.source !== source || cached.hour !== hour) {
-    cached = { feed: getActiveBoardFeed(source, new Date(hour * hourMs)), hour, source };
-  }
-  return cached.feed;
+  return activeBoardFeed(source, now);
 }

@@ -15,10 +15,12 @@ import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 
 import {
   getEndpointToolUrl,
-  ogImage,
   rssFeedAlternates,
+  searchable,
+  shareCards,
   siteDescription,
-  siteName
+  siteName,
+  unlisted
 } from "../site-metadata";
 
 type ToolPageProps = {
@@ -34,9 +36,7 @@ export const revalidate = 86400;
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return endpointToolOptions.map((tool) => ({
-    tool: getEndpointToolSlug(tool)
-  }));
+  return endpointToolOptions.map((tool) => ({ tool: getEndpointToolSlug(tool) }));
 }
 
 export async function generateMetadata({ params }: ToolPageProps): Promise<Metadata> {
@@ -44,11 +44,7 @@ export async function generateMetadata({ params }: ToolPageProps): Promise<Metad
   const tool = getEndpointToolBySlug(slug);
 
   if (!tool) {
-    return {
-      title: "Tool not found",
-      description: siteDescription,
-      robots: { index: false, follow: false }
-    };
+    return { title: "Tool not found", description: siteDescription, robots: unlisted };
   }
 
   const { title, description } = getEndpointToolSeo(tool);
@@ -64,31 +60,8 @@ export async function generateMetadata({ params }: ToolPageProps): Promise<Metad
         title: `${siteName} — ${getEndpointToolLabel(tool)} RSS Feed`
       })
     },
-    openGraph: {
-      type: "website",
-      url,
-      siteName,
-      title,
-      description,
-      images: [ogImage]
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description,
-      images: [ogImage.url]
-    },
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        "max-image-preview": "large",
-        "max-snippet": -1,
-        "max-video-preview": -1
-      }
-    }
+    ...shareCards({ title, description, url }),
+    robots: searchable
   };
 }
 
@@ -96,9 +69,7 @@ export default async function EndpointToolPage({ params }: ToolPageProps) {
   const { tool: slug } = await params;
   const tool = getEndpointToolBySlug(slug);
 
-  if (!tool) {
-    notFound();
-  }
+  if (!tool) notFound();
 
   const activeFeed = getActiveBoardFeed(await getPublishedJobsFeed());
   const initialPage = queryBoardPage(activeFeed, withInitialTools([tool]), 1);
