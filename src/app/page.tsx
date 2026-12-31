@@ -11,6 +11,7 @@ import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 import { formatRolePlace } from "@/lib/role-place";
 import { formatShownSalary } from "@/lib/shown-salary";
 import { getJobWorkplace } from "@/lib/workplace";
+import type { JobsFeed } from "@/types/job";
 
 import { getBoardPath, getEndpointToolPath, getJobPath, searchable } from "./site-metadata";
 import { SitePage } from "./site-page";
@@ -29,14 +30,13 @@ const previewToolTags = 3;
 
 export default async function Home() {
   const activeFeed = getActiveSourceFeed(await getPublishedJobsFeed());
-  const { updatedAt } = activeFeed;
   const { total, preview, toolCounts } = selectLanding(activeFeed.jobs);
 
   return (
     <SitePage
       className="site-frame landing-frame"
       jsonLd={serializeJsonLd(getLandingJsonLd())}
-      updatedAt={updatedAt}
+      updatedAt={activeFeed.updatedAt}
     >
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="landing-copy">
@@ -64,15 +64,7 @@ export default async function Home() {
         </div>
 
         <aside className="landing-preview" aria-label="Newest roles with salary">
-          <header>
-            <div className="landing-preview-heading">
-              <h2 className="section-kicker">Newest with salary</h2>
-              <time className="landing-updated" dateTime={updatedAt} title={formatUpdatedAt(updatedAt)}>
-                {formatRelativeUpdated(updatedAt)}
-              </time>
-            </div>
-            <Link href={getBoardPath()}>Job board</Link>
-          </header>
+          <PreviewHeader activeFeed={activeFeed} />
           {preview.length === 0 ? (
             <p className="landing-preview-empty">No roles with a posted salary yet.</p>
           ) : (
@@ -85,6 +77,24 @@ export default async function Home() {
 
       <LandingSignIn />
     </SitePage>
+  );
+}
+
+function PreviewHeader({ activeFeed }: { activeFeed: JobsFeed }) {
+  return (
+    <header>
+      <div className="landing-preview-heading">
+        <h2 className="section-kicker">Newest with salary</h2>
+        <time
+          className="landing-updated"
+          dateTime={activeFeed.updatedAt}
+          title={formatUpdatedAt(activeFeed.updatedAt)}
+        >
+          {formatRelativeUpdated(activeFeed.updatedAt)}
+        </time>
+      </div>
+      <Link href={getBoardPath()}>Job board</Link>
+    </header>
   );
 }
 
