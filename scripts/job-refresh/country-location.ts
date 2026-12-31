@@ -5,286 +5,191 @@ import { foldTokens } from "../../src/lib/text";
 import { resolveJobMapLocation } from "./map-location";
 import { cleanText } from "./shared";
 
-type CountryQualifier = {
-  code: "ca" | "in" | "sg";
-  currency: "CAD" | "INR" | "SGD";
-  isoCode: "CA" | "IN" | "SG";
-  label: "Canada" | "India" | "Singapore";
+/** A country whose ISO code also reads as a US state, or whose places are often left unqualified. */
+type Country = {
+  code: "CA" | "IN" | "SG";
+  currency: string;
+  label: string;
   pattern: RegExp;
   trailingCode: RegExp;
+  /** Regions that prove the country only beside another part: "Ontario, CA" is in California. */
+  regions: ReadonlySet<string>;
+  /** Places that prove the country on their own. */
+  places: ReadonlySet<string>;
 };
 
-const countryQualifiers: Record<"ca" | "in" | "sg", CountryQualifier> = {
-  ca: {
-    code: "ca",
+const countries: readonly Country[] = [
+  {
+    code: "CA",
     currency: "CAD",
-    isoCode: "CA",
     label: "Canada",
     pattern: /\bcanada\b/i,
-    trailingCode: /(?:,\s*[Cc][Aa]|\s+CA)$/
+    trailingCode: /(?:,\s*[Cc][Aa]|\s+CA)$/,
+    regions: new Set([
+      "ab", "bc", "mb", "nb", "nl", "ns", "nt", "nu", "on", "ontario", "pe", "qc", "sk", "yt"
+    ]),
+    places: new Set([
+      "alberta", "british columbia", "manitoba", "new brunswick",
+      "newfoundland", "newfoundland and labrador", "northwest territories",
+      "nova scotia", "nunavut", "prince edward island", "quebec",
+      "saskatchewan", "yukon",
+      "brampton", "burnaby", "calgary", "edmonton", "gatineau", "halifax",
+      "hamilton", "kanata", "kelowna", "kitchener", "laval", "markham",
+      "mississauga", "montreal", "oakville", "ottawa", "quebec city", "regina",
+      "richmond hill", "saskatoon", "st john s", "surrey", "toronto",
+      "vancouver", "vaughan", "victoria", "waterloo", "winnipeg"
+    ])
   },
-  in: {
-    code: "in",
+  {
+    code: "IN",
     currency: "INR",
-    isoCode: "IN",
     label: "India",
     pattern: /\bindia\b/i,
-    trailingCode: /(?:,\s*[Ii][Nn]|\s+IN)$/
+    trailingCode: /(?:,\s*[Ii][Nn]|\s+IN)$/,
+    // ISO 3166-2:IN codes, plus the older OR (Odisha) and UK (Uttarakhand).
+    regions: new Set([
+      "an", "ap", "ar", "as", "br", "cg", "ch", "dd", "dh", "dl", "dn",
+      "ga", "gj", "hp", "hr", "jh", "jk", "ka", "kl", "la", "ld", "mh",
+      "ml", "mn", "mp", "mz", "nl", "od", "or", "pb", "py", "rj", "sk",
+      "tg", "tn", "tr", "ts", "uk", "up", "ut", "wb"
+    ]),
+    places: new Set([
+      "ahmedabad", "andhra pradesh", "assam", "bangalore", "bengaluru", "bhopal",
+      "bhubaneswar", "bihar", "chandigarh", "chennai", "chhattisgarh", "coimbatore",
+      "dehradun", "delhi", "faridabad", "ghaziabad", "goa", "gujarat", "gurgaon",
+      "gurugram", "haryana", "himachal pradesh", "hyderabad", "indore", "jaipur",
+      "jharkhand", "karnataka", "kerala", "kochi", "kohima", "kolkata", "lucknow",
+      "madhya pradesh", "madurai", "maharashtra", "mangalore", "mangaluru", "mohali",
+      "mumbai", "mysore", "mysuru", "nagaland", "nagpur", "nashik", "navi mumbai",
+      "new delhi", "noida", "odisha", "panaji", "patna", "pune", "punjab", "rajasthan",
+      "rajkot", "surat", "tamil nadu", "telangana", "thane", "thiruvananthapuram",
+      "trivandrum", "uttar pradesh", "uttarakhand", "vadodara", "vijayawada",
+      "visakhapatnam", "west bengal"
+    ])
   },
-  sg: {
-    code: "sg",
+  {
+    code: "SG",
     currency: "SGD",
-    isoCode: "SG",
     label: "Singapore",
     pattern: /\bsingapore\b/i,
-    trailingCode: /(?:,\s*[Ss][Gg]|\s+SG)$/
+    trailingCode: /(?:,\s*[Ss][Gg]|\s+SG)$/,
+    regions: new Set(),
+    places: new Set()
   }
-};
+];
 
-const expandedCountryLabels: Record<string, string> = {
-  at: "Austria",
-  au: "Australia",
-  be: "Belgium",
-  ca: "Canada",
-  dk: "Denmark",
-  fi: "Finland",
-  gb: "United Kingdom",
-  ie: "Ireland",
-  in: "India",
-  nl: "Netherlands",
-  no: "Norway",
-  nz: "New Zealand",
-  pl: "Poland",
-  pt: "Portugal",
-  se: "Sweden",
-  sg: "Singapore",
-  za: "South Africa"
-};
+const countriesByName = new Map(countries.flatMap((country) => [
+  [country.code.toLowerCase(), country],
+  [country.label.toLowerCase(), country]
+]));
 
-const canadianRegionCodes = new Set([
-  "ab", "bc", "mb", "nb", "nl", "ns", "nt", "nu", "on", "pe", "qc", "sk", "yt"
+const otherCountryLabels = new Map([
+  ["at", "Austria"],
+  ["au", "Australia"],
+  ["be", "Belgium"],
+  ["dk", "Denmark"],
+  ["fi", "Finland"],
+  ["gb", "United Kingdom"],
+  ["ie", "Ireland"],
+  ["nl", "Netherlands"],
+  ["no", "Norway"],
+  ["nz", "New Zealand"],
+  ["pl", "Poland"],
+  ["pt", "Portugal"],
+  ["se", "Sweden"],
+  ["za", "South Africa"]
 ]);
 
-const canadianRegionNames = new Set([
-  "alberta", "british columbia", "manitoba", "new brunswick",
-  "newfoundland", "newfoundland and labrador", "northwest territories",
-  "nova scotia", "nunavut", "ontario", "prince edward island", "quebec",
-  "saskatchewan", "yukon"
-]);
-
-// Exclude bare "ontario" from 1-part rewrites so "Ontario, CA" (California) is
-// never rewritten to "Ontario, Canada"; multi-part "Toronto, Ontario, CA" still
-// qualifies via canadianRegionNames.
-const knownCanadianPlaces = new Set([
-  ...[...canadianRegionNames].filter((name) => name !== "ontario"),
-  "brampton", "burnaby", "calgary", "edmonton", "gatineau", "halifax",
-  "hamilton", "kanata", "kelowna", "kitchener", "laval", "markham",
-  "mississauga", "montreal", "oakville", "ottawa", "quebec city", "regina",
-  "richmond hill", "saskatoon", "st john s", "surrey", "toronto",
-  "vancouver", "vaughan", "victoria", "waterloo", "winnipeg"
-]);
-
-// ISO 3166-2:IN state/UT codes (plus legacy OR and UK for Uttarakhand) that can
-// appear in Indian locations and collide with US state or ISO country codes.
-const indianRegionCodes = new Set([
-  "an", "ap", "ar", "as", "br", "cg", "ch", "dd", "dh", "dl", "dn",
-  "ga", "gj", "hp", "hr", "jh", "jk", "ka", "kl", "la", "ld", "mh",
-  "ml", "mn", "mp", "mz", "nl", "od", "or", "pb", "py", "rj", "sk",
-  "tg", "tn", "tr", "ts", "uk", "up", "ut", "wb"
-]);
-
-// Known Indian cities, states, and UTs where a 2-part "<Place>, IN" suffix can
-// safely be expanded to India instead of risking an Indiana (US) rewrite.
-const knownIndianPlaces = new Set([
-  "ahmedabad", "andhra pradesh", "assam", "bangalore", "bengaluru", "bhopal",
-  "bhubaneswar", "bihar", "chandigarh", "chennai", "chhattisgarh", "coimbatore",
-  "dehradun", "delhi", "faridabad", "ghaziabad", "goa", "gujarat", "gurgaon",
-  "gurugram", "haryana", "himachal pradesh", "hyderabad", "indore", "jaipur",
-  "jharkhand", "karnataka", "kerala", "kochi", "kohima", "kolkata", "lucknow",
-  "madhya pradesh", "madurai", "maharashtra", "mangalore", "mangaluru", "mohali",
-  "mumbai", "mysore", "mysuru", "nagaland", "nagpur", "nashik", "navi mumbai",
-  "new delhi", "noida", "odisha", "panaji", "patna", "pune", "punjab", "rajasthan",
-  "rajkot", "surat", "tamil nadu", "telangana", "thane", "thiruvananthapuram",
-  "trivandrum", "uttar pradesh", "uttarakhand", "vadodara", "vijayawada",
-  "visakhapatnam", "west bengal"
-]);
-
-function matchCountryQualifier(value: string | undefined): CountryQualifier | undefined {
-  const normalized = cleanText(value).toLowerCase();
-  if (normalized === "ca" || normalized === "canada") return countryQualifiers.ca;
-  if (normalized === "in" || normalized === "india") return countryQualifiers.in;
-  if (normalized === "sg" || normalized === "singapore") return countryQualifiers.sg;
-  return undefined;
+export function resolveCountryQualifier(countryCode: string | undefined, countryName?: string) {
+  return countriesByName.get(cleanText(countryCode).toLowerCase())
+    ?? countriesByName.get(cleanText(countryName).toLowerCase());
 }
 
-export function resolveCountryQualifier(
-  countryCode: string | undefined,
-  countryName?: string | undefined
-): CountryQualifier | undefined {
-  return matchCountryQualifier(countryCode) ?? matchCountryQualifier(countryName);
-}
-
-export function formatQualifiedCountry(
-  countryCode: string | undefined,
-  countryName?: string | undefined
-) {
-  const named = cleanText(countryName);
-  if (named) return named;
-
+export function formatQualifiedCountry(countryCode: string | undefined, countryName?: string) {
   const code = cleanText(countryCode);
-  const qualifier = resolveCountryQualifier(code);
-  if (qualifier) return qualifier.label;
-
-  return expandedCountryLabels[code.toLowerCase()] ?? code;
+  return cleanText(countryName)
+    || resolveCountryQualifier(code)?.label
+    || (otherCountryLabels.get(code.toLowerCase()) ?? code);
 }
 
 export function joinUniqueLocationParts(parts: Array<string | undefined>) {
-  const seen = new Set<string>();
-  const unique: string[] = [];
-
-  for (const part of parts) {
-    const cleaned = cleanText(part);
-    const key = cleaned.toLowerCase();
-    if (!cleaned || seen.has(key)) continue;
-    seen.add(key);
-    unique.push(cleaned);
-  }
-
-  return unique.join(", ");
+  const cleaned = parts.map(cleanText).filter(Boolean);
+  const keys = cleaned.map((part) => part.toLowerCase());
+  return cleaned.filter((_, index) => keys.indexOf(keys[index] ?? "") === index).join(", ");
 }
 
-function stripTrailingRegionCode(value: string, regionCodes: ReadonlySet<string>) {
-  const match = value.match(/^(.*),\s*([a-z]{2})$/i);
-  if (!match) return value;
-  const [, prefix, code] = match;
-  if (!regionCodes.has(code.toLowerCase())) return value;
-  const trimmedPrefix = cleanText(prefix);
-  return trimmedPrefix || value;
+function isUsRegion(part: string) {
+  return /\b(?:county|parish)\b/i.test(part) || isExplicitUsStateName(foldTokens(part));
 }
 
-function canRewriteIndiaTrailingCode(withoutCode: string) {
-  const parts = withoutCode.split(",").map(cleanText).filter(Boolean);
-  if (parts.length === 0) return false;
-
-  if (parts.length >= 2) {
-    return !parts.some((part) => {
-      const folded = foldTokens(part);
-      return /\b(?:county|parish)\b/i.test(part) || isExplicitUsStateName(folded);
-    });
+/** Whether the code after `place` means the country and not the US state: "Pune, IN", not "Carmel, IN". */
+function ownsTrailingCode({ code, pattern, places, regions }: Country, place: string) {
+  if (code === "SG") return true;
+  const parts = place.split(",").map(cleanText).filter(Boolean);
+  if (parts.length < 2) {
+    return places.has(foldTokens(place)) || pattern.test(resolveJobMapLocation(place)?.label ?? "");
   }
-
-  const folded = foldTokens(withoutCode);
-  if (knownIndianPlaces.has(folded)) return true;
-
-  const mapped = resolveJobMapLocation(withoutCode);
-  return Boolean(mapped && countryQualifiers.in.pattern.test(mapped.label));
+  if (parts.some(isUsRegion)) return false;
+  return code === "IN" || parts.map(foldTokens).some((part) => regions.has(part) || places.has(part));
 }
 
-function canRewriteCanadaTrailingCode(withoutCode: string) {
-  const parts = withoutCode.split(",").map(cleanText).filter(Boolean);
-  if (parts.length === 0) return false;
-
-  if (parts.length >= 2) {
-    const hasUsMarker = parts.some((part) => {
-      const folded = foldTokens(part);
-      return /\b(?:county|parish)\b/i.test(part) || isExplicitUsStateName(folded);
-    });
-    if (hasUsMarker) return false;
-    return parts.some((part) => {
-      const folded = foldTokens(part);
-      return canadianRegionCodes.has(folded) || canadianRegionNames.has(folded) || knownCanadianPlaces.has(folded);
-    });
-  }
-
-  const folded = foldTokens(withoutCode);
-  if (knownCanadianPlaces.has(folded)) return true;
-
-  const mapped = resolveJobMapLocation(withoutCode);
-  return Boolean(mapped && countryQualifiers.ca.pattern.test(mapped.label));
+function stripRegionCode(place: string, regions: ReadonlySet<string>) {
+  const [, prefix = "", code = ""] = /^(.*),\s*([a-z]{2})$/i.exec(place) ?? [];
+  return regions.has(code.toLowerCase()) && cleanText(prefix) || place;
 }
 
-function conflictsWithTargetCountry(
-  segment: string,
-  withoutCode: string,
-  hasTrailingCode: boolean,
-  qualifier: CountryQualifier
-) {
-  if (qualifier.pattern.test(withoutCode)) {
-    return false;
-  }
-
+function isElsewhere(segment: string, place: string, hasCode: boolean, country: Country) {
+  if (country.pattern.test(place)) return false;
   const mapLocation = resolveJobMapLocation(segment);
-  if (mapLocation && !qualifier.pattern.test(mapLocation.label)) {
-    return true;
-  }
+  if (mapLocation && !country.pattern.test(mapLocation.label)) return true;
+  if (hasCode && !ownsTrailingCode(country, place)) return true;
 
-  if (qualifier.code === "in" && hasTrailingCode && !canRewriteIndiaTrailingCode(withoutCode)) {
-    return true;
-  }
+  const evidence = stripRegionCode(place, country.regions);
+  return (inferAddressCountry({ location: evidence, mapLocation }) ?? country.code) !== country.code
+    || (inferLocationCurrency(evidence) ?? country.currency) !== country.currency
+    || hasUsLocationContext(foldTokens(evidence));
+}
 
-  if (qualifier.code === "ca" && hasTrailingCode && !canRewriteCanadaTrailingCode(withoutCode)) {
-    return true;
-  }
+type SegmentReading = {
+  segment: string;
+  /** `assumed` segments carry no evidence of their own, so the job-level country is a guess. */
+  kind: "elsewhere" | "stated" | "assumed";
+  qualified: string;
+};
 
-  const candidateText = qualifier.code === "in"
-    ? stripTrailingRegionCode(withoutCode, indianRegionCodes)
-    : qualifier.code === "ca"
-      ? stripTrailingRegionCode(withoutCode, canadianRegionCodes)
-      : withoutCode;
+function readSegment(segment: string, country: Country): SegmentReading {
+  if (segment.toUpperCase() === country.code) return { segment, kind: "stated", qualified: country.label };
 
-  const inferredCountry = inferAddressCountry({ location: candidateText, mapLocation });
-  if (inferredCountry && inferredCountry !== qualifier.isoCode) {
-    return true;
-  }
-
-  const inferredCurrency = inferLocationCurrency(candidateText);
-  if (inferredCurrency && inferredCurrency !== qualifier.currency) {
-    return true;
-  }
-
-  return hasUsLocationContext(foldTokens(candidateText));
+  const hasCode = country.trailingCode.test(segment);
+  const place = hasCode ? cleanText(segment.replace(country.trailingCode, "")) : segment;
+  if (isElsewhere(segment, place, hasCode, country)) return { segment, kind: "elsewhere", qualified: segment };
+  if (country.pattern.test(place)) return { segment, kind: "stated", qualified: place };
+  return {
+    segment,
+    kind: hasCode ? "stated" : "assumed",
+    qualified: [place, country.label].filter(Boolean).join(", ")
+  };
 }
 
 export function qualifyLocationSegments(
   segments: readonly string[],
   countryCode: string | undefined,
-  countryName?: string | undefined
+  countryName?: string
 ) {
-  const cleanedSegments = segments.map(cleanText).filter(Boolean);
-  const qualifier = resolveCountryQualifier(countryCode, countryName);
-  if (!qualifier) {
-    return cleanedSegments;
-  }
+  const cleaned = segments.map(cleanText).filter(Boolean);
+  const country = resolveCountryQualifier(countryCode, countryName);
+  if (!country) return cleaned;
 
-  const analyzed = cleanedSegments.map((segment) => {
-    const isBareCode = segment.toLowerCase() === qualifier.code;
-    const hasTrailingCode = !isBareCode && qualifier.trailingCode.test(segment);
-    const withoutCode = hasTrailingCode
-      ? cleanText(segment.replace(qualifier.trailingCode, ""))
-      : segment;
-    const conflicts = !isBareCode
-      && conflictsWithTargetCountry(segment, withoutCode, hasTrailingCode, qualifier);
-    return { segment, isBareCode, hasTrailingCode, withoutCode, conflicts };
-  });
-
-  // If a multi-segment string already contains a different country or US state,
-  // avoid blindly appending the job-level country to ambiguous segments.
-  const isMixedCountryList = analyzed.length > 1 && analyzed.some((entry) => entry.conflicts);
-
-  return analyzed.map(({ segment, isBareCode, hasTrailingCode, withoutCode, conflicts }) => {
-    if (conflicts) return segment;
-    if (isBareCode) return qualifier.label;
-    if (!withoutCode) return qualifier.label;
-    if (qualifier.pattern.test(withoutCode)) return withoutCode;
-    if (isMixedCountryList && !hasTrailingCode) return segment;
-    return `${withoutCode}, ${qualifier.label}`;
-  });
+  const readings = cleaned.map((segment) => readSegment(segment, country));
+  const isMixedCountryList = readings.some(({ kind }) => kind === "elsewhere");
+  return readings.map(({ segment, kind, qualified }) =>
+    kind === "assumed" && isMixedCountryList ? segment : qualified);
 }
 
 export function qualifyLocationForCountry(
   location: string,
   countryCode: string | undefined,
-  countryName?: string | undefined
+  countryName?: string
 ) {
   return qualifyLocationSegments(location.split(";"), countryCode, countryName).join("; ");
 }
