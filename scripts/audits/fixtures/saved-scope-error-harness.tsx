@@ -12,7 +12,6 @@ const root = document.getElementById("root");
 if (!pageNode || !root) throw new Error("missing saved-scope harness nodes");
 
 const initialPage = JSON.parse(pageNode.textContent ?? "") as BoardPage;
-const initialFilterKey = JSON.stringify(initialFilterState);
 
 window.fetch = async (input) => {
   const url = String(input);
@@ -29,7 +28,13 @@ function Harness() {
     () => (savedOnly ? { kind: "session" as const, token: "1" } : { kind: "off" as const }),
     [savedOnly]
   );
-  const board = useBoardPage(initialPage, initialFilterState, 1, initialFilterKey, saved);
+  const board = useBoardPage({
+    filters: initialFilterState,
+    initialFilters: initialFilterState,
+    initialPage,
+    page: 1,
+    saved
+  });
   const savedIds = new Set<string>();
   const viewedIds = new Set<string>();
   const results = presentBoardResults({

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useSignInSession } from "@/components/auth/sign-in-session";
 import { encodePreferences, shouldRestoreSavedFilters } from "@/lib/account/preferences";
@@ -24,6 +24,22 @@ type AccountState = {
 
 export type AccountBoard = ReturnType<typeof useAccountBoard>;
 
+/** Changes exactly when the account data must start over. */
+function accountKey(source: AccountSource) {
+  return source.kind === "none" ? source.kind : `${source.kind}:${source.userId}`;
+}
+
+/** `useState` that starts over at `initial` when `key` changes, so one account never sees another's state. */
+function useKeyedState<Value>(key: string, initial: Value) {
+  const [stored, setStored] = useState({ key, value: initial });
+  const update = useCallback(
+    (change: (value: Value) => Value) =>
+      setStored((current) => ({ key, value: change(current.key === key ? current.value : initial) })),
+    [initial, key]
+  );
+  return [stored.key === key ? stored.value : initial, update] as const;
+}
+
 function initialAccountState(source: AccountSource): AccountState {
   const { hideViewed, savedOnly, viewedIds, savedIds } = source.kind === "fixture"
     ? source.fixture
@@ -34,31 +50,36 @@ function initialAccountState(source: AccountSource): AccountState {
 export function useAccountBoard(filters: FilterState, dispatch: FilterDispatch) {
   const source = useSignInSession().account;
   const initial = useMemo(() => initialAccountState(source), [source]);
-  const [stored, setStored] = useState<AccountState | null>(null);
+  const [account, update] = useKeyedState(accountKey(source), initial);
   const [saveCount, setSaveCount] = useState(0);
-  const { hideViewed, savedIds, savedOnly, viewedIds } = stored ?? initial;
-  const update = (change: (state: AccountState) => Partial<AccountState>) =>
-    setStored((current) => ({ ...(current ?? initial), ...change(current ?? initial) }));
+  const { hideViewed, savedIds, savedOnly, viewedIds } = account;
 
-  usePreferenceSync({ dispatch, filters, hideViewed, onLoad: setStored, savedOnly, source });
+  usePreferenceSync({ dispatch, filters, hideViewed, savedOnly, source, update });
 
   async function toggleSaved(job: BoardListing) {
-    const flip = () => update((state) => ({ savedIds: toggleId(state.savedIds, job.id) }));
+    if (source.kind === "none") return;
+    const flip = () => update((state) => ({ ...state, savedIds: toggleId(state.savedIds, job.id) }));
     flip();
-    if (source.kind !== "account") return;
+    if (source.kind === "fixture") return;
     if (await setJobSaved(job.id, !savedIds.has(job.id))) setSaveCount((count) => count + 1);
     else flip();
   }
+
+  // The board asks again whenever this object changes, so each save or unsave refreshes the results.
+  const savedQuery = useMemo(
+    () => savedBoardQuery({ accountKind: source.kind, savedIds, savedOnly, savedToken: String(saveCount) }),
+    [saveCount, savedIds, savedOnly, source.kind]
+  );
 
   return {
     hideViewed,
     savedIds,
     savedOnly,
-    savedQuery: savedBoardQuery({ accountKind: source.kind, savedIds, savedOnly, savedToken: String(saveCount) }),
+    savedQuery,
     signedIn: source.kind !== "none",
-    toggleHideViewed: () => update((state) => ({ hideViewed: !state.hideViewed })),
+    toggleHideViewed: () => update((state) => ({ ...state, hideViewed: !state.hideViewed })),
     toggleSaved,
-    toggleSavedOnly: () => update((state) => ({ savedOnly: !state.savedOnly })),
+    toggleSavedOnly: () => update((state) => ({ ...state, savedOnly: !state.savedOnly })),
     viewedIds
   };
 }
@@ -75,16 +96,16 @@ function usePreferenceSync({
   dispatch,
   filters,
   hideViewed,
-  onLoad,
   savedOnly,
-  source
+  source,
+  update
 }: {
   dispatch: FilterDispatch;
   filters: FilterState;
   hideViewed: boolean;
-  onLoad: (state: AccountState) => void;
   savedOnly: boolean;
   source: AccountSource;
+  update: (change: (state: AccountState) => AccountState) => void;
 }) {
   const syncRef = useRef<PreferenceSync | null>(null);
   const filtersRef = useRef(filters);
@@ -105,13 +126,14 @@ function usePreferenceSync({
         linkFiltersJson: JSON.stringify(filtersRef.current),
         lastSavedJson: JSON.stringify(encodePreferences({ filters: kept ?? filtersRef.current, ...view }))
       };
-      onLoad({ ...view, savedIds: new Set(savedIds), viewedIds: new Set(viewedIds) });
+      update(() => ({ ...view, savedIds: new Set(savedIds), viewedIds: new Set(viewedIds) }));
       if (stored && restore) dispatch({ type: "replace", value: stored });
     });
     return () => {
       cancelled = true;
+      syncRef.current = null;
     };
-  }, [dispatch, onLoad, source]);
+  }, [dispatch, source, update]);
 
   useEffect(() => {
     const sync = syncRef.current;
@@ -125,7 +147,7 @@ function usePreferenceSync({
       void savePreferences(preferences);
     }, saveDelayMs);
     return () => window.clearTimeout(timer);
-  }, [filters, hideViewed, savedOnly]);
+  }, [filters, hideViewed, savedOnly, source]);
 }
 
 /** Records the view for a real account; the fixture and signed-out visitors record nothing. */
@@ -140,23 +162,25 @@ export function useRecordJobView(jobId: string) {
 
 export function useSavedJob(jobId: string) {
   const source = useSignInSession().account;
-  const [stored, setStored] = useState<boolean | null>(null);
-  const saved = stored ?? (source.kind === "fixture" && source.fixture.savedIds.includes(jobId));
+  const initial = source.kind === "fixture" && source.fixture.savedIds.includes(jobId);
+  const [saved, update] = useKeyedState(`${accountKey(source)}:${jobId}`, initial);
 
   useEffect(() => {
     if (source.kind !== "account") return undefined;
     let cancelled = false;
     void listSavedIds(browserAccountClient(), source.userId).then((ids) => {
-      if (!cancelled) setStored(ids.includes(jobId));
+      if (!cancelled) update(() => ids.includes(jobId));
     });
     return () => {
       cancelled = true;
     };
-  }, [jobId, source]);
+  }, [jobId, source, update]);
 
   async function toggle() {
-    setStored(!saved);
-    if (source.kind === "account" && !(await setJobSaved(jobId, !saved))) setStored(saved);
+    if (source.kind === "none") return;
+    update(() => !saved);
+    if (source.kind === "fixture") return;
+    if (!(await setJobSaved(jobId, !saved))) update(() => saved);
   }
 
   return { saved, signedIn: source.kind !== "none", toggle };

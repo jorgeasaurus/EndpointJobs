@@ -60,12 +60,10 @@ export function JobComparison({ jobs, onClear, onRemove }: JobComparisonProps) {
 }
 
 function ComparisonTable({ jobs, onRemove }: Pick<JobComparisonProps, "jobs" | "onRemove">) {
+  const style: CSSProperties & { "--comparison-columns": number } = { "--comparison-columns": jobs.length };
+
   return (
-    <table
-      aria-label="Job comparison"
-      className="comparison-grid"
-      style={{ "--comparison-columns": jobs.length } as CSSProperties}
-    >
+    <table aria-label="Job comparison" className="comparison-grid" style={style}>
       <thead>
         <tr>
           <th className="comparison-label comparison-categories" scope="col">

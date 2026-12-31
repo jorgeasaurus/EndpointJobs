@@ -20,23 +20,33 @@ export type SeniorityFilter = FilterState["seniority"];
 export type RoleFamilyFilter = FilterState["roleFamily"];
 export type WorkplaceFilter = FilterState["workplace"];
 
-export type FilterAction =
-  | { type: "setSponsorship"; value: FilterState["sponsorship"] }
-  | { type: "setQuery"; value: string }
-  | { type: "setLocationQuery"; value: string }
-  | { type: "togglePlatform"; value: Platform }
-  | { type: "toggleTool"; value: EndpointTool }
-  | { type: "toggleMetroArea"; value: MetroAreaFilter }
-  | { type: "toggleSalaryOnly" }
-  | { type: "toggleLeadershipOnly" }
-  | { type: "setMinimumSalary"; value: MinimumSalaryFilter }
-  | { type: "setWorkplace"; value: WorkplaceFilter }
-  | { type: "setSeniority"; value: SeniorityFilter }
-  | { type: "setRoleFamily"; value: RoleFamilyFilter }
-  | { type: "setFreshness"; value: FreshnessFilter }
-  | { type: "setSort"; value: SortKey }
-  | { type: "replace"; value: FilterState }
-  | { type: "clear" };
+/** What each action carries. `undefined` means nothing. */
+type FilterActionValues = {
+  setSponsorship: FilterState["sponsorship"];
+  setQuery: string;
+  setLocationQuery: string;
+  togglePlatform: Platform;
+  toggleTool: EndpointTool;
+  toggleMetroArea: MetroAreaFilter;
+  toggleSalaryOnly: undefined;
+  toggleLeadershipOnly: undefined;
+  setMinimumSalary: MinimumSalaryFilter;
+  setWorkplace: WorkplaceFilter;
+  setSeniority: SeniorityFilter;
+  setRoleFamily: RoleFamilyFilter;
+  setFreshness: FreshnessFilter;
+  setSort: SortKey;
+  replace: FilterState;
+  clear: undefined;
+};
+
+type FilterActionType = keyof FilterActionValues;
+
+export type FilterAction = {
+  [Type in FilterActionType]: undefined extends FilterActionValues[Type]
+    ? { type: Type; value?: undefined }
+    : { type: Type; value: FilterActionValues[Type] };
+}[FilterActionType];
 
 export type FilterDispatch = (action: FilterAction) => void;
 
@@ -61,41 +71,37 @@ export function withInitialTools(tools: readonly EndpointTool[] = []): FilterSta
   return { ...initialFilterState, selectedTools: [...tools] };
 }
 
-export function filterReducer(state: FilterState, action: FilterAction): FilterState {
-  switch (action.type) {
-    case "setSponsorship":
-      return { ...state, sponsorship: action.value };
-    case "setQuery":
-      return { ...state, query: action.value };
-    case "setLocationQuery":
-      return { ...state, locationQuery: action.value };
-    case "togglePlatform":
-      return { ...state, selectedPlatforms: toggleValue(state.selectedPlatforms, action.value) };
-    case "toggleTool":
-      return { ...state, selectedTools: toggleValue(state.selectedTools, action.value) };
-    case "toggleMetroArea":
-      return { ...state, selectedMetroAreas: toggleValue(state.selectedMetroAreas, action.value) };
-    case "toggleSalaryOnly":
-      return { ...state, salaryOnly: !state.salaryOnly };
-    case "toggleLeadershipOnly":
-      return { ...state, leadershipOnly: !state.leadershipOnly };
-    case "setMinimumSalary":
-      return { ...state, minimumSalary: action.value };
-    case "setWorkplace":
-      return { ...state, workplace: action.value };
-    case "setSeniority":
-      return { ...state, seniority: action.value };
-    case "setRoleFamily":
-      return { ...state, roleFamily: action.value };
-    case "setFreshness":
-      return { ...state, freshness: action.value };
-    case "setSort":
-      return { ...state, sort: action.value };
-    case "replace":
-      return action.value;
-    case "clear":
-      return initialFilterState;
-  }
+const filterChanges: {
+  [Type in FilterActionType]: (state: FilterState, value: FilterActionValues[Type]) => FilterState;
+} = {
+  setSponsorship: (state, sponsorship) => ({ ...state, sponsorship }),
+  setQuery: (state, query) => ({ ...state, query }),
+  setLocationQuery: (state, locationQuery) => ({ ...state, locationQuery }),
+  togglePlatform: (state, value) => ({ ...state, selectedPlatforms: toggleValue(state.selectedPlatforms, value) }),
+  toggleTool: (state, value) => ({ ...state, selectedTools: toggleValue(state.selectedTools, value) }),
+  toggleMetroArea: (state, value) => ({ ...state, selectedMetroAreas: toggleValue(state.selectedMetroAreas, value) }),
+  toggleSalaryOnly: (state) => ({ ...state, salaryOnly: !state.salaryOnly }),
+  toggleLeadershipOnly: (state) => ({ ...state, leadershipOnly: !state.leadershipOnly }),
+  setMinimumSalary: (state, minimumSalary) => ({ ...state, minimumSalary }),
+  setWorkplace: (state, workplace) => ({ ...state, workplace }),
+  setSeniority: (state, seniority) => ({ ...state, seniority }),
+  setRoleFamily: (state, roleFamily) => ({ ...state, roleFamily }),
+  setFreshness: (state, freshness) => ({ ...state, freshness }),
+  setSort: (state, sort) => ({ ...state, sort }),
+  replace: (_, filters) => filters,
+  clear: () => initialFilterState
+};
+
+export function filterReducer(state: FilterState, { type, value }: FilterAction): FilterState {
+  return changeFilters(state, type, value);
+}
+
+function changeFilters<Type extends FilterActionType>(
+  state: FilterState,
+  type: Type,
+  value: FilterActionValues[Type]
+) {
+  return filterChanges[type](state, value);
 }
 
 function toggleValue<Value>(values: Value[], value: Value) {

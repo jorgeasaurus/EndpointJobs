@@ -2,7 +2,7 @@ import type { MetroAreaFilter } from "@/lib/metro-areas";
 import type { EndpointTool, Seniority } from "@/types/job";
 
 import { filterReducer, type FilterAction, type FilterState } from "./filter-model";
-import { getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
+import { boardHref, getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
 
 export type BoardStatFilter =
   | { type: "salary" }
@@ -41,6 +41,6 @@ export function boardStatFilterAction(filters: FilterState, stat: BoardStatFilte
 
 export function boardStatFilterHref(filters: FilterState, stat: BoardStatFilter, currentSearch = "") {
   const next = filterReducer(filters, boardStatFilterAction(filters, stat));
-  const query = mergeFilterStateIntoSearchParams(new URLSearchParams(currentSearch), next).toString();
-  return `${getBoardPathnameForFilters(next)}${query && `?${query}`}`;
+  const searchParams = mergeFilterStateIntoSearchParams(new URLSearchParams(currentSearch), next);
+  return boardHref(getBoardPathnameForFilters(next), searchParams);
 }

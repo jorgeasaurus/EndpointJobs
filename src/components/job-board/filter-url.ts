@@ -1,13 +1,36 @@
+import type { Route } from "next";
+
 import { filterSearchParamKeys, filterSearchParams } from "@/lib/board-search-params";
 import { getEndpointToolBySlug, getEndpointToolSlug } from "@/lib/job-taxonomy";
 
 import { filterTable, formatFilter, initialFilterState, type FilterKey, type FilterState } from "./filter-model";
 
-// `Object.keys` cannot name an object's keys, so the library type needs this cast.
-const filterKeys = Object.keys(filterSearchParams) as FilterKey[];
+/** In URL order. */
+const filterKeys = [
+  "query",
+  "locationQuery",
+  "selectedPlatforms",
+  "selectedTools",
+  "selectedMetroAreas",
+  "workplace",
+  "sponsorship",
+  "salaryOnly",
+  "leadershipOnly",
+  "minimumSalary",
+  "seniority",
+  "roleFamily",
+  "freshness",
+  "sort"
+] as const satisfies readonly FilterKey[];
 
 export function getBoardPathnameForFilters({ selectedTools: [tool, ...others] }: FilterState) {
   return tool && others.length === 0 ? `/${getEndpointToolSlug(tool)}` : "/board";
+}
+
+/** Next's typed routes cannot check a path that is built at run time, and its docs call for this cast. */
+export function boardHref(pathname: string, searchParams: URLSearchParams, hash = "") {
+  const query = searchParams.toString();
+  return `${pathname}${query && `?${query}`}${hash}` as Route;
 }
 
 /**

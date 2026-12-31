@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import type { Route } from "next";
 import Link from "next/link";
 import { useId, useState, useSyncExternalStore } from "react";
 
@@ -165,8 +164,7 @@ function StatusMeters({ figures, filters, onFilter, search, total }: FigureConte
         aria-current={active ? "true" : undefined}
         aria-label={`${active ? `Remove ${label} filter` : `Filter by ${label}`}, ${value} of ${total} jobs`}
         className="status-meter"
-        // Typed routes cannot check a query that is built at run time.
-        href={boardStatFilterHref(filters, stat, search) as Route}
+        href={boardStatFilterHref(filters, stat, search)}
         key={label}
         prefetch={false}
         onClick={onPlainClick(() => onFilter(action))}

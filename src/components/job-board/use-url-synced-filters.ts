@@ -1,9 +1,8 @@
-import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { filterReducer, initialFilterState, type FilterAction, type FilterState } from "./filter-model";
-import { boardLocationForFilters, filterStateFromLocation } from "./filter-url";
+import { boardHref, boardLocationForFilters, filterStateFromLocation } from "./filter-url";
 
 const filtersChanged = "endpointjobs:filters-changed";
 
@@ -18,16 +17,14 @@ export function useUrlSyncedFilters(initialFilters: FilterState) {
   const dispatch = useCallback((action: FilterAction) => {
     const { hash, pathname, search } = window.location;
     const next = boardLocationForFilters(pathname, new URLSearchParams(search), filterReducer(readFilters(), action));
-    const query = next.searchParams.toString();
-    const url = `${next.pathname}${query && `?${query}`}${hash}`;
+    const url = boardHref(next.pathname, next.searchParams, hash);
 
     // Crossing `/board` ↔ `/intune` is a real App Router segment change. replaceState
     // alone updates the address bar without a navigation, so metadata/router
     // state would desync. Same-path query/hash updates stay on replaceState so
     // JobBoard does not remount. Do not location.replace — that full-reloads.
     if (next.pathname === pathname) window.history.replaceState(null, "", url);
-    // Typed routes cannot check a path that is built at run time.
-    else router.replace(url as Route, { scroll: false });
+    else router.replace(url, { scroll: false });
 
     window.dispatchEvent(new Event(filtersChanged));
   }, [router]);

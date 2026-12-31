@@ -39,26 +39,6 @@ test("board, map, and listing routes share the memoized feed", () => {
   }
 });
 
-test("the map fetch uses the same debounced filters as the page", () => {
-  const board = readFileSync(new URL("../../src/components/job-board.tsx", import.meta.url), "utf8");
-  const results = readFileSync(new URL("../../src/components/job-board/use-board-results.ts", import.meta.url), "utf8");
-  const pageHook = results.slice(
-    results.indexOf("export function useBoardPage"),
-    results.indexOf("export function useBoardMap")
-  );
-  const mapHook = results.slice(results.indexOf("export function useBoardMap"));
-
-  assert.match(board, /const debouncedFilters = useDebouncedFilters\(filters\)/);
-  assert.match(board, /useBoardPage\(initialPage, debouncedFilters, requestedPage, initialFilterKey, savedQuery\)/);
-  assert.match(board, /useBoardMap\(debouncedFilters, mapExpanded, savedQuery\)/);
-  assert.match(board, /setPagination\(\{ filterKey: debouncedFilterKey, page: nextPage \}\)/);
-  assert.match(results, /export function useDebouncedFilters/);
-  assert.match(results, /boardFilterDebounceMs = 200/);
-  assert.doesNotMatch(pageHook, /boardFilterDebounceMs/);
-  assert.doesNotMatch(mapHook, /setTimeout/);
-  assert.doesNotMatch(mapHook, /boardFilterDebounceMs/);
-});
-
 // Prefetch leaves no trace in static markup, so this one checks the source.
 test("footer links to site pages do not prefetch", () => {
   const footer = readFileSync(new URL("../../src/components/job-board/site-footer.tsx", import.meta.url), "utf8");

@@ -4,11 +4,10 @@ import { BarChart3, ChevronDown } from "lucide-react";
 import { useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { presentBoardResults } from "@/lib/account/records";
-import type { BoardListing, BoardPage } from "@/lib/board-page";
+import type { BoardPage } from "@/lib/board-page";
 import type { EndpointTool } from "@/types/job";
 
 import { getActiveFilterItems } from "./job-board/active-filters";
-import { updateComparisonSelection, type ComparisonAction } from "./job-board/comparison-selection";
 import { CommandPanel, StickyActiveFilters } from "./job-board/controls";
 import { withInitialTools, type FilterAction, type WorkplaceFilter } from "./job-board/filter-model";
 import { JobComparison } from "./job-board/job-comparison";
@@ -20,6 +19,7 @@ import { CommandStatusRail } from "./job-board/status-rail";
 import { Topbar } from "./job-board/topbar";
 import { useAccountBoard } from "./job-board/use-account-board";
 import { useBoardMap, useBoardPage, useDebouncedFilters } from "./job-board/use-board-results";
+import { useComparison } from "./job-board/use-comparison";
 import { useSearchFocusShortcut } from "./job-board/use-search-focus-shortcut";
 import { useUrlSyncedFilters } from "./job-board/use-url-synced-filters";
 
@@ -33,10 +33,10 @@ type JobBoardProps = {
 
 export function JobBoard(props: JobBoardProps) {
   const { account, board, changePage, dispatch, filters, map, results, resultsSectionRef, ...view } = useBoard(props);
-  const comparison = useComparison();
+  const snapshot = board.page;
+  const comparison = useComparison(snapshot.jobs);
   const searchInputRef = useRef<HTMLInputElement>(null);
   useSearchFocusShortcut(searchInputRef);
-  const snapshot = board.page;
   const activeFilterItems = getActiveFilterItems(filters);
 
   return (
@@ -78,7 +78,7 @@ export function JobBoard(props: JobBoardProps) {
             board={board}
             dispatch={dispatch}
             filters={filters}
-            headingFilters={view.headingFilters}
+            headingFilters={board.loadedFilters}
             onPageChange={changePage}
             onToggleSavedOnly={view.toggleSavedOnly}
             results={results}
@@ -110,9 +110,14 @@ function useBoard({ initialPage, initialSelectedTools, initialWorkplace = "Any" 
   const debouncedFilters = useDebouncedFilters(filters);
   const debouncedFilterKey = JSON.stringify(debouncedFilters);
   const requestedPage = pagination.filterKey === debouncedFilterKey ? pagination.page : 1;
-  const initialFilterKey = JSON.stringify(initialFilters);
-  const board = useBoardPage(initialPage, debouncedFilters, requestedPage, initialFilterKey, savedQuery);
   const map = useBoardMap(debouncedFilters, mapExpanded, savedQuery);
+  const board = useBoardPage({
+    filters: debouncedFilters,
+    initialFilters,
+    initialPage,
+    page: requestedPage,
+    saved: savedQuery
+  });
   const results = presentBoardResults({
     ...board.page,
     hideViewed: account.hideViewed,
@@ -143,8 +148,6 @@ function useBoard({ initialPage, initialSelectedTools, initialWorkplace = "Any" 
     changePage,
     dispatch,
     filters,
-    /** The filters behind the listed jobs. */
-    headingFilters: board.loadedFilters ?? initialFilters,
     map,
     results,
     resultsSectionRef,
@@ -169,23 +172,4 @@ function BoardInsights(rail: ComponentProps<typeof CommandStatusRail>) {
       <CommandStatusRail {...rail} />
     </details>
   );
-}
-
-/** Keeps the whole job, because a compared role can leave the loaded page. */
-function useComparison() {
-  const [jobs, setJobs] = useState<BoardListing[]>([]);
-  const jobIds = new Set(jobs.map((job) => job.id));
-
-  function change(action: ComparisonAction, candidates = jobs) {
-    const nextIds = updateComparisonSelection(jobIds, action);
-    setJobs(candidates.filter((job) => nextIds.has(job.id)));
-  }
-
-  return {
-    clear: () => change({ type: "clear" }),
-    jobIds,
-    jobs,
-    remove: (jobId: string) => change({ type: "remove", jobId }),
-    toggle: (job: BoardListing) => change({ type: "toggle", jobId: job.id }, [...jobs, job])
-  };
 }

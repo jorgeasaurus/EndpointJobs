@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { ZodMiniType } from "zod/mini";
 
 import type { AccountSource } from "@/lib/auth/session";
 import type { BoardMapJob, BoardPage } from "@/lib/board-page";
 import { isKnownCrawler } from "@/lib/known-crawler";
+import { boardMapSchema, boardPageSchema } from "./board-payload";
 import type { FilterState } from "./filter-model";
-import { filterStateFromSearchParams, filterStateToBoardSearchParams } from "./filter-url";
+import { filterStateToBoardSearchParams } from "./filter-url";
 
 const boardFilterDebounceMs = 200;
-const savedBoardPath = "/api/board/saved";
 
 export type BoardSavedQuery =
   | { kind: "off" }
@@ -32,7 +33,7 @@ export function boardResultsRequest(filters: FilterState, page: number, saved: B
   if (saved.kind === "off") return { path: "/api/board", params };
   params.set("saved", "1");
   if (saved.kind === "fixture") params.set("e2e-saved", saved.ids.join(","));
-  return { path: savedBoardPath, params };
+  return { path: "/api/board/saved", params };
 }
 
 /** Waits for a pause in typing. Every other filter applies at once. */
@@ -55,110 +56,119 @@ export function boardUsesInitialPage(isInitial: boolean, userAgent: string) {
   return isInitial || isKnownCrawler(userAgent);
 }
 
-type FetchState<Payload> = {
-  status: "idle" | "loading" | "ready" | "error";
+type BoardQuery = { attempt: number; filters: FilterState; page: number; saved: BoardSavedQuery };
+
+type Endpoint<Payload> = { suffix: string; schema: ZodMiniType<Payload> };
+
+const pageEndpoint: Endpoint<BoardPage> = { suffix: "", schema: boardPageSchema };
+const mapEndpoint: Endpoint<{ jobs: BoardMapJob[] }> = { suffix: "/map", schema: boardMapSchema };
+
+type Answer<Payload> = {
+  /** The query that settled last, as JSON. */
+  key: string;
+  status: "ready" | "error";
   /** The last good response. It stays while a newer request loads or after one fails. */
-  loaded: { url: string; payload: Payload } | null;
+  loaded: { payload: Payload; query: BoardQuery } | null;
+  /** The board has moved on from this answer, so the same query is being asked again. */
+  stale: boolean;
 };
 
-/** `saved` is part of the key because saving a job changes the answer but not the URL. */
-function useBoardFetch<Payload>(url: string | null, saved: BoardSavedQuery, shape: Shape<Payload>) {
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<FetchState<Payload> & { key: string }>({ key: "", status: "idle", loaded: null });
-  const key = `${url} ${saved.kind === "session" ? saved.token : ""} ${attempt}`;
+/** Asks again for every new `query` object, even an equal one: saving a job changes the answer, not the query. */
+function useBoardFetch<Payload>(query: BoardQuery | null, endpoint: Endpoint<Payload>) {
+  const [answer, setAnswer] = useState<Answer<Payload>>({ key: "", status: "ready", loaded: null, stale: false });
+  const key = JSON.stringify(query);
 
   useEffect(() => {
-    if (url === null) return undefined;
+    if (!query) return undefined;
     const controller = new AbortController();
-    fetchPayload(url, shape, controller.signal).then(
+    fetchPayload(query, endpoint, controller.signal).then(
       (payload) => {
-        if (!controller.signal.aborted) setState({ key, status: "ready", loaded: { url, payload } });
+        if (controller.signal.aborted) return;
+        setAnswer({ key, status: "ready", loaded: { payload, query }, stale: false });
       },
       () => {
-        if (!controller.signal.aborted) setState(({ loaded }) => ({ key, status: "error", loaded }));
+        if (controller.signal.aborted) return;
+        setAnswer(({ loaded }) => ({ key, status: "error", loaded, stale: false }));
       }
     );
-    return () => controller.abort();
-  }, [key, shape, url]);
+    return () => {
+      controller.abort();
+      setAnswer((settled) => ({ ...settled, stale: true }));
+    };
+  }, [endpoint, key, query]);
 
-  const status = url === null ? "idle" : state.key === key ? state.status : "loading";
-  return { status, loaded: state.loaded, retry: () => setAttempt((current) => current + 1) };
+  const { loaded, stale } = answer;
+  if (!query) return { loaded, stale: false, status: "idle" } as const;
+  return { loaded, stale, status: answer.key === key ? answer.status : "loading" } as const;
 }
 
-/** The fields the board reads. An open tab can get another shape after a deploy. */
-type Shape<Payload> = Partial<Record<keyof Payload, "array" | "number" | "object">>;
-
-async function fetchPayload<Payload>(url: string, shape: Shape<Payload>, signal: AbortSignal) {
-  const response = await fetch(url, { signal });
+async function fetchPayload<Payload>(query: BoardQuery, { suffix, schema }: Endpoint<Payload>, signal: AbortSignal) {
+  const { path, params } = boardResultsRequest(query.filters, query.page, query.saved);
+  const response = await fetch(`${path}${suffix}?${params}`, { signal });
   if (!response.ok) throw new Error(`Board query failed (${response.status})`);
-  const body: unknown = await response.json();
-  if (!hasShape(body, shape)) throw new Error("Board query returned an unexpected payload");
-  return body;
+  return schema.parse(await response.json());
 }
 
-function hasShape<Payload>(body: unknown, shape: Shape<Payload>): body is Payload {
-  if (typeof body !== "object" || body === null) return false;
-  return Object.entries(shape).every(([field, kind]) => {
-    const value: unknown = Reflect.get(body, field);
-    return Array.isArray(value) ? kind === "array" : typeof value === kind;
-  });
-}
+const countUp = (count: number) => count + 1;
 
-const boardPageShape: Shape<BoardPage> = {
-  jobs: "array",
-  metrics: "object",
-  page: "number",
-  pageSize: "number",
-  total: "number",
-  trackedJobsCount: "number",
-  workplaceCounts: "object"
-};
+export function useBoardPage({
+  filters,
+  initialFilters,
+  initialPage,
+  page,
+  saved
+}: {
+  filters: FilterState;
+  initialFilters: FilterState;
+  initialPage: BoardPage;
+  page: number;
+  saved: BoardSavedQuery;
+}) {
+  const [attempt, retry] = useReducer(countUp, 0);
+  const isFirstPage = attempt === 0 && page === 1 && saved.kind === "off";
+  const isInitial = isFirstPage && JSON.stringify(filters) === JSON.stringify(initialFilters);
+  const usesInitialPage = boardUsesInitialPage(isInitial, typeof navigator === "undefined" ? "" : navigator.userAgent);
+  const query = useMemo(
+    () => (usesInitialPage ? null : { attempt, filters, page, saved }),
+    [attempt, filters, page, saved, usesInitialPage]
+  );
+  const { loaded, stale, status } = useBoardFetch(query, pageEndpoint);
+  // A failed switch keeps the previous scope, so its jobs and the toggle stay on screen beside the error.
+  const showsSaved = loaded !== null && loaded.query.saved.kind !== "off";
+  const switching = showsSaved !== (saved.kind !== "off");
+  const shown = (query && loaded) ?? { payload: initialPage, query: { filters: initialFilters } };
+
+  return {
+    /** The filters behind the listed jobs. */
+    loadedFilters: shown.query.filters,
+    page: shown.payload,
+    retry,
+    showsSaved,
+    status: boardStatus(stale ? "loading" : status, switching)
+  };
+}
 
 /** "switching" means Saved jobs only was toggled, so the last page answers a different question. */
 export type BoardStatus = "ready" | "loading" | "switching" | "error";
 
-export function useBoardPage(
-  initialPage: BoardPage,
-  filters: FilterState,
-  page: number,
-  initialFilterKey: string,
-  saved: BoardSavedQuery
-) {
-  const isInitial = JSON.stringify(filters) === initialFilterKey && page === 1 && saved.kind === "off";
-  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  const { path, params } = boardResultsRequest(filters, page, saved);
-  const url = boardUsesInitialPage(isInitial, userAgent) ? null : `${path}?${params}`;
-  const { status, loaded, retry } = useBoardFetch<BoardPage>(url, saved, boardPageShape);
-  // A failed switch keeps the previous scope, so its jobs and the toggle stay on screen beside the error.
-  const showsSaved = loaded !== null && loaded.url.startsWith(savedBoardPath);
-  const switching = showsSaved !== (saved.kind !== "off");
-  const result = { retry, showsSaved, status: boardStatus(status, switching) };
-  if (status === "idle" || !loaded) return { ...result, page: initialPage, loadedFilters: undefined };
-  return { ...result, page: loaded.payload, loadedFilters: filtersFromUrl(loaded.url) };
-}
-
-function boardStatus(status: FetchState<BoardPage>["status"], switching: boolean): BoardStatus {
+function boardStatus(status: "idle" | "loading" | "ready" | "error", switching: boolean): BoardStatus {
   if (status === "idle") return "ready";
   return status === "loading" && switching ? "switching" : status;
 }
-
-function filtersFromUrl(url: string) {
-  return filterStateFromSearchParams(new URLSearchParams(url.slice(url.indexOf("?"))));
-}
-
-type BoardMapPayload = { jobs: BoardMapJob[] };
-const boardMapShape: Shape<BoardMapPayload> = { jobs: "array" };
 
 export type BoardMap =
   | { status: "idle" | "loading" }
   | { status: "error"; retry: () => void }
   | { status: "ready"; jobs: BoardMapJob[] };
 
+/** Unlike the page, the map keeps its pins while the same query is asked again. */
 export function useBoardMap(filters: FilterState, enabled: boolean, saved: BoardSavedQuery): BoardMap {
-  const { path, params } = boardResultsRequest(filters, 1, saved);
-  const url = enabled ? `${path}/map?${params}` : null;
-  const { status, loaded, retry } = useBoardFetch<BoardMapPayload>(url, saved, boardMapShape);
-  if (status === "ready" && loaded) return { status, jobs: loaded.payload.jobs };
-  if (status === "error") return { status, retry };
-  return { status: status === "idle" ? "idle" : "loading" };
+  const [attempt, retry] = useReducer(countUp, 0);
+  const query = useMemo(
+    () => (enabled ? { attempt, filters, page: 1, saved } : null),
+    [attempt, enabled, filters, saved]
+  );
+  const { loaded, status } = useBoardFetch(query, mapEndpoint);
+  if (status === "ready") return { status, jobs: loaded?.payload.jobs ?? [] };
+  return status === "error" ? { status, retry } : { status };
 }
