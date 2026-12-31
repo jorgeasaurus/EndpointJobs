@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  getValidatedPreviousSerpApiJobs,
+  getValidatedPreviousSourceJobs,
   mergeRetainedSerpApiJobs
 } from "../job-refresh/retained-jobs";
 import { serpApiJobSourceName } from "../../src/lib/job-sources";
@@ -53,7 +53,7 @@ test("refresh retains only recent SerpAPI jobs without changing their timestamps
 
 test("retention validation ignores invalid jobs from unrelated providers", () => {
   const serpApiJob = makeJob({ id: "retained" });
-  const previousJobs = getValidatedPreviousSerpApiJobs({
+  const previousJobs = getValidatedPreviousSourceJobs({
     updatedAt: "2026-07-16T12:00:00.000Z",
     source: { name: "Previous feed", url: "https://example.com/feed" },
     jobs: [
@@ -65,7 +65,7 @@ test("retention validation ignores invalid jobs from unrelated providers", () =>
         sourceUrl: "https://example.com/jobs/invalid-adzuna"
       })
     ]
-  });
+  }, serpApiJobSourceName);
 
   assert.deepEqual(previousJobs, [serpApiJob]);
 });
