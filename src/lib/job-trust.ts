@@ -158,18 +158,24 @@ export function dedupeWorkplaceJobs(
   jobs: readonly Job[],
   workplace: "Any" | Exclude<Workplace, "Unknown">
 ) {
-  const scoped = workplace === "Any"
-    ? jobs
-    : jobs.filter((job) => getJobWorkplace(job) === workplace);
-  return dedupeJobs(scoped);
+  return dedupeJobs(filterWorkplaceJobs(jobs, workplace));
 }
 
-export function dedupedWorkplaceCounts(jobs: readonly Job[]) {
+export function filterWorkplaceJobs(
+  jobs: readonly Job[],
+  workplace: "Any" | Exclude<Workplace, "Unknown">
+) {
+  return workplace === "Any"
+    ? [...jobs]
+    : jobs.filter((job) => getJobWorkplace(job) === workplace);
+}
+
+export function dedupedWorkplaceCounts(jobs: readonly Job[], scopeJobs = dedupeWorkplaceJobs) {
   return {
-    Any: dedupeWorkplaceJobs(jobs, "Any").length,
-    Remote: dedupeWorkplaceJobs(jobs, "Remote").length,
-    Hybrid: dedupeWorkplaceJobs(jobs, "Hybrid").length,
-    "On-site": dedupeWorkplaceJobs(jobs, "On-site").length
+    Any: scopeJobs(jobs, "Any").length,
+    Remote: scopeJobs(jobs, "Remote").length,
+    Hybrid: scopeJobs(jobs, "Hybrid").length,
+    "On-site": scopeJobs(jobs, "On-site").length
   };
 }
 
