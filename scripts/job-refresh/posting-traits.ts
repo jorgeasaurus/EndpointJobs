@@ -193,6 +193,15 @@ export function parseWorkplace(value: unknown) {
   return workplaceLabels.get(cleanText(value).toLowerCase().replace(/[\s_-]/g, ""));
 }
 
+type WorkplaceFlags = { remote?: boolean; hybrid?: boolean; on_site?: boolean };
+
+/** A role may allow several arrangements; the most flexible one wins. */
+export function flaggedWorkplace({ remote, hybrid, on_site: onSite }: WorkplaceFlags = {}): Workplace | undefined {
+  if (remote) return "Remote";
+  if (hybrid) return "Hybrid";
+  return onSite ? "On-site" : undefined;
+}
+
 const employmentTypeStems = [
   ["contract", "Contract"],
   ["part", "Part-time"],

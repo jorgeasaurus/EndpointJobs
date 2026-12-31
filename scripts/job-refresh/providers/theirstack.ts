@@ -16,6 +16,7 @@ import { defaultEndpointSearchQueries, monitoredCompanyNames } from "../search-c
 import {
   cleanText,
   cleanUrl,
+  flaggedWorkplace,
   formatProviderError,
   formatSlugLabel,
   getCsvConfig,
@@ -60,7 +61,7 @@ function toCandidate(raw: TheirStackJob): SourceCandidate {
     title: cleanText(raw.job_title),
     company: cleanText(raw.company ?? raw.company_object.name),
     location: jobLocation(raw),
-    workplace: raw.remote ? "Remote" : hybridWorkplace(raw),
+    workplace: flaggedWorkplace(raw),
     postedAt: raw.date_posted ?? raw.date_reposted ?? raw.discovered_at,
     source: "TheirStack",
     sourceUrl: [raw.final_url, raw.url, raw.source_url].map(cleanUrl).find(Boolean),
@@ -83,10 +84,6 @@ function toCandidate(raw: TheirStackJob): SourceCandidate {
     seniority: seniorities.get(raw.seniority?.trim().toLowerCase() ?? ""),
     employmentType: normalizeFirstEmploymentType(raw.employment_statuses)
   };
-}
-
-function hybridWorkplace({ hybrid }: TheirStackJob) {
-  return hybrid ? "Hybrid" : undefined;
 }
 
 function jobSalary(raw: TheirStackJob) {

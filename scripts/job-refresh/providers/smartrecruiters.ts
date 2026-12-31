@@ -9,6 +9,7 @@ import {
   cleanText,
   cleanUrl,
   deriveTools,
+  flaggedWorkplace,
   formatProviderError,
   getJobStaleDays,
   getPositiveInteger,
@@ -134,7 +135,7 @@ function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
     title,
     company,
     location,
-    workplace: postedWorkplace(raw.location, location),
+    workplace: flaggedWorkplace(raw.location) ?? (location ? "On-site" : "Unknown"),
     postedAt: raw.releasedDate,
     source: "SmartRecruiters",
     sourceUrl,
@@ -161,12 +162,6 @@ function postingUrl({ id, applyUrl, company }: SmartPosting, companyId: string, 
 function formatPlace(place: SmartPosting["location"]) {
   return cleanText(place?.fullLocation).replace(/,\s*,/g, ",")
     || [place?.city, place?.region, place?.country].map(cleanText).filter(Boolean).join(", ");
-}
-
-function postedWorkplace(place: SmartPosting["location"], location: string) {
-  if (place?.remote) return "Remote";
-  if (place?.hybrid) return "Hybrid";
-  return location ? "On-site" : "Unknown";
 }
 
 type Sections = NonNullable<SmartPosting["jobAd"]>["sections"];

@@ -32,8 +32,7 @@ async function main() {
     .map(normalizeJobSourceUrl)
     .filter((url) => url !== undefined);
   const previousFeedPath = await resolveRetentionFeedPath(outputPath);
-  const isSelected = (id: ProviderId) => providers.some((provider) => provider.id === id);
-  const previousSerpApiJobs = isSelected("serpapi")
+  const previousSerpApiJobs = providers.some(({ id }) => id === "serpapi")
     ? await readPreviousFeedJobs(previousFeedPath, serpApiJobSourceName)
     : undefined;
 

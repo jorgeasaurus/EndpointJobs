@@ -7,6 +7,7 @@ import {
   buildStableJobId,
   cleanText,
   cleanUrl,
+  flaggedWorkplace,
   formatSlugLabel,
   fullAmountSalary,
   normalizeEmploymentTypeLabel
@@ -60,7 +61,7 @@ function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandida
     title,
     company,
     location: places.length > 1 ? [...new Set(places)].join("; ") : cleanText(raw.location) || places[0],
-    workplace: offeredWorkplace(raw),
+    workplace: flaggedWorkplace(raw),
     postedAt: raw.published_at ?? raw.created_at ?? raw.updated_at,
     lifetime: { kind: "capped", at: raw.close_at, from: "posted" },
     source: "Recruitee",
@@ -85,13 +86,6 @@ function describeOffer({ description, requirements, translations }: RecruiteeOff
   return [description ?? translated?.description, requirements ?? translated?.requirements]
     .filter(Boolean)
     .join("\n\n");
-}
-
-/** An offer may allow several arrangements; the most flexible one wins. */
-function offeredWorkplace({ remote, hybrid, on_site: onSite }: RecruiteeOffer) {
-  if (remote) return "Remote";
-  if (hybrid) return "Hybrid";
-  return onSite ? "On-site" : undefined;
 }
 
 export const recruiteeProvider: ProviderAdapter<"recruitee"> = {
