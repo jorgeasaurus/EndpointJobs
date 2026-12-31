@@ -1,11 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
 
+import { parsePublishedJobsFeed } from "../src/lib/published-jobs-feed";
 import { sponsorshipStatuses } from "../src/lib/visa-sponsorship";
-import type { JobsFeed } from "../src/types/job";
 import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
 
 const path = new URL("../src/data/jobs.json", import.meta.url);
-const feed: JobsFeed = JSON.parse(await readFile(path, "utf8"));
+const feed = parsePublishedJobsFeed(await readFile(path, "utf8"));
+if (!feed) throw new Error("src/data/jobs.json is not a jobs feed");
 const { jobs, ...jev } = await enrichVisaSponsorshipWithJev(feed.jobs);
 await writeFile(path, `${JSON.stringify({ ...feed, jobs }, null, 2)}\n`);
 
