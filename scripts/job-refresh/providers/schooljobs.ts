@@ -1,179 +1,90 @@
-import { XMLParser } from "fast-xml-parser";
+import { z } from "zod";
 
-import type { Job } from "../../../src/types/job";
+import { oneOrMany, section } from "../board-wire";
+import { collectJobs, type SourceCandidate } from "../collect";
 import type { ProviderAdapter } from "../provider";
 import {
-  toEndpointJob,
   buildStableJobId,
   cleanText,
   cleanUrl,
   normalizeDescription,
   parseDateLike,
-  stripHtml,
-  toArray
+  stripHtml
 } from "../shared";
+import { fetchXml, xmlText } from "../xml";
 
-type SchoolJobsItem = {
-  title?: unknown;
-  link?: unknown;
-  guid?: unknown;
-  description?: unknown;
-  pubDate?: unknown;
-  "joblisting:jobId"?: unknown;
-  "joblisting:advertiseFromDateUTC"?: unknown;
-  "joblisting:advertiseToDateTimeUTC"?: unknown;
-  "joblisting:jobType"?: unknown;
-  "joblisting:department"?: unknown;
-  "joblisting:division"?: unknown;
-  "joblisting:examplesofduties"?: unknown;
-  "joblisting:qualifications"?: unknown;
-  "joblisting:supplementalinformation"?: unknown;
-  "joblisting:location"?: unknown;
-  "joblisting:categories"?: unknown;
-};
+const xmlLabel = xmlText.transform(cleanText);
+// The feed writes UTC times as "Tue, 14 Jul 2026 08:00:00:0", which no date parser accepts.
+const utcDate = xmlText.transform((value) => parseDateLike(value?.replace(/:0$/, " GMT")));
 
-type SchoolJobsChannel = {
-  title?: unknown;
-  item?: unknown;
-};
+const schoolJob = z.object({
+  title: xmlLabel, link: xmlText, guid: xmlText, description: xmlText, pubDate: xmlText.transform(parseDateLike),
+  "joblisting:jobId": xmlLabel, "joblisting:jobType": xmlLabel, "joblisting:location": xmlLabel,
+  "joblisting:advertiseFromDateUTC": utcDate, "joblisting:advertiseToDateTimeUTC": utcDate,
+  "joblisting:department": xmlLabel, "joblisting:division": xmlLabel,
+  "joblisting:categories": section({ "joblisting:category": oneOrMany(z.object({ Category: xmlLabel })) }),
+  "joblisting:examplesofduties": xmlText, "joblisting:qualifications": xmlText,
+  "joblisting:supplementalinformation": xmlText
+});
 
-export const schoolJobsProvider = {
-  id: "schooljobs",
-  displayName: "SchoolJobs",
-  defaultUrl: "https://www.schooljobs.com/SearchEngine/JobsFeed?agency=tacomapublicschools",
-  fetchJobs: ({ url, fetchedAt }) => fetchSchoolJobs(url, fetchedAt)
-} as const satisfies ProviderAdapter<"schooljobs">;
-
-async function fetchSchoolJobs(url: string, fetchedAt: Date) {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/rss+xml, application/xml, text/xml",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/jorgeasaurus/EndpointJobs)"
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`SchoolJobs request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const parser = new XMLParser({
-    attributeNamePrefix: "@_",
-    ignoreAttributes: false,
-    trimValues: true
-  });
-  const parsed = parser.parse(await response.text()) as unknown;
-  const channel = getChannel(parsed);
-
-  if (!channel) {
-    throw new Error("SchoolJobs response did not contain an RSS channel");
-  }
-
-  const company = normalizeAgencyName(getXmlText(channel.title)) || "Tacoma Public Schools";
-  return toArray(channel.item)
-    .filter((item): item is SchoolJobsItem => Boolean(item && typeof item === "object"))
-    .map((item) => normalizeSchoolJobsItem(item, company, fetchedAt));
-}
-
-function normalizeSchoolJobsItem(raw: SchoolJobsItem, company: string, fetchedAt: Date): Job | null {
-  const title = cleanText(getXmlText(raw.title));
-  const sourceUrl = cleanUrl(getXmlText(raw.link) ?? getXmlText(raw.guid));
-
-  if (!title || !sourceUrl) {
-    return null;
-  }
-
-  const rawDescription = stripHtml([
+function toCandidate(raw: z.output<typeof schoolJob>, company: string): SourceCandidate {
+  const sourceUrl = cleanUrl(raw.link ?? raw.guid) ?? "";
+  const closesAt = raw["joblisting:advertiseToDateTimeUTC"];
+  const prose = stripHtml([
     raw.description,
     raw["joblisting:examplesofduties"],
     raw["joblisting:qualifications"],
     raw["joblisting:supplementalinformation"]
-  ].map((value) => getXmlText(value) ?? "").filter(Boolean).join("\n\n"));
-  const description = normalizeDescription(rawDescription, "text");
-  const searchableDescription = description ?? cleanText(rawDescription);
-  const location = cleanText(getXmlText(raw["joblisting:location"]));
-  const jobType = cleanText(getXmlText(raw["joblisting:jobType"]));
-  const department = cleanText(getXmlText(raw["joblisting:department"]));
-  const division = cleanText(getXmlText(raw["joblisting:division"]));
-  const categories = getCategories(raw["joblisting:categories"]);
-  const sourceTags = [department, division, jobType, ...categories].filter(Boolean);
-  const postedAt = parseSchoolJobsUtcDate(getXmlText(raw["joblisting:advertiseFromDateUTC"]))
-    ?? parseDateLike(getXmlText(raw.pubDate))
-    ?? fetchedAt.toISOString();
-  const closingAt = parseSchoolJobsUtcDate(getXmlText(raw["joblisting:advertiseToDateTimeUTC"]));
-  const nativeId = cleanText(getXmlText(raw["joblisting:jobId"]));
-
-  const job = toEndpointJob({
-    id: buildStableJobId("schooljobs", company, title, nativeId || sourceUrl),
-    title,
+  ].filter(Boolean).join("\n\n"));
+  return {
+    id: buildStableJobId("schooljobs", company, raw.title, raw["joblisting:jobId"] || sourceUrl),
+    title: raw.title,
     company,
-    location,
-    postedAt,
-    fetchedAt,
-    staleAfter: closingAt,
+    location: raw["joblisting:location"],
+    postedAt: raw["joblisting:advertiseFromDateUTC"] ?? raw.pubDate,
+    staleAfter: closesAt,
     source: "SchoolJobs",
     sourceUrl,
-    applyUrl: sourceUrl,
     attributionLabel: `SchoolJobs / ${company}`,
     termsProfile: "public-api",
-    description: searchableDescription,
+    // Classified from the published text, so sections and truncation match what readers see.
+    description: normalizeDescription(prose, "text") ?? cleanText(prose),
     descriptionFormat: "text",
-    sourceTags,
-    employmentType: jobType
-  });
-
-  return job ? { ...job, expiresAt: closingAt } : null;
+    sourceTags: [
+      raw["joblisting:department"],
+      raw["joblisting:division"],
+      raw["joblisting:jobType"],
+      ...raw["joblisting:categories"]["joblisting:category"].map(({ Category }) => Category)
+    ],
+    employmentType: raw["joblisting:jobType"],
+    // Openings without a closing date stay open until filled, so no expiry is published for them.
+    finish: (job) => ({ ...job, expiresAt: closesAt })
+  };
 }
 
-function getChannel(parsed: unknown): SchoolJobsChannel | undefined {
-  if (!parsed || typeof parsed !== "object") {
-    return undefined;
-  }
+const channel = z.object({ title: xmlLabel, item: oneOrMany(schoolJob) });
 
-  const channel = (parsed as { rss?: { channel?: unknown } }).rss?.channel;
-  return channel && typeof channel === "object" ? channel as SchoolJobsChannel : undefined;
-}
+const feed = z.object({
+  // Repeated channels name no single agency, so they read as an empty feed; a missing one is an error.
+  rss: z.object({ channel: z.unknown().transform((value) => Array.isArray(value) ? {} : value).pipe(channel) })
+}).transform(({ rss: { channel } }) => {
+  // "Tacoma Public Schools (WA), WA"
+  const company = channel.title.replace(/\s*\([A-Z]{2}\),\s*[A-Z]{2}$/i, "") || "Tacoma Public Schools";
+  return channel.item.map((raw) => toCandidate(raw, company));
+});
 
-function normalizeAgencyName(value: string | undefined) {
-  return cleanText(value).replace(/\s*\([A-Z]{2}\),\s*[A-Z]{2}$/i, "");
-}
-
-function parseSchoolJobsUtcDate(value: string | undefined) {
-  if (!value) {
-    return undefined;
-  }
-
-  return parseDateLike(value.replace(/:0$/, " GMT"));
-}
-
-function getCategories(value: unknown) {
-  if (!value || typeof value !== "object") {
-    return [];
-  }
-
-  const category = (value as Record<string, unknown>)["joblisting:category"];
-  return toArray(category).flatMap((entry) => {
-    if (!entry || typeof entry !== "object") {
-      return [];
-    }
-
-    const label = cleanText(getXmlText((entry as Record<string, unknown>).Category));
-    return label ? [label] : [];
-  });
-}
-
-function getXmlText(value: unknown): string | undefined {
-  if (typeof value === "string" || typeof value === "number") {
-    return String(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value.map(getXmlText).filter(Boolean).join("; ") || undefined;
-  }
-
-  if (value && typeof value === "object") {
-    const candidate = value as Record<string, unknown>;
-    return getXmlText(candidate["#text"]) ?? getXmlText(candidate["#cdata"]);
-  }
-
-  return undefined;
-}
+export const schoolJobsProvider: ProviderAdapter<"schooljobs"> = {
+  id: "schooljobs",
+  displayName: "SchoolJobs",
+  defaultUrl: "https://www.schooljobs.com/SearchEngine/JobsFeed?agency=tacomapublicschools",
+  fetchJobs: ({ url, fetchedAt }) => collectJobs({
+    label: "SchoolJobs",
+    fetchedAt,
+    targets: [url],
+    describe: () => "feed",
+    onFailure: { kind: "abort" },
+    load: (target) => fetchXml("SchoolJobs", target, feed, {
+      accept: "application/rss+xml, application/xml, text/xml"
+    })
+  })
+};

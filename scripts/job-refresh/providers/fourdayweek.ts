@@ -1,348 +1,124 @@
-import type { Job, Workplace } from "../../../src/types/job";
+import { z } from "zod";
 
+import type { Workplace } from "../../../src/types/job";
+import { clean, isTrue, positive, present, requiredClean } from "../board-wire";
+import type { SourceCandidate } from "../collect";
+import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
+import { clampDigits, collectSearchPages, openAfter, remoteBoardQueries } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
-  formatProviderError,
   formatSlugLabel,
+  fullAmountSalary,
   getCsvConfig,
   normalizeEmploymentTypeLabel,
   normalizeSalary,
-  parseDateLike,
-  summarize,
-  toEndpointJob
+  parseDateLike
 } from "../shared";
+import { lenientList, required, rows, text } from "../wire";
 
-type FourDayWeekNamedItem = {
-  name?: string;
-  slug?: string;
-};
+const workplaces = new Map<string, Workplace>([
+  ["remote", "Remote"],
+  ["hybrid", "Hybrid"],
+  ["onsite", "On-site"],
+  ["on-site", "On-site"],
+  ["on_site", "On-site"]
+]);
 
-type FourDayWeekLocation = {
-  city?: string;
-  state?: string;
-  country?: string;
-  continent?: string;
-  work_arrangement?: string;
-  is_primary?: boolean;
-};
+/** What a row needs to count towards the page size, whether or not it can be published. */
+const listedRow = z.looseObject({ title: present, url: present, company: z.looseObject({ name: present }) });
 
-type FourDayWeekCompany = {
-  name?: string;
-  slug?: string;
-};
+const place = z.object({ city: text, state: text, country: text })
+  .transform(({ city, state, country }) => cleanText([city, state, country].filter(Boolean).join(", ")));
 
-type FourDayWeekJob = {
-  id?: string;
-  slug?: string;
-  title?: string;
-  description?: string;
-  url?: string;
-  category?: string;
-  role?: string;
-  level?: string;
-  contract_type?: string;
-  schedule_type?: string;
-  work_arrangement?: string;
-  locations?: FourDayWeekLocation[];
-  salary_min?: number | null;
-  salary_max?: number | null;
-  salary_currency?: string | null;
-  salary_period?: string | null;
-  skills?: FourDayWeekNamedItem[];
-  stack?: FourDayWeekNamedItem[];
-  tools?: FourDayWeekNamedItem[];
-  posted_at?: string;
-  expires_at?: string | null;
-  company?: FourDayWeekCompany;
-};
+const names = lenientList(z.object({ name: requiredClean }).transform(({ name }) => name));
+const cents = positive.transform((value) => value && value / 100);
 
-type FourDayWeekPage = {
-  data: FourDayWeekJob[];
-  hasMore: boolean;
-};
-
-const defaultQueries = [
-  "intune",
-  "jamf",
-  "mdm",
-  "uem",
-  "euc",
-  "sccm",
-  "tanium",
-  "autopilot",
-  "endpoint engineer"
-];
-
-export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
-  id: "fourdayweek",
-  displayName: "4 Day Week",
-  defaultUrl: "https://4dayweek.io/api/v2/jobs",
-  fetchJobs: ({ url, fetchedAt }) => fetchFourDayWeekJobs(url, fetchedAt)
-};
-
-async function fetchFourDayWeekJobs(baseUrl: string, fetchedAt: Date) {
-  const queries = getCsvConfig("JOB_FOURDAYWEEK_QUERIES", defaultQueries);
-  const maxPages = getBoundedInteger(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2);
-  const limit = getBoundedInteger(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
-  const jobs: Array<Job | null> = [];
-  let successfulSearches = 0;
-  const failures: string[] = [];
-
-  queryLoop:
-  for (const query of queries) {
-    for (let page = 1; page <= maxPages; page += 1) {
-      const requestUrl = buildFourDayWeekUrl(baseUrl, query, limit, page);
-
-      try {
-        const payload = await fetchFourDayWeekPage(requestUrl);
-        successfulSearches += 1;
-        jobs.push(...payload.data.map((job) => normalizeFourDayWeekJob(job, fetchedAt)));
-        console.log(`Fetched ${payload.data.length} raw jobs from 4 Day Week query ${query} page ${page}`);
-
-        if (!payload.hasMore || payload.data.length < limit) {
-          break;
-        }
-      } catch (error) {
-        const detail = formatProviderError(error);
-        failures.push(`4 Day Week query ${query} page ${page}: ${detail}`);
-        console.warn(`Skipping 4 Day Week query ${query} page ${page}: ${detail}`);
-
-        if (isRateLimitError(error)) {
-          break queryLoop;
-        }
-
-        break;
-      }
-    }
-  }
-
-  if (successfulSearches === 0 && failures.length > 0) {
-    throw new Error(`All 4 Day Week searches failed: ${failures.join("; ")}`);
-  }
-
-  return jobs;
-}
-
-function buildFourDayWeekUrl(baseUrl: string, query: string, limit: number, page: number) {
-  const url = new URL(baseUrl);
-
-  url.searchParams.set("q", query);
-  url.searchParams.set("limit", String(limit));
-  url.searchParams.set("page", String(page));
-
-  return url.toString();
-}
-
-async function fetchFourDayWeekPage(url: string): Promise<FourDayWeekPage> {
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/jorgeasaurus/EndpointJobs)"
-    }
-  });
-
-  if (response.status === 429) {
-    throw new Error("429 Too Many Requests");
-  }
-
-  if (!response.ok) {
-    const detail = summarize(cleanText(await response.text()));
-    throw new Error(
-      `4 Day Week request failed: ${response.status} ${response.statusText}${
-        detail ? ` - ${detail}` : ""
-      }`
-    );
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object" || !Array.isArray((json as { data?: unknown }).data)) {
-    throw new Error("4 Day Week response did not include a data array");
-  }
-
-  const payload = json as { data: unknown[]; has_more?: unknown };
-
+const fourDayWeekJob = z.object({
+  id: text, title: requiredClean, url: required, company: z.object({ name: requiredClean }), description: text,
+  category: text, role: text, level: text, contract_type: text, schedule_type: text, work_arrangement: text,
+  locations: lenientList(place), skills: names, stack: names, tools: names, salary_min: cents, salary_max: cents,
+  salary_currency: clean, salary_period: clean, posted_at: text, expires_at: text
+}).transform((raw): SourceCandidate => {
+  const sourceUrl = cleanUrl(raw.url) ?? "";
+  const places = [...new Set(raw.locations.filter(Boolean))].slice(0, 3);
+  const location = places.join("; ") || formatSlugLabel(raw.work_arrangement) || "Unknown";
   return {
-    data: payload.data.filter(isFourDayWeekJob),
-    hasMore: payload.has_more === true
-  };
-}
-
-function isFourDayWeekJob(value: unknown): value is FourDayWeekJob {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-
-  const job = value as FourDayWeekJob;
-  return Boolean(job.title && job.company?.name && job.url);
-}
-
-function normalizeFourDayWeekJob(raw: FourDayWeekJob, fetchedAt: Date) {
-  const title = cleanText(raw.title);
-  const company = cleanText(raw.company?.name);
-  const sourceUrl = cleanUrl(raw.url);
-
-  if (!title || !company || !sourceUrl) {
-    return null;
-  }
-
-  const expiresAt = parseDateLike(raw.expires_at ?? undefined);
-
-  if (expiresAt && new Date(expiresAt).getTime() <= fetchedAt.getTime()) {
-    return null;
-  }
-
-  const toolNames = namedItemNames(raw.tools);
-  const skillNames = namedItemNames(raw.skills);
-  const stackNames = namedItemNames(raw.stack);
-  const location = formatFourDayWeekLocation(raw.locations, raw.work_arrangement);
-  const sourceTags = [
-    raw.category,
-    raw.role,
-    raw.level,
-    raw.contract_type,
-    raw.schedule_type,
-    raw.work_arrangement,
-    ...toolNames,
-    ...skillNames,
-    ...stackNames
-  ].map(cleanText).filter(Boolean);
-
-  return toEndpointJob({
-    id: buildStableJobId("fourdayweek", company, title, raw.id ?? sourceUrl),
-    title,
-    company,
+    id: buildStableJobId("fourdayweek", raw.company.name, raw.title, raw.id ?? sourceUrl),
+    title: raw.title,
+    company: raw.company.name,
     location,
-    workplace: normalizeFourDayWeekWorkplace(raw.work_arrangement),
-    postedAt: parseDateLike(raw.posted_at) ?? fetchedAt.toISOString(),
-    fetchedAt,
-    ...(expiresAt ? { staleAfter: expiresAt } : {}),
+    workplace: workplaces.get(cleanText(raw.work_arrangement).toLowerCase()),
+    postedAt: parseDateLike(raw.posted_at),
+    staleAfter: parseDateLike(raw.expires_at),
     source: "4 Day Week",
     sourceUrl,
-    applyUrl: sourceUrl,
     attributionLabel: "4dayweek.io",
     termsProfile: "attribution-required",
     description: raw.description,
-    sourceTags,
+    sourceTags: [
+      raw.category,
+      raw.role,
+      raw.level,
+      raw.contract_type,
+      raw.schedule_type,
+      raw.work_arrangement,
+      ...raw.tools,
+      ...raw.skills,
+      ...raw.stack
+    ].map(cleanText),
+    // Relevance phrases can span neighbouring fields, so this order decides which jobs match.
     haystackParts: [
-      ...toolNames,
-      ...skillNames,
-      ...stackNames,
+      ...raw.tools,
+      ...raw.skills,
+      ...raw.stack,
       raw.category,
       raw.role,
       raw.level,
       raw.schedule_type,
       location
     ],
-    salary: normalizeFourDayWeekSalary(raw),
+    salary: annualSalary(raw),
     employmentType: normalizeEmploymentTypeLabel(raw.contract_type)
-  });
-}
-
-function namedItemNames(values: FourDayWeekNamedItem[] | undefined) {
-  return (values ?? []).map((item) => cleanText(item.name)).filter(Boolean);
-}
-
-function formatFourDayWeekLocation(
-  locations: FourDayWeekLocation[] | undefined,
-  workArrangement: string | undefined
-) {
-  const labels = (locations ?? [])
-    .map((location) => cleanText(
-      [location.city, location.state, location.country].filter(Boolean).join(", ")
-    ))
-    .filter(Boolean);
-
-  if (labels.length > 0) {
-    return Array.from(new Set(labels)).slice(0, 3).join("; ");
-  }
-
-  const arrangement = cleanText(workArrangement);
-  return arrangement ? formatSlugLabel(arrangement) : "Unknown";
-}
-
-function normalizeFourDayWeekWorkplace(value: string | undefined): Workplace | undefined {
-  switch (cleanText(value).toLowerCase()) {
-    case "remote":
-      return "Remote";
-    case "hybrid":
-      return "Hybrid";
-    case "onsite":
-    case "on-site":
-    case "on_site":
-      return "On-site";
-    default:
-      return undefined;
-  }
-}
-
-function normalizeFourDayWeekSalary(raw: FourDayWeekJob) {
-  const period = cleanText(raw.salary_period).toLowerCase();
-
-  if (period && period !== "year" && period !== "annual") {
-    return undefined;
-  }
-
-  const min = centsToDollars(raw.salary_min);
-  const max = centsToDollars(raw.salary_max);
-
-  if (!min && !max) {
-    return undefined;
-  }
-
-  const statedCurrency = cleanText(raw.salary_currency).toUpperCase();
-  const currency = statedCurrency || "USD";
-
-  if (currency === "USD") {
-    return normalizeSalary(min, max, "USD", statedCurrency ? "source" : "default");
-  }
-
-  if (!/^[A-Z]{3}$/.test(currency)) {
-    return undefined;
-  }
-
-  const format = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0
-  });
-  const label = min && max
-    ? `${format.format(min)}-${format.format(max)}`
-    : format.format(min ?? max ?? 0);
-
-  return {
-    ...(min ? { min } : {}),
-    ...(max ? { max } : {}),
-    currency,
-    currencySource: "source" as const,
-    label
   };
+});
+
+type SalaryFields = { salary_min?: number; salary_max?: number; salary_currency: string; salary_period: string };
+
+function annualSalary({ salary_min: min, salary_max: max, ...raw }: SalaryFields) {
+  if (!["", "year", "annual"].includes(raw.salary_period.toLowerCase())) return undefined;
+  const currency = raw.salary_currency.toUpperCase();
+  if (!currency) return normalizeSalary(min, max);
+  if (currency === "USD") return normalizeSalary(min, max, currency, "source");
+  const salary = fullAmountSalary(min, max, currency);
+  if (!salary) return undefined;
+  const { label, ...range } = salary;
+  return { ...range, currencySource: "source" as const, label };
 }
 
-function centsToDollars(value: number | null | undefined) {
-  const parsed = typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : undefined;
-
-  return parsed ? parsed / 100 : undefined;
-}
-
-function getBoundedInteger(
-  value: string | undefined,
-  fallback: number,
-  minimum: number,
-  maximum: number
-) {
-  if (!value || !/^\d+$/.test(value.trim())) {
-    return fallback;
+export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
+  id: "fourdayweek",
+  displayName: "4 Day Week",
+  defaultUrl: "https://4dayweek.io/api/v2/jobs",
+  fetchJobs: ({ url, fetchedAt }) => {
+    const limit = clampDigits(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
+    return collectSearchPages({
+      label: "4 Day Week",
+      fetchedAt,
+      queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
+      maxPages: clampDigits(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2),
+      onFailure: { kind: "skip-until-throttled" },
+      load: async ({ query, page }) => {
+        const { data, has_more: more } = await fetchJson(
+          "4 Day Week",
+          buildUrl(url, { q: query, limit, page }),
+          z.object({ data: rows(listedRow), has_more: isTrue })
+        );
+        const candidates = openAfter(rows(fourDayWeekJob).parse(data), fetchedAt);
+        return { candidates, hasMore: more && data.length >= limit };
+      }
+    });
   }
-
-  return Math.min(maximum, Math.max(minimum, Number.parseInt(value, 10)));
-}
-
-function isRateLimitError(error: unknown) {
-  return formatProviderError(error).includes("429");
-}
+};

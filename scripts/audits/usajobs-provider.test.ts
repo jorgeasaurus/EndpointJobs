@@ -45,7 +45,9 @@ test("USAJOBS search sends registered credentials and endpoint search filters", 
   }
 
   assert.equal(requests.length, 1);
-  const requestUrl = new URL(requests[0].url);
+  const [request] = requests;
+  assert.ok(request);
+  const requestUrl = new URL(request.url);
   assert.equal(requestUrl.searchParams.get("Keyword"), "endpoint management");
   assert.equal(requestUrl.searchParams.get("JobCategoryCode"), "2210");
   assert.equal(requestUrl.searchParams.get("DatePosted"), "21");
@@ -54,7 +56,7 @@ test("USAJOBS search sends registered credentials and endpoint search filters", 
   assert.equal(requestUrl.searchParams.get("Fields"), "Full");
   assert.equal(requestUrl.searchParams.get("SortField"), "opendate");
   assert.equal(requestUrl.searchParams.get("SortDirection"), "desc");
-  const headers = new Headers(requests[0].init?.headers);
+  const headers = new Headers(request.init?.headers);
   assert.equal(headers.get("Authorization-Key"), "test-api-key");
   assert.equal(headers.get("User-Agent"), "jobs@example.com");
   assert.equal(headers.get("Host"), null);
