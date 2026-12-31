@@ -40,7 +40,8 @@ export const jobsApiQueryContract = {
     kind: "enum",
     openApiName: "Sponsorship",
     description:
-      "Visa sponsorship stated in the listing. Missing information is not-stated; remote work does not imply sponsorship.",
+      "Visa sponsorship stated in the listing. Missing information is not-stated; "
+      + "remote work does not imply sponsorship.",
     values: sponsorshipStatuses
   },
   salary: { kind: "enum", openApiName: "SalaryShown", description: "Require disclosed salary.", values: ["1"] },
