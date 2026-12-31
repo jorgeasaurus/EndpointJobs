@@ -62,7 +62,7 @@ type FetchState<Payload> = {
 };
 
 /** `saved` is part of the key because saving a job changes the answer but not the URL. */
-function useBoardFetch<Payload>(url: string | null, saved: BoardSavedQuery, fields: readonly (keyof Payload)[]) {
+function useBoardFetch<Payload>(url: string | null, saved: BoardSavedQuery, shape: Shape<Payload>) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<FetchState<Payload> & { key: string }>({ key: "", status: "idle", loaded: null });
   const key = `${url} ${saved.kind === "session" ? saved.token : ""} ${attempt}`;
@@ -70,7 +70,7 @@ function useBoardFetch<Payload>(url: string | null, saved: BoardSavedQuery, fiel
   useEffect(() => {
     if (url === null) return undefined;
     const controller = new AbortController();
-    fetchFields(url, fields, controller.signal).then(
+    fetchPayload(url, shape, controller.signal).then(
       (payload) => {
         if (!controller.signal.aborted) setState({ key, status: "ready", loaded: { url, payload } });
       },
@@ -79,30 +79,40 @@ function useBoardFetch<Payload>(url: string | null, saved: BoardSavedQuery, fiel
       }
     );
     return () => controller.abort();
-  }, [fields, key, url]);
+  }, [key, shape, url]);
 
   const status = url === null ? "idle" : state.key === key ? state.status : "loading";
   return { status, loaded: state.loaded, retry: () => setAttempt((current) => current + 1) };
 }
 
-/** Rejects a payload without `fields`, which an open tab gets after a deploy changes the API. */
-async function fetchFields<Payload>(url: string, fields: readonly (keyof Payload)[], signal: AbortSignal) {
+/** The fields the board reads. An open tab can get another shape after a deploy. */
+type Shape<Payload> = Partial<Record<keyof Payload, "array" | "number" | "object">>;
+
+async function fetchPayload<Payload>(url: string, shape: Shape<Payload>, signal: AbortSignal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`Board query failed (${response.status})`);
-  const payload: Payload = await response.json();
-  if (fields.some((field) => payload[field] === undefined)) throw new Error("Board query returned an unexpected payload");
-  return payload;
+  const body: unknown = await response.json();
+  if (!hasShape(body, shape)) throw new Error("Board query returned an unexpected payload");
+  return body;
 }
 
-const boardPageFields = [
-  "jobs",
-  "metrics",
-  "page",
-  "pageSize",
-  "total",
-  "trackedJobsCount",
-  "workplaceCounts"
-] as const satisfies readonly (keyof BoardPage)[];
+function hasShape<Payload>(body: unknown, shape: Shape<Payload>): body is Payload {
+  if (typeof body !== "object" || body === null) return false;
+  return Object.entries(shape).every(([field, kind]) => {
+    const value: unknown = Reflect.get(body, field);
+    return Array.isArray(value) ? kind === "array" : typeof value === kind;
+  });
+}
+
+const boardPageShape: Shape<BoardPage> = {
+  jobs: "array",
+  metrics: "object",
+  page: "number",
+  pageSize: "number",
+  total: "number",
+  trackedJobsCount: "number",
+  workplaceCounts: "object"
+};
 
 /** "switching" means Saved jobs only was toggled, so the last page answers a different question. */
 export type BoardStatus = "ready" | "loading" | "switching" | "error";
@@ -118,7 +128,7 @@ export function useBoardPage(
   const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const { path, params } = boardResultsRequest(filters, page, saved);
   const url = boardUsesInitialPage(isInitial, userAgent) ? null : `${path}?${params}`;
-  const { status, loaded, retry } = useBoardFetch<BoardPage>(url, saved, boardPageFields);
+  const { status, loaded, retry } = useBoardFetch<BoardPage>(url, saved, boardPageShape);
   // A failed switch keeps the previous scope, so its jobs and the toggle stay on screen beside the error.
   const showsSaved = loaded !== null && loaded.url.startsWith(savedBoardPath);
   const switching = showsSaved !== (saved.kind !== "off");
@@ -136,7 +146,8 @@ function filtersFromUrl(url: string) {
   return filterStateFromSearchParams(new URLSearchParams(url.slice(url.indexOf("?"))));
 }
 
-const boardMapFields = ["jobs"] as const;
+type BoardMapPayload = { jobs: BoardMapJob[] };
+const boardMapShape: Shape<BoardMapPayload> = { jobs: "array" };
 
 export type BoardMap =
   | { status: "idle" | "loading" }
@@ -146,7 +157,7 @@ export type BoardMap =
 export function useBoardMap(filters: FilterState, enabled: boolean, saved: BoardSavedQuery): BoardMap {
   const { path, params } = boardResultsRequest(filters, 1, saved);
   const url = enabled ? `${path}/map?${params}` : null;
-  const { status, loaded, retry } = useBoardFetch<{ jobs: BoardMapJob[] }>(url, saved, boardMapFields);
+  const { status, loaded, retry } = useBoardFetch<BoardMapPayload>(url, saved, boardMapShape);
   if (status === "ready" && loaded) return { status, jobs: loaded.payload.jobs };
   if (status === "error") return { status, retry };
   return { status: status === "idle" ? "idle" : "loading" };

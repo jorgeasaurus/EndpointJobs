@@ -10,23 +10,31 @@ export function AppreciateButton() {
   const [total, setTotal] = useState<number | null>(null);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const onCounts = (event: Event) => {
       const count: unknown = event instanceof CustomEvent ? event.detail?.totalCount : undefined;
       if (typeof count === "number" && Number.isFinite(count)) setTotal(count);
     };
 
+    container.addEventListener("appreciate:ready", onCounts, { signal });
+    container.addEventListener("appreciate:change", onCounts, { signal });
+    container.addEventListener("appreciate:error", () => setTotal(null), { signal });
+
     // The widget mutates its own attributes; mount after React hydrates its host.
     const button = document.createElement("appreciate-button");
-    button.addEventListener("appreciate:ready", onCounts);
-    button.addEventListener("appreciate:change", onCounts);
-    button.addEventListener("appreciate:error", () => setTotal(null));
     button.dataset.key = "pk_8645244f778c5c051940ebd5447377ac";
     button.dataset.api = "https://appreciate-button.com";
     button.dataset.item = siteUrl;
     button.dataset.label = "Appreciate this board";
     button.dataset.count = "right";
-    containerRef.current?.append(button);
-    return () => button.remove();
+    container.append(button);
+    return () => {
+      listeners.abort();
+      button.remove();
+    };
   }, []);
 
   return (

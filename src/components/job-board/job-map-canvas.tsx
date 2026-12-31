@@ -36,10 +36,11 @@ import {
 } from "./job-map-features";
 import { JobMapPopupContent } from "./job-map-popup";
 
+type PopupProps = { onClose: () => void; popup: ActivePopup };
+
 export function JobMapCanvas({ jobs }: { jobs: readonly JobMapRecord[] }) {
   const mapRef = useRef<MapRef>(null);
   const points = useMemo(() => buildJobMapPoints(jobs), [jobs]);
-  const featureCollection = useMemo(() => buildFeatureCollection(points), [points]);
   const { activate, cancel, close, hover, popup } = usePopupSelection(mapRef, points);
   const [zoomLevel, setZoomLevel] = useState(minZoom);
 
@@ -79,34 +80,9 @@ export function JobMapCanvas({ jobs }: { jobs: readonly JobMapRecord[] }) {
         reuseMaps
         style={{ height: "100%", width: "100%" }}
       >
-        <Source
-          id={sourceId}
-          cluster
-          clusterMaxZoom={clusterMaxZoom}
-          clusterRadius={52}
-          data={featureCollection}
-          type="geojson"
-        >
-          <Layer {...clusterLayer} />
-          <Layer {...clusterCountLayer} />
-          <Layer {...unclusteredPointLayer} />
-          <Layer {...getSelectedPointLayer(popup?.type === "job" ? popup.jobs[0]?.id : undefined)} />
-        </Source>
+        <JobLayers points={points} selectedJobId={popup?.type === "job" ? popup.jobs[0]?.id : undefined} />
 
-        {popup ? (
-          <Popup
-            className="job-map-popup"
-            closeButton={false}
-            closeOnClick={false}
-            latitude={popup.latitude}
-            longitude={popup.longitude}
-            maxWidth="340px"
-            offset={22}
-            onClose={close}
-          >
-            <JobMapPopupContent popup={popup} />
-          </Popup>
-        ) : null}
+        {popup ? <DesktopPopup onClose={close} popup={popup} /> : null}
       </Map>
 
       <JobMapAttribution />
@@ -119,6 +95,35 @@ export function JobMapCanvas({ jobs }: { jobs: readonly JobMapRecord[] }) {
 
       {popup ? <JobMapMobileSheet onClose={close} popup={popup} /> : null}
     </div>
+  );
+}
+
+function JobLayers({ points, selectedJobId }: { points: JobMapPoint[]; selectedJobId?: string }) {
+  const data = useMemo(() => buildFeatureCollection(points), [points]);
+  return (
+    <Source id={sourceId} cluster clusterMaxZoom={clusterMaxZoom} clusterRadius={52} data={data} type="geojson">
+      <Layer {...clusterLayer} />
+      <Layer {...clusterCountLayer} />
+      <Layer {...unclusteredPointLayer} />
+      <Layer {...getSelectedPointLayer(selectedJobId)} />
+    </Source>
+  );
+}
+
+function DesktopPopup({ onClose, popup }: PopupProps) {
+  return (
+    <Popup
+      className="job-map-popup"
+      closeButton={false}
+      closeOnClick={false}
+      latitude={popup.latitude}
+      longitude={popup.longitude}
+      maxWidth="340px"
+      offset={22}
+      onClose={onClose}
+    >
+      <JobMapPopupContent popup={popup} />
+    </Popup>
   );
 }
 
@@ -263,7 +268,7 @@ function ControlButton({
   );
 }
 
-function JobMapMobileSheet({ onClose, popup }: { onClose: () => void; popup: ActivePopup }) {
+function JobMapMobileSheet({ onClose, popup }: PopupProps) {
   return (
     <div className="job-map-mobile-sheet">
       <button aria-label="Close selected job" className="job-map-sheet-close" onClick={onClose} type="button">

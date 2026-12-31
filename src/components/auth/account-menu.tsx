@@ -46,12 +46,7 @@ export function AccountMenu({ email }: { email: string }) {
         {email}
       </p>
       <Link className="auth-menu-action" href="/account">Account</Link>
-      {/* Native POST reloads the document. A server-action redirect to / keeps this email state. */}
-      <form action={SIGN_OUT_PATH} method="post">
-        <button className="auth-menu-action" type="submit">
-          Sign out
-        </button>
-      </form>
+      <SignOutForm />
     </div>
   );
 
@@ -74,6 +69,17 @@ export function AccountMenu({ email }: { email: string }) {
       </button>
       {open ? createPortal(panel, document.body) : panel}
     </div>
+  );
+}
+
+/** A native POST reloads the document. A server-action redirect to / would keep this email state. */
+function SignOutForm() {
+  return (
+    <form action={SIGN_OUT_PATH} method="post">
+      <button className="auth-menu-action" type="submit">
+        Sign out
+      </button>
+    </form>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { BarChart3, ChevronDown } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { presentBoardResults } from "@/lib/account/records";
 import type { BoardListing, BoardPage } from "@/lib/board-page";
@@ -25,60 +25,19 @@ import { useUrlSyncedFilters } from "./job-board/use-url-synced-filters";
 
 const firstPage = { filterKey: "", page: 1 };
 
-export function JobBoard({
-  initialPage,
-  initialSelectedTools,
-  initialWorkplace = "Any"
-}: {
+type JobBoardProps = {
   initialPage: BoardPage;
   initialSelectedTools?: readonly EndpointTool[];
   initialWorkplace?: WorkplaceFilter;
-}) {
-  const initialFilters = useMemo(
-    () => ({ ...withInitialTools(initialSelectedTools), workplace: initialWorkplace }),
-    [initialSelectedTools, initialWorkplace]
-  );
-  const [filters, dispatchFilters] = useUrlSyncedFilters(initialFilters);
-  const [pagination, setPagination] = useState(firstPage);
-  const [mapExpanded, setMapExpanded] = useState(false);
+};
+
+export function JobBoard(props: JobBoardProps) {
+  const { account, board, changePage, dispatch, filters, map, results, resultsSectionRef, ...view } = useBoard(props);
   const comparison = useComparison();
-  const resultsSectionRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   useSearchFocusShortcut(searchInputRef);
-
-  const account = useAccountBoard(filters, dispatchFilters);
-  const { savedQuery } = account;
-  const debouncedFilters = useDebouncedFilters(filters);
-  const debouncedFilterKey = JSON.stringify(debouncedFilters);
-  const requestedPage = pagination.filterKey === debouncedFilterKey ? pagination.page : 1;
-  const initialFilterKey = JSON.stringify(initialFilters);
-  const board = useBoardPage(initialPage, debouncedFilters, requestedPage, initialFilterKey, savedQuery);
-  const map = useBoardMap(debouncedFilters, mapExpanded, savedQuery);
   const snapshot = board.page;
-  const results = presentBoardResults({
-    ...snapshot,
-    hideViewed: account.hideViewed,
-    loading: board.status === "loading" || board.status === "switching",
-    pendingScope: board.status === "switching",
-    requestedPage,
-    savedIds: account.savedIds,
-    savedOnly: account.savedOnly && board.showsSaved,
-    viewedIds: account.viewedIds
-  });
   const activeFilterItems = getActiveFilterItems(filters);
-
-  function dispatch(action: FilterAction) {
-    if (action.type === "setSort") setPagination(firstPage);
-    dispatchFilters(action);
-  }
-
-  function changePage(nextPage: number) {
-    setPagination({ filterKey: debouncedFilterKey, page: nextPage });
-    requestAnimationFrame(() => {
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      resultsSectionRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
-    });
-  }
 
   return (
     <main className="site-frame">
@@ -102,24 +61,15 @@ export function JobBoard({
         <StickyActiveFilters activeFilterItems={activeFilterItems} dispatch={dispatch} />
 
         <div className="board-flow">
-          <JobMap map={map} onExpandedChange={setMapExpanded} />
+          <JobMap map={map} onExpandedChange={view.setMapExpanded} />
 
-          <details className="search-coverage-mobile board-insights">
-            <summary className="board-insights-summary">
-              <span className="board-insights-summary-label">
-                <BarChart3 size={16} aria-hidden="true" />
-                Board insights
-              </span>
-              <ChevronDown className="board-insights-chevron" size={16} aria-hidden="true" />
-            </summary>
-            <CommandStatusRail
-              activeJobsCount={snapshot.trackedJobsCount}
-              filters={filters}
-              metrics={snapshot.metrics}
-              onFilter={dispatch}
-              visibleJobsCount={results.totalJobs}
-            />
-          </details>
+          <BoardInsights
+            activeJobsCount={snapshot.trackedJobsCount}
+            filters={filters}
+            metrics={snapshot.metrics}
+            onFilter={dispatch}
+            visibleJobsCount={results.totalJobs}
+          />
 
           <JobComparison jobs={comparison.jobs} onClear={comparison.clear} onRemove={comparison.remove} />
 
@@ -128,12 +78,9 @@ export function JobBoard({
             board={board}
             dispatch={dispatch}
             filters={filters}
-            headingFilters={board.loadedFilters ?? initialFilters}
+            headingFilters={view.headingFilters}
             onPageChange={changePage}
-            onToggleSavedOnly={() => {
-              setPagination(firstPage);
-              account.toggleSavedOnly();
-            }}
+            onToggleSavedOnly={view.toggleSavedOnly}
             results={results}
             resultsRef={resultsSectionRef}
             selectedJobIds={comparison.jobIds}
@@ -144,6 +91,83 @@ export function JobBoard({
         <SiteFooter updatedAt={snapshot.updatedAt} />
       </div>
     </main>
+  );
+}
+
+/** Everything the board shows, and the actions that change it. */
+function useBoard({ initialPage, initialSelectedTools, initialWorkplace = "Any" }: JobBoardProps) {
+  const initialFilters = useMemo(
+    () => ({ ...withInitialTools(initialSelectedTools), workplace: initialWorkplace }),
+    [initialSelectedTools, initialWorkplace]
+  );
+  const [filters, dispatchFilters] = useUrlSyncedFilters(initialFilters);
+  const [pagination, setPagination] = useState(firstPage);
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const resultsSectionRef = useRef<HTMLElement>(null);
+
+  const account = useAccountBoard(filters, dispatchFilters);
+  const { savedQuery } = account;
+  const debouncedFilters = useDebouncedFilters(filters);
+  const debouncedFilterKey = JSON.stringify(debouncedFilters);
+  const requestedPage = pagination.filterKey === debouncedFilterKey ? pagination.page : 1;
+  const initialFilterKey = JSON.stringify(initialFilters);
+  const board = useBoardPage(initialPage, debouncedFilters, requestedPage, initialFilterKey, savedQuery);
+  const map = useBoardMap(debouncedFilters, mapExpanded, savedQuery);
+  const results = presentBoardResults({
+    ...board.page,
+    hideViewed: account.hideViewed,
+    loading: board.status === "loading" || board.status === "switching",
+    pendingScope: board.status === "switching",
+    requestedPage,
+    savedIds: account.savedIds,
+    savedOnly: account.savedOnly && board.showsSaved,
+    viewedIds: account.viewedIds
+  });
+
+  function dispatch(action: FilterAction) {
+    if (action.type === "setSort") setPagination(firstPage);
+    dispatchFilters(action);
+  }
+
+  function changePage(nextPage: number) {
+    setPagination({ filterKey: debouncedFilterKey, page: nextPage });
+    requestAnimationFrame(() => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      resultsSectionRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    });
+  }
+
+  return {
+    account,
+    board,
+    changePage,
+    dispatch,
+    filters,
+    /** The filters behind the listed jobs. */
+    headingFilters: board.loadedFilters ?? initialFilters,
+    map,
+    results,
+    resultsSectionRef,
+    setMapExpanded,
+    toggleSavedOnly() {
+      setPagination(firstPage);
+      account.toggleSavedOnly();
+    }
+  };
+}
+
+function BoardInsights(rail: ComponentProps<typeof CommandStatusRail>) {
+  return (
+    <details className="search-coverage-mobile board-insights">
+      <summary className="board-insights-summary">
+        <span className="board-insights-summary-label">
+          <BarChart3 size={16} aria-hidden="true" />
+          Board insights
+        </span>
+        <ChevronDown className="board-insights-chevron" size={16} aria-hidden="true" />
+      </summary>
+      <CommandStatusRail {...rail} />
+    </details>
   );
 }
 

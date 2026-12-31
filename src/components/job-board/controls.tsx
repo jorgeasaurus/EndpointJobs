@@ -79,18 +79,7 @@ export function CommandPanel({
           </div>
           <LocationRequestLink />
           <WorkplaceFilters dispatch={dispatch} workplace={filters.workplace} workplaceCounts={workplaceCounts} />
-          <div className="quick-filters" aria-label="Platform filters">
-            {platformOptions.map((platform) => (
-              <ToggleButton
-                {...facetButton}
-                key={platform}
-                isActive={filters.selectedPlatforms.includes(platform)}
-                onClick={() => dispatch({ type: "togglePlatform", value: platform })}
-              >
-                {platform}
-              </ToggleButton>
-            ))}
-          </div>
+          <PlatformFilters dispatch={dispatch} filters={filters} />
           <AdvancedFilters activeFilterCount={activeFilterCount} dispatch={dispatch} filters={filters} />
         </div>
       </div>
@@ -179,6 +168,23 @@ function HighSignalFilters({ dispatch, filters }: FilterControls) {
         options={freshnessFilterOptions}
         onChange={(value) => dispatch({ type: "setFreshness", value })}
       />
+    </div>
+  );
+}
+
+function PlatformFilters({ dispatch, filters }: FilterControls) {
+  return (
+    <div className="quick-filters" aria-label="Platform filters">
+      {platformOptions.map((platform) => (
+        <ToggleButton
+          {...facetButton}
+          key={platform}
+          isActive={filters.selectedPlatforms.includes(platform)}
+          onClick={() => dispatch({ type: "togglePlatform", value: platform })}
+        >
+          {platform}
+        </ToggleButton>
+      ))}
     </div>
   );
 }

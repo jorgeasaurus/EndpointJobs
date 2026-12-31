@@ -17,8 +17,8 @@ function publish(next: SignInSession) {
 /** The page loads the session once; signing in or out reloads the document. */
 function loadSession() {
   if (started) return;
-  started = true;
   const fixture = devAuthFixture(window.location.search, process.env.NODE_ENV !== "production");
+  started = session.configured || fixture !== null;
   if (fixture) publish(fixture);
   else if (session.configured) void readAccount().then((account) => publish({ configured: true, account }));
 }
