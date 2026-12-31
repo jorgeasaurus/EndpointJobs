@@ -29,13 +29,14 @@ const previewToolTags = 3;
 
 export default async function Home() {
   const activeFeed = getActiveSourceFeed(await getPublishedJobsFeed());
+  const { updatedAt } = activeFeed;
   const { total, preview, toolCounts } = selectLanding(activeFeed.jobs);
 
   return (
     <SitePage
       className="site-frame landing-frame"
       jsonLd={serializeJsonLd(getLandingJsonLd())}
-      updatedAt={activeFeed.updatedAt}
+      updatedAt={updatedAt}
     >
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="landing-copy">
@@ -66,12 +67,8 @@ export default async function Home() {
           <header>
             <div className="landing-preview-heading">
               <h2 className="section-kicker">Newest with salary</h2>
-              <time
-                className="landing-updated"
-                dateTime={activeFeed.updatedAt}
-                title={formatUpdatedAt(activeFeed.updatedAt)}
-              >
-                {formatRelativeUpdated(activeFeed.updatedAt)}
+              <time className="landing-updated" dateTime={updatedAt} title={formatUpdatedAt(updatedAt)}>
+                {formatRelativeUpdated(updatedAt)}
               </time>
             </div>
             <Link href={getBoardPath()}>Job board</Link>

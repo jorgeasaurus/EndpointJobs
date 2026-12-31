@@ -39,21 +39,7 @@ export default async function AccountPage() {
 
         {session ? (
           <>
-            <section className="account-section" aria-labelledby="saved-jobs-heading">
-              <h2 id="saved-jobs-heading">Saved jobs</h2>
-              {session.saved.length === 0 ? <p>No saved jobs yet. Use Save on a role to keep it here.</p> : null}
-              <ul>
-                {session.saved.map((job) => (
-                  <li className="saved-job" key={job.jobId}>
-                    <Link href={getJobPath(job.jobId)}>
-                      {job.snapshot.title}
-                      {job.snapshot.company ? ` · ${job.snapshot.company}` : ""}
-                    </Link>
-                    {job.snapshot.location ? <span>{job.snapshot.location}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <SavedJobs saved={session.saved} />
 
             <section className="account-section" aria-labelledby="export-heading">
               <h2 id="export-heading">Export</h2>
@@ -80,6 +66,26 @@ export default async function AccountPage() {
         </p>
       </article>
     </SitePage>
+  );
+}
+
+function SavedJobs({ saved }: { saved: Awaited<ReturnType<typeof listSavedJobs>> }) {
+  return (
+    <section className="account-section" aria-labelledby="saved-jobs-heading">
+      <h2 id="saved-jobs-heading">Saved jobs</h2>
+      {saved.length === 0 ? <p>No saved jobs yet. Use Save on a role to keep it here.</p> : null}
+      <ul>
+        {saved.map((job) => (
+          <li className="saved-job" key={job.jobId}>
+            <Link href={getJobPath(job.jobId)}>
+              {job.snapshot.title}
+              {job.snapshot.company ? ` · ${job.snapshot.company}` : ""}
+            </Link>
+            {job.snapshot.location ? <span>{job.snapshot.location}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

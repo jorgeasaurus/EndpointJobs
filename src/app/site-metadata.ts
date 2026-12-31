@@ -99,6 +99,7 @@ export function getMcpDocsPath(): Route {
   return "/mcp";
 }
 
+/** A file in `public`, which `Route` does not list. */
 export function getOpenApiPath() {
   return "/openapi.json" as Route;
 }

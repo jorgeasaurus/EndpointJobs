@@ -84,29 +84,7 @@ export default function ApiDocsPage() {
           </nav>
         </header>
 
-        <section className="api-endpoints" aria-labelledby="api-endpoints-heading">
-          <div className="api-section-heading">
-            <span className="section-kicker">Endpoints</span>
-            <h2 id="api-endpoints-heading">Three read-only routes</h2>
-          </div>
-          <article>
-            <code><strong>GET</strong> /api/jobs</code>
-            <p>Filter and paginate the active job feed.</p>
-          </article>
-          <article>
-            <code><strong>GET</strong> /api/jobs/&#123;id&#125;</code>
-            <p>Retrieve one normalized listing by identifier.</p>
-          </article>
-          <article>
-            <code><strong>GET</strong> /feed.xml</code>
-            <p>
-              Subscribe to an RSS 2.0 feed of deduplicated direct employer and curated listings
-              (<code>public-api</code> and <code>seed</code>; excludes third-party aggregator
-              feeds) using any <code>/api/jobs</code> filter. Defaults to 100 newest roles and
-              ignores unknown tracking parameters.
-            </p>
-          </article>
-        </section>
+        <EndpointList />
 
         <section className="api-docs-examples" aria-labelledby="api-examples-heading">
           <div>
@@ -126,22 +104,7 @@ export default function ApiDocsPage() {
             <h2 id="api-parameters-heading">Query parameters</h2>
             <p>Multi-value filters are comma-separated unless noted otherwise.</p>
           </div>
-          <ScrollRegion className="api-table-scroll" label="Jobs API query parameters">
-            <table>
-              <thead>
-                <tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Accepted values</th></tr>
-              </thead>
-              <tbody>
-                {queryParameters.map(([name, definition]) => (
-                  <tr key={name}>
-                    <th scope="row"><code>{name}</code></th>
-                    <td>{definition.kind}</td>
-                    <td>{formatQueryDefinition(definition)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollRegion>
+          <ParameterTable />
         </section>
 
         <section className="api-response-section" aria-labelledby="api-response-heading">
@@ -154,6 +117,55 @@ export default function ApiDocsPage() {
         </section>
       </article>
     </SitePage>
+  );
+}
+
+function EndpointList() {
+  return (
+    <section className="api-endpoints" aria-labelledby="api-endpoints-heading">
+      <div className="api-section-heading">
+        <span className="section-kicker">Endpoints</span>
+        <h2 id="api-endpoints-heading">Three read-only routes</h2>
+      </div>
+      <article>
+        <code><strong>GET</strong> /api/jobs</code>
+        <p>Filter and paginate the active job feed.</p>
+      </article>
+      <article>
+        <code><strong>GET</strong> /api/jobs/&#123;id&#125;</code>
+        <p>Retrieve one normalized listing by identifier.</p>
+      </article>
+      <article>
+        <code><strong>GET</strong> /feed.xml</code>
+        <p>
+          Subscribe to an RSS 2.0 feed of deduplicated direct employer and curated listings
+          (<code>public-api</code> and <code>seed</code>; excludes third-party aggregator
+          feeds) using any <code>/api/jobs</code> filter. Defaults to 100 newest roles and
+          ignores unknown tracking parameters.
+        </p>
+      </article>
+    </section>
+  );
+}
+
+function ParameterTable() {
+  return (
+    <ScrollRegion className="api-table-scroll" label="Jobs API query parameters">
+      <table>
+        <thead>
+          <tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Accepted values</th></tr>
+        </thead>
+        <tbody>
+          {queryParameters.map(([name, definition]) => (
+            <tr key={name}>
+              <th scope="row"><code>{name}</code></th>
+              <td>{definition.kind}</td>
+              <td>{formatQueryDefinition(definition)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollRegion>
   );
 }
 

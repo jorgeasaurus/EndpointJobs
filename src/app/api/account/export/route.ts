@@ -24,8 +24,8 @@ export async function GET() {
     exportedAt: new Date().toISOString(),
     profile: profile.data,
     preferences: preferences.data,
-    savedJobs: savedJobs.data,
-    jobViews: jobViews.data
+    savedJobs: savedJobs.data ?? [],
+    jobViews: jobViews.data ?? []
   };
   return new Response(JSON.stringify(document, null, 2), {
     headers: {
