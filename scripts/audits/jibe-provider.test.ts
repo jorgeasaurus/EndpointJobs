@@ -59,3 +59,12 @@ test("Jibe still publishes genuine listing evidence", async () => {
   assert.deepEqual(job.platforms, ["Windows"]);
   assert.match(job.description ?? "", /Intune/);
 });
+
+test("The Jibe API URL override reaches the default site", async (t) => {
+  assert.ok(jibeProvider);
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    assert.equal(new URL(String(input)).origin, "https://staging.example.com");
+    return Response.json({ jobs: [] });
+  });
+  assert.deepEqual(await jibeProvider.fetchJobs({ url: "https://staging.example.com/api/jobs", fetchedAt }), []);
+});

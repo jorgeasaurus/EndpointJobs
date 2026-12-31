@@ -44,7 +44,7 @@ test("Workable rejects truncated accounts when the configured page bound is exha
   t.mock.method(globalThis, "fetch", async () => Response.json({
     results: [job(`partial-${++pages}`)], nextPage: `page-${pages}`
   }));
-  await assert.rejects(provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), /No Workable accounts returned jobs/);
+  await assert.rejects(provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), /incomplete after 2 pages/);
   assert.equal(pages, 2);
 });
 
@@ -53,7 +53,7 @@ test("Workable rejects repeated pagination tokens before reaching the page bound
   t.mock.method(globalThis, "fetch", async () => {
     pages += 1; return Response.json({ results: [job("partial")], nextPage: "same-token" });
   });
-  await assert.rejects(provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), /No Workable accounts returned jobs/);
+  await assert.rejects(provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), /repeated pagination token/);
   assert.equal(pages, 2);
 });
 
