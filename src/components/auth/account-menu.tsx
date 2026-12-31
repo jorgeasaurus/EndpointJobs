@@ -15,111 +15,21 @@ export function AccountMenu({ email }: { email: string }) {
   const panelId = useId();
 
   useLayoutEffect(() => {
-    if (!open) return;
-    const panel = panelRef.current;
     const trigger = triggerRef.current;
-    if (!panel || !trigger) return;
+    const panel = panelRef.current;
+    if (!open || !trigger || !panel) return undefined;
 
-    function position() {
-      const currentPanel = panelRef.current;
-      const currentTrigger = triggerRef.current;
-      if (!currentPanel || !currentTrigger) return;
-      const viewport = {
-        width: document.documentElement.clientWidth,
-        height: window.innerHeight
-      };
-      const width = accountMenuWidth(viewport.width);
-      currentPanel.style.width = `${width}px`;
-      const placed = placeAccountMenuPanel(
-        currentTrigger.getBoundingClientRect(),
-        viewport,
-        { width, height: currentPanel.getBoundingClientRect().height }
-      );
-      // Fixed coordinates are viewport-relative unless an ancestor (the header's
-      // backdrop-filter, for example) becomes the containing block. One measurement
-      // corrects that drift. Portaling to body also escapes the page's overflow clip.
-      currentPanel.style.position = "fixed";
-      currentPanel.style.top = `${placed.top}px`;
-      currentPanel.style.left = `${placed.left}px`;
-      currentPanel.style.width = `${placed.width}px`;
-      const actual = currentPanel.getBoundingClientRect();
-      const driftX = actual.left - placed.left;
-      const driftY = actual.top - placed.top;
-      if (Math.abs(driftX) > 0.5 || Math.abs(driftY) > 0.5) {
-        currentPanel.style.left = `${placed.left - driftX}px`;
-        currentPanel.style.top = `${placed.top - driftY}px`;
-      }
-      currentPanel.dataset.placed = "true";
-    }
-
-    position();
+    const stopPlacing = keepPanelPlaced(trigger, panel);
     // Focus the panel, not Sign out. A held Enter that opened the menu must not
     // land on the submit button. Tab moves to Account, then Sign out.
     panel.focus();
-    let frame = 0;
-    function schedule() {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        position();
-      });
-    }
-    const observer = new ResizeObserver(schedule);
-    observer.observe(panel);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, true);
-      panel.dataset.placed = "false";
-    };
-  }, [open, email]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-
-    function close() {
+    const stopDismissing = dismissPanel(trigger, panel, () => {
       setOpen(false);
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const panel = panelRef.current;
-      if (!panel) return;
-      const cycle = [
-        panel,
-        ...panel.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")
-      ];
-      const active = document.activeElement;
-      const index = active instanceof HTMLElement ? cycle.indexOf(active) : -1;
-      event.preventDefault();
-      const next = event.shiftKey
-        ? cycle[(index <= 0 ? cycle.length : index) - 1]
-        : cycle[index === -1 || index === cycle.length - 1 ? 0 : index + 1];
-      next?.focus();
-    }
-
-    function onPointerDown(event: PointerEvent) {
-      if (event.button !== 0) return;
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      close();
-    }
-
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
+      requestAnimationFrame(() => trigger.focus());
+    });
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown);
+      stopPlacing();
+      stopDismissing();
     };
   }, [open]);
 
@@ -136,12 +46,7 @@ export function AccountMenu({ email }: { email: string }) {
         {email}
       </p>
       <Link className="auth-menu-action" href="/account">Account</Link>
-      {/* Native POST reloads the document. A server-action redirect to / keeps this email state. */}
-      <form action={SIGN_OUT_PATH} method="post">
-        <button className="auth-menu-action" type="submit">
-          Sign out
-        </button>
-      </form>
+      <SignOutForm />
     </div>
   );
 
@@ -162,7 +67,82 @@ export function AccountMenu({ email }: { email: string }) {
         <UserRound size={15} aria-hidden="true" />
         <span className="auth-entry-label">{email}</span>
       </button>
-      {open && typeof document !== "undefined" ? createPortal(panel, document.body) : panel}
+      {open ? createPortal(panel, document.body) : panel}
     </div>
   );
+}
+
+/** A native POST reloads the document. A server-action redirect to / would keep this email state. */
+function SignOutForm() {
+  return (
+    <form action={SIGN_OUT_PATH} method="post">
+      <button className="auth-menu-action" type="submit">
+        Sign out
+      </button>
+    </form>
+  );
+}
+
+function keepPanelPlaced(trigger: HTMLElement, panel: HTMLElement) {
+  let frame = 0;
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => placePanel(trigger, panel));
+  };
+  const observer = new ResizeObserver(schedule);
+
+  placePanel(trigger, panel);
+  observer.observe(panel);
+  window.addEventListener("resize", schedule);
+  window.addEventListener("scroll", schedule, { capture: true, passive: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    window.removeEventListener("resize", schedule);
+    window.removeEventListener("scroll", schedule, true);
+  };
+}
+
+function placePanel(trigger: HTMLElement, panel: HTMLElement) {
+  const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
+  const width = accountMenuWidth(viewport.width);
+  panel.style.width = `${width}px`;
+  const { height } = panel.getBoundingClientRect();
+  const { left, top } = placeAccountMenuPanel(trigger.getBoundingClientRect(), viewport, { width, height });
+  Object.assign(panel.style, { position: "fixed", top: `${top}px`, left: `${left}px` });
+  // Fixed coordinates are viewport-relative unless an ancestor (the header's
+  // backdrop-filter, for example) becomes the containing block. One measurement
+  // corrects that drift. Portaling to body also escapes the page's overflow clip.
+  const actual = panel.getBoundingClientRect();
+  panel.style.left = `${left - (actual.left - left)}px`;
+  panel.style.top = `${top - (actual.top - top)}px`;
+  panel.dataset.placed = "true";
+}
+
+/** Closes on Escape or an outside press, and keeps Tab inside the panel. */
+function dismissPanel(trigger: HTMLElement, panel: HTMLElement, close: () => void) {
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== "Escape" && event.key !== "Tab") return;
+    event.preventDefault();
+    if (event.key === "Escape") {
+      close();
+      return;
+    }
+    const stops = [panel, ...panel.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
+    const index = stops.findIndex((stop) => stop === document.activeElement);
+    const next = event.shiftKey ? stops.at(Math.max(index, 0) - 1) : stops[(index + 1) % stops.length];
+    next?.focus();
+  }
+
+  function onPointerDown({ button, target }: PointerEvent) {
+    const inside = target instanceof Node && (trigger.contains(target) || panel.contains(target));
+    if (button === 0 && !inside) close();
+  }
+
+  document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("pointerdown", onPointerDown);
+  return () => {
+    document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("pointerdown", onPointerDown);
+  };
 }

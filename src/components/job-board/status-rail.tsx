@@ -1,35 +1,23 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import type { Route } from "next";
 import Link from "next/link";
-import { useId, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 
-import { boardStatPercent } from "@/lib/board-stat-percent";
 import type { BoardMetrics } from "@/lib/board-page";
+import { boardStatPercent } from "@/lib/board-stat-percent";
 import { getEndpointToolLabel, seniorityOptions } from "@/lib/job-taxonomy";
 
 import { AnimatedNumber } from "./animated-number";
-import type { FilterAction, FilterDispatch, FilterState } from "./filter-model";
-import { filterUrlStoreEvent } from "./use-url-synced-filters";
-import {
-  boardStatAccessibleName,
-  boardStatFilterAction,
-  boardStatFilterHref,
-  isBoardStatActive,
-  type BoardStatFilter
-} from "./status-rail-links";
+import type { FilterDispatch, FilterState } from "./filter-model";
+import { onPlainClick } from "./link-click";
+import { boardStatFilterHref, readBoardStat, type BoardStatFilter } from "./status-rail-links";
+import { subscribeToBoardUrl } from "./use-url-synced-filters";
 
-type StatusMeterModel = {
-  key: string;
-  label: string;
-  value: number;
-  percent: number;
-  href?: string;
-  action?: FilterAction;
-  active: boolean;
-  accessibleName?: string;
-};
+/** A figure with a `stat` links to the board filtered by it. */
+type Figure = { label: string; stat?: BoardStatFilter; value: number };
+
+type FigureContext = { filters: FilterState; onFilter: FilterDispatch; search: string; total: number };
 
 export function CommandStatusRail({
   activeJobsCount,
@@ -46,67 +34,20 @@ export function CommandStatusRail({
   onFilter: FilterDispatch;
   visibleJobsCount: number;
 }) {
-  const currentSearch = useCurrentSearch();
+  const search = useSyncExternalStore(subscribeToBoardUrl, () => window.location.search, () => "");
+  const context = { filters, onFilter, search, total: visibleJobsCount };
   const catalogDiffers = activeJobsCount !== visibleJobsCount;
-  const coverage = [
-    staticMeter("mapped", "Mapped", metrics.mappedJobsCount, visibleJobsCount),
-    staticMeter("remote", "Remote / hybrid", metrics.remoteJobsCount, visibleJobsCount),
-    linkedMeter(filters, { type: "salary" }, "salary", "Salary shown", metrics.salaryJobsCount, visibleJobsCount, currentSearch)
-  ];
-  const leadership = linkedMeter(
-    filters,
-    { type: "leadership" },
-    "leadership",
-    "Leadership",
-    metrics.leadershipJobsCount,
-    visibleJobsCount,
-    currentSearch
-  );
-  const seniority = seniorityOptions.flatMap((level) => {
-    const value = metrics.seniorityCounts[level];
-    if (value <= 0) return [];
-    return [linkedMeter(
-      filters,
-      { type: "seniority", seniority: level },
-      `seniority-${level}`,
-      level,
-      value,
-      visibleJobsCount,
-      currentSearch
-    )];
-  });
-  const locations = metrics.topLocations.map((location) => linkedMeter(
-    filters,
-    { type: "metro", metroArea: location.metroArea },
-    `location-${location.metroArea}`,
-    location.metroArea,
-    location.count,
-    visibleJobsCount,
-    currentSearch
-  ));
-  const tools = metrics.toolCounts.map((tool) => linkedMeter(
-    filters,
-    { type: "tool", tool: tool.tool },
-    `tool-${tool.tool}`,
-    getEndpointToolLabel(tool.tool),
-    tool.count,
-    visibleJobsCount,
-    currentSearch
-  ));
 
   return (
     <aside className="command-status" aria-label="Search coverage status">
       <div
         className={catalogDiffers ? "status-total" : "status-total sr-only"}
-        aria-label={activeJobsCount + " tracked roles"}
+        aria-label={`${activeJobsCount} tracked roles`}
       >
         {catalogDiffers ? (
           <>
             <span className="section-kicker">Open roles</span>
-            <AnimatedNumber
-              className="slot-number slot-number--hero"
-              value={activeJobsCount}
-            />
+            <AnimatedNumber className="slot-number slot-number--hero" value={activeJobsCount} />
             <small>on the board</small>
           </>
         ) : (
@@ -115,53 +56,66 @@ export function CommandStatusRail({
       </div>
 
       <div className="status-card">
-        {coverage.map((meter) => (
-          <StatusMeter key={meter.key} meter={meter} onFilter={onFilter} />
+        <StatusMeters
+          {...context}
+          figures={[
+            { label: "Mapped", value: metrics.mappedJobsCount },
+            { label: "Remote / hybrid", value: metrics.remoteJobsCount },
+            { label: "Salary shown", value: metrics.salaryJobsCount, stat: { type: "salary" } }
+          ]}
+        />
+        {statusSections(metrics).map(({ figures, title }) => (
+          <StatusSection {...context} defaultOpen={breakdownsOpen} figures={figures} key={title} title={title} />
         ))}
-        <StatusSection
-          defaultOpen={breakdownsOpen}
-          meters={[leadership]}
-          onFilter={onFilter}
-          title="Leadership"
-        />
-        <StatusSection
-          defaultOpen={breakdownsOpen}
-          meters={seniority}
-          onFilter={onFilter}
-          title="Seniority"
-        />
-        <StatusSection
-          defaultOpen={breakdownsOpen}
-          meters={locations}
-          onFilter={onFilter}
-          title="Top metros"
-        />
-        <StatusSection
-          defaultOpen={breakdownsOpen}
-          meters={tools}
-          onFilter={onFilter}
-          title="Jobs per tool"
-        />
       </div>
     </aside>
   );
 }
 
+function statusSections(metrics: BoardMetrics): { figures: Figure[]; title: string }[] {
+  return [
+    {
+      title: "Leadership",
+      figures: [{ label: "Leadership", value: metrics.leadershipJobsCount, stat: { type: "leadership" } }]
+    },
+    {
+      title: "Seniority",
+      figures: seniorityOptions
+        .map((seniority): Figure => ({
+          label: seniority,
+          value: metrics.seniorityCounts[seniority],
+          stat: { type: "seniority", seniority }
+        }))
+        .filter(({ value }) => value > 0)
+    },
+    {
+      title: "Top metros",
+      figures: metrics.topLocations.map(({ count, metroArea }) => ({
+        label: metroArea,
+        value: count,
+        stat: { type: "metro", metroArea }
+      }))
+    },
+    {
+      title: "Jobs per tool",
+      figures: metrics.toolCounts.map(({ count, tool }) => ({
+        label: getEndpointToolLabel(tool),
+        value: count,
+        stat: { type: "tool", tool }
+      }))
+    }
+  ];
+}
+
 function StatusSection({
-  defaultOpen = false,
-  meters,
-  onFilter,
-  title
-}: {
-  defaultOpen?: boolean;
-  meters: StatusMeterModel[];
-  onFilter: FilterDispatch;
-  title: string;
-}) {
+  defaultOpen,
+  title,
+  ...meters
+}: FigureContext & { defaultOpen: boolean; figures: Figure[]; title: string }) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
 
-  if (meters.length === 0) return null;
+  if (meters.figures.length === 0) return null;
 
   return (
     <section className="status-section">
@@ -171,7 +125,7 @@ function StatusSection({
           className="status-section-toggle"
           aria-controls={panelId}
           aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => setOpen(!open)}
         >
           <span>{title}</span>
           <span className="sr-only"> breakdown</span>
@@ -183,114 +137,40 @@ function StatusSection({
         </button>
       </div>
       <div className="status-section-panel" hidden={!open} id={panelId}>
-        {meters.map((meter) => (
-          <StatusMeter key={meter.key} meter={meter} onFilter={onFilter} />
-        ))}
+        <StatusMeters {...meters} />
       </div>
     </section>
   );
 }
 
-function StatusMeter({
-  meter,
-  onFilter
-}: {
-  meter: StatusMeterModel;
-  onFilter: FilterDispatch;
-}) {
-  const body = (
-    <>
-      <div>
-        <span>{meter.label}</span>
-        <strong>{meter.value}</strong>
-      </div>
-      <span className="status-meter-track" aria-hidden="true">
-        <span style={{ width: `${meter.percent}%` }} />
-      </span>
-    </>
-  );
+function StatusMeters({ figures, filters, onFilter, search, total }: FigureContext & { figures: Figure[] }) {
+  return figures.map(({ label, stat, value }) => {
+    const body = (
+      <>
+        <div>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+        <span className="status-meter-track" aria-hidden="true">
+          <span style={{ width: `${boardStatPercent(value, total)}%` }} />
+        </span>
+      </>
+    );
+    if (!stat) return <div className="status-meter" key={label}>{body}</div>;
 
-  if (!meter.href || !meter.action || !meter.accessibleName) {
-    return <div className="status-meter">{body}</div>;
-  }
-
-  const action = meter.action;
-
-  return (
-    <Link
-      aria-current={meter.active ? "true" : undefined}
-      aria-label={meter.accessibleName}
-      className="status-meter"
-      href={meter.href as Route}
-      prefetch={false}
-      onClick={(event) => {
-        if (shouldFollowHref(event)) return;
-        event.preventDefault();
-        onFilter(action);
-      }}
-    >
-      {body}
-    </Link>
-  );
-}
-
-function staticMeter(key: string, label: string, value: number, total: number): StatusMeterModel {
-  return {
-    key,
-    label,
-    value,
-    percent: boardStatPercent(value, total),
-    active: false
-  };
-}
-
-function linkedMeter(
-  filters: FilterState,
-  stat: BoardStatFilter,
-  key: string,
-  label: string,
-  value: number,
-  total: number,
-  currentSearch: string
-): StatusMeterModel {
-  const active = isBoardStatActive(filters, stat);
-
-  return {
-    key,
-    label,
-    value,
-    percent: boardStatPercent(value, total),
-    href: boardStatFilterHref(filters, stat, currentSearch),
-    action: boardStatFilterAction(filters, stat),
-    active,
-    accessibleName: boardStatAccessibleName(label, value, total, active)
-  };
-}
-
-function useCurrentSearch() {
-  return useSyncExternalStore(subscribeToLocationSearch, readLocationSearch, () => "");
-}
-
-function readLocationSearch() {
-  return window.location.search.replace(/^\?/, "");
-}
-
-function subscribeToLocationSearch(onStoreChange: () => void) {
-  window.addEventListener("popstate", onStoreChange);
-  window.addEventListener(filterUrlStoreEvent, onStoreChange);
-  return () => {
-    window.removeEventListener("popstate", onStoreChange);
-    window.removeEventListener(filterUrlStoreEvent, onStoreChange);
-  };
-}
-
-function shouldFollowHref(event: MouseEvent<HTMLAnchorElement>) {
-  return (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  );
+    const { action, active } = readBoardStat(filters, stat);
+    return (
+      <Link
+        aria-current={active ? "true" : undefined}
+        aria-label={`${active ? `Remove ${label} filter` : `Filter by ${label}`}, ${value} of ${total} jobs`}
+        className="status-meter"
+        href={boardStatFilterHref(filters, stat, search)}
+        key={label}
+        prefetch={false}
+        onClick={onPlainClick(() => onFilter(action))}
+      >
+        {body}
+      </Link>
+    );
+  });
 }

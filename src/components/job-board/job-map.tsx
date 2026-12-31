@@ -1,15 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
 import dynamic from "next/dynamic";
 
 import { ChevronDown } from "lucide-react";
 
-import { buildJobMapPoints, type JobMapPoint, type JobMapRecord } from "@/lib/job-map";
+import type { JobMapRecord } from "@/lib/job-map";
 
 import { JobMapCanvasLoading } from "./job-map-loading";
+import type { BoardMap } from "./use-board-results";
 
-const LazyJobMapCanvas = dynamic<{ points: JobMapPoint[] }>(
+const LazyJobMapCanvas = dynamic<{ jobs: readonly JobMapRecord[] }>(
   () => import("./job-map-canvas").then((module) => module.JobMapCanvas),
   {
     loading: () => <JobMapCanvasLoading />,
@@ -17,39 +17,14 @@ const LazyJobMapCanvas = dynamic<{ points: JobMapPoint[] }>(
   }
 );
 
-export function JobMap({
-  expanded,
-  id,
-  isLoading = false,
-  jobs,
-  loadFailed = false,
-  onExpandedChange,
-  onRetry
-}: {
-  expanded: boolean;
-  id?: string;
-  isLoading?: boolean;
-  jobs: readonly JobMapRecord[];
-  knownMappedCount?: number;
-  loadFailed?: boolean;
-  onExpandedChange: (expanded: boolean) => void;
-  onRetry?: () => void;
-  totalJobCount?: number;
-}) {
-  const points = useMemo(() => buildJobMapPoints(jobs), [jobs]);
-
-  function handleToggleMap() {
-    onExpandedChange(!expanded);
-  }
+/** The map only loads while it is expanded, so an idle map is a collapsed one. */
+export function JobMap({ map, onExpandedChange }: { map: BoardMap; onExpandedChange: (expanded: boolean) => void }) {
+  const expanded = map.status !== "idle";
 
   return (
     <section
-      id={id}
-      className={
-        expanded
-          ? "job-map-section job-map-section--expanded"
-          : "job-map-section job-map-section--collapsed"
-      }
+      id="map"
+      className={`job-map-section job-map-section--${expanded ? "expanded" : "collapsed"}`}
       aria-label="Mapped job locations"
     >
       <div className="job-map-heading">
@@ -58,7 +33,7 @@ export function JobMap({
             aria-controls="job-map-canvas"
             aria-expanded={expanded}
             className="map-toggle-button"
-            onClick={handleToggleMap}
+            onClick={() => onExpandedChange(!expanded)}
             type="button"
           >
             {expanded ? "Hide map" : "Show map"}
@@ -66,21 +41,27 @@ export function JobMap({
           </button>
         </div>
       </div>
-
-      {expanded ? (
-        isLoading && points.length === 0 ? (
-          <JobMapCanvasLoading />
-        ) : loadFailed && points.length === 0 ? (
-          <p className="map-load-error" role="alert">
-            Map data did not load.{" "}
-            <button type="button" onClick={onRetry}>
-              Try again
-            </button>
-          </p>
-        ) : (
-          <LazyJobMapCanvas points={points} />
-        )
-      ) : null}
+      <JobMapBody map={map} />
     </section>
   );
+}
+
+function JobMapBody({ map }: { map: BoardMap }) {
+  switch (map.status) {
+    case "idle":
+      return null;
+    case "loading":
+      return <JobMapCanvasLoading />;
+    case "error":
+      return (
+        <p className="map-load-error" role="alert">
+          Map data did not load.{" "}
+          <button type="button" onClick={map.retry}>
+            Try again
+          </button>
+        </p>
+      );
+    case "ready":
+      return <LazyJobMapCanvas jobs={map.jobs} />;
+  }
 }

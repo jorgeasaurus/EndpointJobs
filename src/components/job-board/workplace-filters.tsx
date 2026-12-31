@@ -1,11 +1,9 @@
 import { MapPin } from "lucide-react";
 
-import { workplaceFilterOptions } from "./filter-model";
-import type {
-  FilterDispatch,
-  WorkplaceFilter
-} from "./filter-model";
+import { workplaceFilterOptions, type FilterDispatch, type WorkplaceFilter } from "./filter-model";
 import { ToggleButton } from "./toggle-button";
+
+const buttonClass = "workplace-filter-button";
 
 export function WorkplaceFilters({
   dispatch,
@@ -23,27 +21,18 @@ export function WorkplaceFilters({
         Workplace
       </span>
       <fieldset className="workplace-filter" aria-label="Workplace" style={{ margin: 0 }}>
-        {workplaceFilterOptions.map((option) => {
-          const count = workplaceCounts[option.value];
-          const isDefault = option.value === "Any";
+        {workplaceFilterOptions.map(({ label, value }) => {
+          const count = workplaceCounts[value];
           return (
             <ToggleButton
-              activeClassName={
-                isDefault
-                  ? "workplace-filter-button is-active workplace-filter-button--default"
-                  : "workplace-filter-button is-active"
-              }
-              inactiveClassName="workplace-filter-button"
-              isActive={workplace === option.value}
-              key={option.value}
-              onClick={() =>
-                dispatch({ type: "setWorkplace", value: option.value })
-              }
+              activeClassName={`${buttonClass} is-active${value === "Any" ? ` ${buttonClass}--default` : ""}`}
+              inactiveClassName={buttonClass}
+              isActive={workplace === value}
+              key={value}
+              onClick={() => dispatch({ type: "setWorkplace", value })}
             >
-              <span>{option.label}</span>
-              <strong aria-label={`${count} ${count === 1 ? "role" : "roles"}`}>
-                {count}
-              </strong>
+              <span>{label}</span>
+              <strong aria-label={`${count} ${count === 1 ? "role" : "roles"}`}>{count}</strong>
             </ToggleButton>
           );
         })}

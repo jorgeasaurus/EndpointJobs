@@ -11,28 +11,26 @@ export function TopbarOverflow({ children }: { children: ReactNode }) {
   const panelId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     panelRef.current?.querySelector<HTMLElement>("a[href], button:not([disabled])")?.focus();
 
-    function onKey(event: KeyboardEvent) {
+    function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
       setOpen(false);
       buttonRef.current?.focus();
     }
 
-    function onPointer(event: PointerEvent) {
-      if (event.button !== 0) return;
-      const target = event.target;
-      if (!(target instanceof Node) || rootRef.current?.contains(target)) return;
-      setOpen(false);
+    function onPointerDown({ button, target }: PointerEvent) {
+      const inside = target instanceof Node && rootRef.current?.contains(target);
+      if (button === 0 && !inside) setOpen(false);
     }
 
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
     return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [open]);
 

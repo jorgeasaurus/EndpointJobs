@@ -2,7 +2,7 @@ import type { MetroAreaFilter } from "@/lib/metro-areas";
 import type { EndpointTool, Seniority } from "@/types/job";
 
 import { filterReducer, type FilterAction, type FilterState } from "./filter-model";
-import { getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
+import { boardHref, getBoardPathnameForFilters, mergeFilterStateIntoSearchParams } from "./filter-url";
 
 export type BoardStatFilter =
   | { type: "salary" }
@@ -11,57 +11,36 @@ export type BoardStatFilter =
   | { type: "metro"; metroArea: MetroAreaFilter }
   | { type: "tool"; tool: EndpointTool };
 
-export function boardStatFilterAction(filters: FilterState, stat: BoardStatFilter): FilterAction {
+/** Whether the board already filters by `stat`, and the action that flips it. */
+export function readBoardStat(filters: FilterState, stat: BoardStatFilter): { active: boolean; action: FilterAction } {
   switch (stat.type) {
     case "salary":
-      return { type: "toggleSalaryOnly" };
+      return { active: filters.salaryOnly, action: { type: "toggleSalaryOnly" } };
     case "leadership":
-      return { type: "toggleLeadershipOnly" };
-    case "seniority":
+      return { active: filters.leadershipOnly, action: { type: "toggleLeadershipOnly" } };
+    case "seniority": {
+      const active = filters.seniority === stat.seniority;
+      return { active, action: { type: "setSeniority", value: active ? "All" : stat.seniority } };
+    }
+    case "metro":
       return {
-        type: "setSeniority",
-        value: filters.seniority === stat.seniority ? "All" : stat.seniority
+        active: filters.selectedMetroAreas.includes(stat.metroArea),
+        action: { type: "toggleMetroArea", value: stat.metroArea }
       };
-    case "metro":
-      return { type: "toggleMetroArea", value: stat.metroArea };
     case "tool":
-      return { type: "toggleTool", value: stat.tool };
+      return {
+        active: filters.selectedTools.includes(stat.tool),
+        action: { type: "toggleTool", value: stat.tool }
+      };
   }
 }
 
-export function boardStatFilterHref(
-  filters: FilterState,
-  stat: BoardStatFilter,
-  currentSearch = ""
-) {
+export function boardStatFilterAction(filters: FilterState, stat: BoardStatFilter) {
+  return readBoardStat(filters, stat).action;
+}
+
+export function boardStatFilterHref(filters: FilterState, stat: BoardStatFilter, currentSearch = "") {
   const next = filterReducer(filters, boardStatFilterAction(filters, stat));
-  const params = mergeFilterStateIntoSearchParams(new URLSearchParams(currentSearch), next);
-  const query = params.toString();
-
-  return `${getBoardPathnameForFilters(next)}${query ? `?${query}` : ""}`;
-}
-
-export function isBoardStatActive(filters: FilterState, stat: BoardStatFilter) {
-  switch (stat.type) {
-    case "salary":
-      return filters.salaryOnly;
-    case "leadership":
-      return filters.leadershipOnly;
-    case "seniority":
-      return filters.seniority === stat.seniority;
-    case "metro":
-      return filters.selectedMetroAreas.includes(stat.metroArea);
-    case "tool":
-      return filters.selectedTools.includes(stat.tool);
-  }
-}
-
-export function boardStatAccessibleName(
-  label: string,
-  value: number,
-  total: number,
-  active: boolean
-) {
-  const figure = `${value} of ${total} jobs`;
-  return active ? `Remove ${label} filter, ${figure}` : `Filter by ${label}, ${figure}`;
+  const searchParams = mergeFilterStateIntoSearchParams(new URLSearchParams(currentSearch), next);
+  return boardHref(getBoardPathnameForFilters(next), searchParams);
 }

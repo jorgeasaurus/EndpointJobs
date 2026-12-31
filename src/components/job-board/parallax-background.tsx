@@ -9,33 +9,21 @@ export function ParallaxBackground() {
   useEffect(() => {
     const host = hostRef.current;
     const field = fieldRef.current;
+    if (!host || !field || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+
+    let unmounted = false;
     let cleanup: (() => void) | undefined;
-    let isDisposed = false;
-
-    if (!host || !field || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
-
     void import("./dither-field").then(({ mountDitherField }) => {
-      if (isDisposed) {
-        return;
-      }
-
-      cleanup = mountDitherField(host, field);
+      if (!unmounted) cleanup = mountDitherField(host, field);
     });
-
     return () => {
-      isDisposed = true;
+      unmounted = true;
       cleanup?.();
     };
   }, []);
 
   return (
-    <div
-      ref={fieldRef}
-      className="parallax-field"
-      aria-hidden="true"
-    >
+    <div ref={fieldRef} className="parallax-field" aria-hidden="true">
       <div ref={hostRef} className="parallax-dither-host" />
     </div>
   );

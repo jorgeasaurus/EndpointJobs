@@ -1,61 +1,47 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 const sessionKey = "endpoint-jobs-visit-counted";
 const numberFormat = new Intl.NumberFormat("en-US");
 
+// Kept outside React so a client navigation shows the total at once and does not count again.
 let visitCount: number | null = null;
 let request: Promise<void> | null = null;
-const listeners = new Set<() => void>();
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function wasCounted() {
+/** Reading `sessionStorage` throws where the browser blocks storage. */
+function readStorage() {
   try {
-    return sessionStorage.getItem(sessionKey) === "1";
+    return window.sessionStorage;
   } catch {
-    return false;
-  }
-}
-
-function markCounted() {
-  try {
-    sessionStorage.setItem(sessionKey, "1");
-  } catch {
-    // Storage can be blocked. The count kept in memory still prevents repeats until a reload.
+    return null;
   }
 }
 
 async function loadVisitCount() {
-  const counted = wasCounted();
+  const storage = readStorage();
+  const counted = storage?.getItem(sessionKey) === "1";
   try {
     const response = await fetch("/api/visits", { method: counted ? "GET" : "POST" });
-    if (!response.ok) return;
-    const { count } = await response.json() as { count: unknown };
+    const { count }: { count?: unknown } = response.ok ? await response.json() : {};
     if (typeof count !== "number") return;
     visitCount = count;
-    if (!counted) markCounted();
-    for (const listener of listeners) listener();
+    storage?.setItem(sessionKey, "1");
   } catch {
     // Offline or unavailable: the counter stays hidden.
+  } finally {
+    request = null;
   }
 }
 
 /** Counts one visit per browser session. Hidden until the server reports a total. */
 export function VisitCounter() {
-  const count = useSyncExternalStore(subscribe, () => visitCount, () => null);
+  const [count, setCount] = useState(visitCount);
 
   useEffect(() => {
     if (visitCount !== null) return;
-    request ??= loadVisitCount().finally(() => {
-      request = null;
-    });
+    request ??= loadVisitCount();
+    void request.then(() => setCount(visitCount));
   }, []);
 
   if (count === null) return null;

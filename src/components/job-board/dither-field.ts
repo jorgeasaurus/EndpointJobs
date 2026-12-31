@@ -75,16 +75,13 @@ function hexToRgb(hex: string) {
   return [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
 }
 
-function compile(gl: WebGLRenderingContext, type: number, source: string) {
+/** A shader that does not compile makes the program fail to link, so only the link is checked. */
+function addShader(gl: WebGLRenderingContext, program: WebGLProgram, type: number, source: string) {
   const shader = gl.createShader(type);
-  if (!shader) return null;
+  if (!shader) return;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    gl.deleteShader(shader);
-    return null;
-  }
-  return shader;
+  gl.attachShader(program, shader);
 }
 
 /**
@@ -98,12 +95,9 @@ export function mountDitherField(hostElement: HTMLDivElement, fieldElement: HTML
   const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false });
   if (!gl) return undefined;
 
-  const vertexShader = compile(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragmentShader = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
   const program = gl.createProgram();
-  if (!vertexShader || !fragmentShader || !program) return undefined;
-  gl.attachShader(program, vertexShader);
-  gl.attachShader(program, fragmentShader);
+  addShader(gl, program, gl.VERTEX_SHADER, vertexSource);
+  addShader(gl, program, gl.FRAGMENT_SHADER, fragmentSource);
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return undefined;
   gl.useProgram(program);
@@ -124,36 +118,26 @@ export function mountDitherField(hostElement: HTMLDivElement, fieldElement: HTML
   let frame = 0;
   let lastDraw = -Infinity;
 
-  function render(now: number) {
-    if (!gl) return;
+  const render = (now: number) => {
     lastDraw = now;
     gl.uniform1f(time, now / 1000 + startOffsetSeconds);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
+  };
 
-  function draw(now: number) {
+  const draw = (now: number) => {
     frame = requestAnimationFrame(draw);
     if (now - lastDraw >= frameIntervalMs) render(now);
-  }
+  };
 
-  // Setting canvas.width or height clears the drawing buffer, so only touch
-  // them when the size changes, and redraw at once instead of waiting for the
-  // next throttled frame.
-  let sizedWidth = 0;
-  let sizedHeight = 0;
-  function resize() {
-    if (!gl) return;
-    const width = Math.max(1, Math.ceil(hostElement.clientWidth / cellSize));
-    const height = Math.max(1, Math.ceil(hostElement.clientHeight / cellSize));
-    if (width === sizedWidth && height === sizedHeight) return;
-    sizedWidth = width;
-    sizedHeight = height;
-    canvas.width = width;
-    canvas.height = height;
-    gl.viewport(0, 0, width, height);
-    gl.uniform2f(resolution, width, height);
+  // Setting canvas.width or height clears the drawing buffer, so redraw at once
+  // instead of waiting for the next throttled frame.
+  const resize = () => {
+    canvas.width = Math.max(1, Math.ceil(hostElement.clientWidth / cellSize));
+    canvas.height = Math.max(1, Math.ceil(hostElement.clientHeight / cellSize));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(resolution, canvas.width, canvas.height);
     render(performance.now());
-  }
+  };
 
   hostElement.appendChild(canvas);
   resize();

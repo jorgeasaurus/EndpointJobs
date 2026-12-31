@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { ZodMiniType } from "zod/mini";
 
 import type { AccountSource } from "@/lib/auth/session";
 import type { BoardMapJob, BoardPage } from "@/lib/board-page";
 import { isKnownCrawler } from "@/lib/known-crawler";
+import { boardMapSchema, boardPageSchema } from "./board-payload";
 import type { FilterState } from "./filter-model";
 import { filterStateToBoardSearchParams } from "./filter-url";
-
-type BoardStatus = "ready" | "loading" | "error";
-type BoardScope = "public" | "saved";
 
 const boardFilterDebounceMs = 200;
 
@@ -37,29 +36,16 @@ export function boardResultsRequest(filters: FilterState, page: number, saved: B
   return { path: "/api/board/saved", params };
 }
 
-export function boardMapRequest(filters: FilterState, saved: BoardSavedQuery) {
-  const request = boardResultsRequest(filters, 1, saved);
-  request.params.delete("page");
-  return {
-    path: saved.kind === "off" ? "/api/board/map" : "/api/board/saved/map",
-    params: request.params
-  };
-}
-
-function savedRequestKey(saved: BoardSavedQuery) {
-  if (saved.kind === "off") return "off";
-  if (saved.kind === "session") return `session:${saved.token}`;
-  return `fixture:${[...saved.ids].sort().join(",")}`;
-}
-
+/** Waits for a pause in typing. Every other filter applies at once. */
 export function useDebouncedFilters(filters: FilterState) {
   const [debounced, setDebounced] = useState(filters);
   const previousFilters = useRef(filters);
 
   useEffect(() => {
-    const delay = shouldDebounceFilters(previousFilters.current, filters) ? boardFilterDebounceMs : 0;
+    const previous = previousFilters.current;
+    const typed = previous.query !== filters.query || previous.locationQuery !== filters.locationQuery;
     previousFilters.current = filters;
-    const timer = window.setTimeout(() => setDebounced(filters), delay);
+    const timer = window.setTimeout(() => setDebounced(filters), typed ? boardFilterDebounceMs : 0);
     return () => window.clearTimeout(timer);
   }, [filters]);
 
@@ -70,153 +56,119 @@ export function boardUsesInitialPage(isInitial: boolean, userAgent: string) {
   return isInitial || isKnownCrawler(userAgent);
 }
 
-export function useBoardPage(
-  initialPage: BoardPage,
-  filters: FilterState,
-  page: number,
-  initialFilterKey: string,
-  saved: BoardSavedQuery = { kind: "off" }
-) {
-  const filterKey = JSON.stringify(filters);
-  const savedKey = savedRequestKey(saved);
-  const [attempt, setAttempt] = useState(0);
-  const requestKey = `${filterKey}|${page}|${savedKey}|${attempt}`;
-  const [state, setState] = useState<{
-    key: string;
-    page: BoardPage;
-    scope: BoardScope;
-    status: BoardStatus;
-    /** Filters behind `page`. Unset while it is still the initial page. */
-    filters?: FilterState;
-  }>({ key: "", page: initialPage, scope: "public", status: "ready" });
-  const isInitial = filterKey === initialFilterKey && page === 1 && attempt === 0 && saved.kind === "off";
-  const showInitialPage = boardUsesInitialPage(isInitial, readClientUserAgent());
-  const desiredScope: BoardScope = saved.kind === "off" ? "public" : "saved";
-  const matches = state.key === requestKey;
-  // scope stays on the last successful response. A failed change is settled for
-  // the UI (pendingScope false) so the previous jobs and Saved jobs only stay
-  // mounted with the error, without treating that page as the new scope.
-  const scopeMismatch = !isInitial && state.scope !== desiredScope;
-  const scopeChangeFailed = scopeMismatch && matches && state.status === "error";
-  const pendingScope = scopeMismatch && !scopeChangeFailed;
+type BoardQuery = { attempt: number; filters: FilterState; page: number; saved: BoardSavedQuery };
+
+type Endpoint<Payload> = { suffix: string; schema: ZodMiniType<Payload> };
+
+const pageEndpoint: Endpoint<BoardPage> = { suffix: "", schema: boardPageSchema };
+const mapEndpoint: Endpoint<{ jobs: BoardMapJob[] }> = { suffix: "/map", schema: boardMapSchema };
+
+type Answer<Payload> = {
+  /** The query that settled last, as JSON. */
+  key: string;
+  status: "ready" | "error";
+  /** The last good response. It stays while a newer request loads or after one fails. */
+  loaded: { payload: Payload; query: BoardQuery } | null;
+  /** The board has moved on from this answer, so the same query is being asked again. */
+  stale: boolean;
+};
+
+/** Asks again for every new `query` object, even an equal one: saving a job changes the answer, not the query. */
+function useBoardFetch<Payload>(query: BoardQuery | null, endpoint: Endpoint<Payload>) {
+  const [answer, setAnswer] = useState<Answer<Payload>>({ key: "", status: "ready", loaded: null, stale: false });
+  const key = JSON.stringify(query);
 
   useEffect(() => {
-    if (showInitialPage) return undefined;
-
+    if (!query) return undefined;
     const controller = new AbortController();
-    const request = boardResultsRequest(filters, page, saved);
-    const timer = window.setTimeout(() => {
-      if (controller.signal.aborted) return;
-      setState((current) => ({ ...current, status: "loading" }));
-
-      fetch(`${request.path}?${request.params.toString()}`, { signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok) throw new Error(`Board query failed (${response.status})`);
-          return response.json() as Promise<unknown>;
-        })
-        .then((body) => {
-          if (controller.signal.aborted) return;
-          if (!isBoardPage(body)) throw new Error("Board query returned an unexpected payload");
-          setState({
-            key: requestKey,
-            page: body,
-            scope: desiredScope,
-            status: "ready",
-            filters
-          });
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted || isAbortError(error)) return;
-          setState((current) => ({ ...current, key: requestKey, status: "error" }));
-        });
-    }, 0);
-
+    fetchPayload(query, endpoint, controller.signal).then(
+      (payload) => {
+        if (controller.signal.aborted) return;
+        setAnswer({ key, status: "ready", loaded: { payload, query }, stale: false });
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        setAnswer(({ loaded }) => ({ key, status: "error", loaded, stale: false }));
+      }
+    );
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      setAnswer((settled) => ({ ...settled, stale: true }));
     };
-  }, [desiredScope, filters, page, requestKey, saved, showInitialPage]);
+  }, [endpoint, key, query]);
+
+  const { loaded, stale } = answer;
+  if (!query) return { loaded, stale: false, status: "idle" } as const;
+  return { loaded, stale, status: answer.key === key ? answer.status : "loading" } as const;
+}
+
+async function fetchPayload<Payload>(query: BoardQuery, { suffix, schema }: Endpoint<Payload>, signal: AbortSignal) {
+  const { path, params } = boardResultsRequest(query.filters, query.page, query.saved);
+  const response = await fetch(`${path}${suffix}?${params}`, { signal });
+  if (!response.ok) throw new Error(`Board query failed (${response.status})`);
+  return schema.parse(await response.json());
+}
+
+const countUp = (count: number) => count + 1;
+
+export function useBoardPage({
+  filters,
+  initialFilters,
+  initialPage,
+  page,
+  saved
+}: {
+  filters: FilterState;
+  initialFilters: FilterState;
+  initialPage: BoardPage;
+  page: number;
+  saved: BoardSavedQuery;
+}) {
+  const [attempt, retry] = useReducer(countUp, 0);
+  const isFirstPage = attempt === 0 && page === 1 && saved.kind === "off";
+  const isInitial = isFirstPage && JSON.stringify(filters) === JSON.stringify(initialFilters);
+  const usesInitialPage = boardUsesInitialPage(isInitial, typeof navigator === "undefined" ? "" : navigator.userAgent);
+  const query = useMemo(
+    () => (usesInitialPage ? null : { attempt, filters, page, saved }),
+    [attempt, filters, page, saved, usesInitialPage]
+  );
+  const { loaded, stale, status } = useBoardFetch(query, pageEndpoint);
+  // A failed switch keeps the previous scope, so its jobs and the toggle stay on screen beside the error.
+  const showsSaved = loaded !== null && loaded.query.saved.kind !== "off";
+  const switching = showsSaved !== (saved.kind !== "off");
+  const shown = (query && loaded) ?? { payload: initialPage, query: { filters: initialFilters } };
 
   return {
-    loadedFilters: showInitialPage ? undefined : state.filters,
-    page: showInitialPage ? initialPage : state.page,
-    pendingScope,
-    scope: state.scope,
-    retry: () => setAttempt((current) => current + 1),
-    status: showInitialPage ? "ready" : matches ? state.status : "loading"
+    /** The filters behind the listed jobs. */
+    loadedFilters: shown.query.filters,
+    page: shown.payload,
+    retry,
+    showsSaved,
+    status: boardStatus(stale ? "loading" : status, switching)
   };
 }
 
-function readClientUserAgent() {
-  if (typeof navigator === "undefined") return "";
-  return navigator.userAgent;
+/** "switching" means Saved jobs only was toggled, so the last page answers a different question. */
+export type BoardStatus = "ready" | "loading" | "switching" | "error";
+
+function boardStatus(status: "idle" | "loading" | "ready" | "error", switching: boolean): BoardStatus {
+  if (status === "idle") return "ready";
+  return status === "loading" && switching ? "switching" : status;
 }
 
-export function useBoardMap(filters: FilterState, enabled: boolean, saved: BoardSavedQuery = { kind: "off" }) {
-  const filterKey = JSON.stringify(filters);
-  const savedKey = savedRequestKey(saved);
-  const [attempt, setAttempt] = useState(0);
-  const requestKey = `${filterKey}:${savedKey}:${attempt}`;
-  const [state, setState] = useState<{
-    jobs: BoardMapJob[];
-    key: string;
-    status: "ready" | "error";
-  } | null>(null);
+export type BoardMap =
+  | { status: "idle" | "loading" }
+  | { status: "error"; retry: () => void }
+  | { status: "ready"; jobs: BoardMapJob[] };
 
-  useEffect(() => {
-    if (!enabled) return undefined;
-
-    const controller = new AbortController();
-    const request = boardMapRequest(filters, saved);
-
-    fetch(`${request.path}?${request.params.toString()}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Map query failed (${response.status})`);
-        return response.json() as Promise<unknown>;
-      })
-      .then((body) => {
-        if (controller.signal.aborted) return;
-        if (!isMapPayload(body)) throw new Error("Map query returned an unexpected payload");
-        setState({ key: requestKey, jobs: body.jobs, status: "ready" });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbortError(error)) return;
-        setState({ key: requestKey, jobs: [], status: "error" });
-      });
-
-    return () => controller.abort();
-  }, [enabled, filters, requestKey, saved]);
-
-  const current = state?.key === requestKey ? state : null;
-
-  return {
-    jobs: current?.status === "ready" ? current.jobs : [],
-    retry: () => setAttempt((currentAttempt) => currentAttempt + 1),
-    status: !enabled ? "idle" : current?.status ?? "loading"
-  };
-}
-
-function shouldDebounceFilters(previous: FilterState, next: FilterState) {
-  return previous.query !== next.query || previous.locationQuery !== next.locationQuery;
-}
-
-function isBoardPage(value: unknown): value is BoardPage {
-  if (!value || typeof value !== "object") return false;
-  const page = value as Partial<BoardPage>;
-  return Array.isArray(page.jobs)
-    && typeof page.total === "number"
-    && typeof page.page === "number"
-    && typeof page.pageSize === "number"
-    && typeof page.trackedJobsCount === "number"
-    && page.metrics !== undefined
-    && page.workplaceCounts !== undefined;
-}
-
-function isMapPayload(value: unknown): value is { jobs: BoardMapJob[] } {
-  if (!value || typeof value !== "object") return false;
-  return Array.isArray((value as { jobs?: unknown }).jobs);
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError";
+/** Unlike the page, the map keeps its pins while the same query is asked again. */
+export function useBoardMap(filters: FilterState, enabled: boolean, saved: BoardSavedQuery): BoardMap {
+  const [attempt, retry] = useReducer(countUp, 0);
+  const query = useMemo(
+    () => (enabled ? { attempt, filters, page: 1, saved } : null),
+    [attempt, enabled, filters, saved]
+  );
+  const { loaded, status } = useBoardFetch(query, mapEndpoint);
+  if (status === "ready") return { status, jobs: loaded?.payload.jobs ?? [] };
+  return status === "error" ? { status, retry } : { status };
 }
