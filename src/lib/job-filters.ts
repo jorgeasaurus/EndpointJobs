@@ -56,8 +56,8 @@ function overlaps<T>(selected: readonly T[], values: readonly T[]) {
   return selected.length === 0 || values.some((value) => selected.includes(value));
 }
 
-function accepts(filter: string, value: string) {
-  return filter === "Any" || filter === "All" || filter === value;
+function accepts(filter: string, value: string, everyValue: "Any" | "All") {
+  return filter === everyValue || filter === value;
 }
 
 export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
@@ -80,10 +80,10 @@ function searchableLocation(job: Job) {
 
 function matchesChoices(job: Job, filters: JobFilters) {
   const metros = filters.selectedMetroAreas;
-  return accepts(filters.workplace, getJobWorkplace(job))
-    && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated")
-    && accepts(filters.seniority, job.seniority)
-    && accepts(filters.roleFamily, job.roleFamily)
+  return accepts(filters.workplace, getJobWorkplace(job), "Any")
+    && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated", "Any")
+    && accepts(filters.seniority, job.seniority, "All")
+    && accepts(filters.roleFamily, job.roleFamily, "All")
     && overlaps(filters.selectedPlatforms, job.platforms)
     && overlaps(filters.selectedTools, job.tools)
     && (metros.length === 0 || metros.some((metro) => metroAreaMatcher.matches(job, metro)));
@@ -91,8 +91,8 @@ function matchesChoices(job: Job, filters: JobFilters) {
 
 function matchesPay({ salary }: Job, { minimumSalary, salaryOnly }: JobFilters) {
   const ceiling = salary?.max ?? salary?.min;
-  if (salaryOnly && ceiling === undefined) return false;
-  return minimumSalary === "Any" || (salary?.currency === "USD" && (ceiling ?? 0) >= Number(minimumSalary));
+  if (salaryOnly && typeof ceiling !== "number") return false;
+  return minimumSalary === "Any" || (salary?.currency === "USD" && !((ceiling ?? 0) < Number(minimumSalary)));
 }
 
 function matchesAge(job: Job, { freshness }: JobFilters, now: Date) {
@@ -101,7 +101,8 @@ function matchesAge(job: Job, { freshness }: JobFilters, now: Date) {
 
 const jobOrders: Record<SortKey, (a: Job, b: Job) => number> = {
   newest: (a, b) => (
-    Number(isPostedDateKnown(b)) - Number(isPostedDateKnown(a)) || Date.parse(b.postedAt) - Date.parse(a.postedAt)
+    Number(isPostedDateKnown(b)) - Number(isPostedDateKnown(a))
+      || new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime()
   ),
   salary: (a, b) => getSalarySortValue(b) - getSalarySortValue(a),
   company: (a, b) => a.company.localeCompare(b.company)

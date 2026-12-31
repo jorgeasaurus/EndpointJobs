@@ -130,3 +130,13 @@ test("board queries keep a single selected tool and the requested page", () => {
   assert.equal(params.get("page"), "2");
   assert.equal(params.get("tools"), "Intune");
 });
+
+test("a page number or size that is not usable falls back to the first page and the default size", () => {
+  const first = queryBoardPage(feed, initialFilterState, 1);
+  for (const page of [Number.NaN, Number.POSITIVE_INFINITY, 0, -3]) {
+    assert.deepEqual(queryBoardPage(feed, initialFilterState, page), first);
+  }
+  for (const size of [0, -5, Number.NaN]) {
+    assert.deepEqual(queryBoardPage(feed, initialFilterState, 1, size), first);
+  }
+});

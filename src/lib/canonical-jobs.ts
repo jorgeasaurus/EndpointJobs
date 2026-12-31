@@ -20,13 +20,18 @@ function clusterKey(job: Job) {
  * so resolution is order-independent and stable across feed reordering.
  */
 export function getCanonicalSeoIndex(jobs: readonly Job[]): Map<string, string> {
-  const clustered = jobs.map((job) => ({ id: job.id, key: clusterKey(job), direct: isDirectSource(job) }));
+  const clustered = jobs.map((job) => ({
+    id: job.id,
+    key: clusterKey(job),
+    direct: Boolean(job.description) && isDirectSource(job)
+  }));
+  const directIds = new Set(clustered.filter(({ direct }) => direct).map(({ id }) => id));
   const representatives = new Map<string | undefined, string>();
   for (const { id, key, direct } of clustered) {
     const current = representatives.get(key);
     if (key && direct && (!current || id < current)) representatives.set(key, id);
   }
-  return new Map(clustered.map(({ id, key, direct }) => [id, direct ? id : representatives.get(key) ?? id]));
+  return new Map(clustered.map(({ id, key }) => [id, directIds.has(id) ? id : representatives.get(key) ?? id]));
 }
 
 export function getCanonicalSeoJobs(jobs: readonly Job[]) {

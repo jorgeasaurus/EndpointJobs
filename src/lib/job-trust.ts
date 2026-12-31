@@ -52,11 +52,29 @@ const countryCodeCurrencies: [currency: string, codes: string[]][] = [
   ["JPY", ["jp"]]
 ];
 
+/** Any word of a space-separated list. */
+function wholeWords(list: string) {
+  return new RegExp(`\\b(${list.replaceAll(" ", "|")})\\b`, "gi");
+}
+
 const languageRules: { label: string; pattern: RegExp; weight: number }[] = [
-  { label: "Spanish", weight: 2, pattern: /\b(años|buscamos|conocimientos|experiencia|habilidades|ingenier[oa]s?|jornada|ofrecemos|requisitos|administrador|especialista|plataformas|seguridad|funciones|incorporación|contrato)\b/gi },
+  {
+    label: "Spanish",
+    weight: 2,
+    pattern: wholeWords(
+      "años buscamos conocimientos experiencia habilidades ingenier[oa]s? jornada ofrecemos requisitos "
+        + "administrador especialista plataformas seguridad funciones incorporación contrato"
+    )
+  },
   { label: "Spanish", weight: 3, pattern: /[¿¡]|\b\w+o\/a\b|\(h\/x\/m\)/gi },
   { label: "Spanish", weight: 1, pattern: /ñ/gi },
-  { label: "French", weight: 2, pattern: /\b(affaires|chargé|compétences|conformité|contrat|entreprise|expérience|ingénieur|poste|recherchons)\b/gi },
+  {
+    label: "French",
+    weight: 2,
+    pattern: wholeWords(
+      "affaires chargé compétences conformité contrat entreprise expérience ingénieur poste recherchons"
+    )
+  },
   { label: "French", weight: 3, pattern: /\(h\/f\)|[œ]/gi },
   { label: "German", weight: 2, pattern: /\b(berufserfahrung|erfahrung|kenntnisse|stellenangebot)\b/gi },
   { label: "German", weight: 3, pattern: /ß/g },
@@ -231,7 +249,7 @@ export function canonicalPostingUrl(value: string) {
     .sort(([key, item], [otherKey, otherItem]) => compareCodeUnits(key, otherKey) || compareCodeUnits(item, otherItem))
     .map(([key, item]) => `${encodeURIComponent(key)}=${encodeURIComponent(item)}`)
     .join("&");
-  return `${url.host}${url.pathname.replace(/\/+$/, "") || "/"}${query && `?${query}`}`;
+  return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, "") || "/"}${query && `?${query}`}`;
 }
 
 function preferDuplicate(candidate: Job, current: Job) {

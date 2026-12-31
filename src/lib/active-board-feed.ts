@@ -6,10 +6,10 @@ const hourMs = 3_600_000;
 
 /** Runs `prepare` again only for a new feed snapshot or a new hour, so listing expiry still moves. */
 export function memoizeHourly<T>(prepare: (source: JobsFeed, now: Date) => T) {
-  let cached: { hour: number; source: JobsFeed; value: T } | undefined;
+  let cached: { key: string; source: JobsFeed; value: T } | undefined;
   return (source: JobsFeed, now: Date) => {
-    const hour = Math.floor(now.getTime() / hourMs);
-    if (cached?.source !== source || cached.hour !== hour) cached = { hour, source, value: prepare(source, now) };
+    const key = `${source.updatedAt} ${Math.floor(now.getTime() / hourMs)}`;
+    if (cached?.source !== source || cached.key !== key) cached = { key, source, value: prepare(source, now) };
     return cached.value;
   };
 }

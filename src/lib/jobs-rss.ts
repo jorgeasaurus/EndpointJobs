@@ -73,7 +73,7 @@ export function describeAppliedFilters(filters: JobsApiAppliedFilters): string[]
     filters.seniority,
     filters.family,
     filters.leadership && "Leadership",
-    minSalary && `$${Number(minSalary) / 1000}k+`,
+    minSalary && `$${Math.round(Number(minSalary) / 1000)}k+`,
     filters.salaryShown && "Salary shown",
     sponsorship && `Visa: ${sponsorshipLabels[sponsorship]}`,
     filters.metroAreas.join(" / "),
@@ -175,16 +175,17 @@ function canonicalBoardUrl(filters: JobsApiAppliedFilters): string {
 
 function renderJobItem(job: Job): string {
   const jobUrl = escapeXml(getJobUrl(job.id));
-  const title = nonEmpty([inlineText(job.title), inlineText(job.company)]).join(" — ");
+  const company = inlineText(job.company);
+  const title = `${inlineText(job.title)}${company && ` — ${company}`}`;
   const pubDate = isPostedDateKnown(job) && formatRfc2822Date(job.postedAt);
   const workplace = getJobWorkplace(job);
-  const categories = [
+  const categories = nonEmpty([
     ...job.tools,
     ...job.platforms,
     workplace === "Unknown" ? "" : workplace,
     job.seniority,
     job.roleFamily
-  ];
+  ].map(inlineText));
 
   return nonEmpty([
     "    <item>",
@@ -193,7 +194,7 @@ function renderJobItem(job: Job): string {
     `      <guid isPermaLink="true">${jobUrl}</guid>`,
     pubDate && `      <pubDate>${pubDate}</pubDate>`,
     `      <description>${escapeXml(renderItemHtml(job))}</description>`,
-    ...new Set(nonEmpty(categories).map((category) => `      <category>${escapeXml(category)}</category>`)),
+    ...new Set(categories.map((category) => `      <category>${escapeXml(category)}</category>`)),
     "    </item>"
   ]).join("\n");
 }
@@ -201,30 +202,28 @@ function renderJobItem(job: Job): string {
 function renderItemHtml(job: Job): string {
   const workplace = getJobWorkplace(job);
   const sponsorship = job.visaSponsorship?.status ?? "not-stated";
-  const facts = labelledHtml({
-    Company: job.company,
-    Location: job.location,
-    Workplace: workplace === "Unknown" ? "" : workplace,
-    Salary: formatShownSalary(job),
-    Seniority: job.seniority,
-    Role: job.roleFamily,
-    Type: job.employmentType,
-    "Visa sponsorship": sponsorship === "not-stated" ? "" : sponsorshipLabels[sponsorship],
-    Source: job.attributionLabel || job.source
-  });
-  const stack = labelledHtml({
-    Tools: job.tools.map(getEndpointToolLabel).join(", "),
-    Platforms: job.platforms.join(", ")
-  });
+  const facts = labelledHtml([
+    ["Company", inlineText(job.company)],
+    ["Location", inlineText(job.location)],
+    ["Workplace", workplace === "Unknown" ? "" : workplace],
+    ["Salary", formatShownSalary(job)],
+    ["Seniority", job.seniority],
+    ["Role", job.roleFamily],
+    ["Type", job.employmentType, inlineText(job.employmentType)],
+    ["Visa sponsorship", sponsorship === "not-stated" ? "" : sponsorshipLabels[sponsorship]],
+    ["Source", inlineText(job.attributionLabel || job.source)]
+  ]);
+  const stack = labelledHtml([
+    ["Tools", job.tools.map(getEndpointToolLabel).join(", ")],
+    ["Platforms", job.platforms.join(", ")]
+  ]);
   const summary = escapeHtml(truncateText(inlineText(job.summary), maximumItemSummaryLength));
   return nonEmpty([facts.join(" · "), stack.join("<br />"), summary]).map((html) => `<p>${html}</p>`).join("\n");
 }
 
-function labelledHtml(facts: Record<string, string | undefined>): string[] {
-  return Object.entries(facts).flatMap(([label, value]) => {
-    const text = inlineText(value ?? "");
-    return text ? [escapeHtml(`${label}: ${text}`)] : [];
-  });
+/** Leaves out the facts without a value. `text` is what to print when it is not the value itself. */
+function labelledHtml(facts: [label: string, value: string | undefined, text?: string][]): string[] {
+  return facts.flatMap(([label, value, text = value]) => value ? escapeHtml(`${label}: ${text}`) : []);
 }
 
 function nonEmpty(parts: (string | false | null | undefined)[]): string[] {

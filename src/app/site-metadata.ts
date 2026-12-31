@@ -110,7 +110,9 @@ export function getRssFeedPath(): Route {
 
 export function getRssFeedUrl(searchParams: Record<string, string> = {}) {
   const url = new URL(getRssFeedPath(), siteUrl);
-  url.search = new URLSearchParams(searchParams).toString();
+  for (const [key, value] of Object.entries(searchParams)) {
+    if (value.trim()) url.searchParams.set(key, value.trim());
+  }
   url.searchParams.sort();
   return url.toString();
 }

@@ -88,13 +88,14 @@ export function queryBoardPage(
   feed: JobsFeed,
   filters: FilterState,
   requestedPage: number,
-  pageSize = boardPageSize,
+  requestedSize = boardPageSize,
   savedIds: SavedIds = null
 ): BoardPage {
   const activeJobs = feed.jobs;
   const { matchedJobs, visibleJobs, inWorkplace } = selectVisibleJobs(activeJobs, filters, savedIds);
+  const pageSize = requestedSize > 0 ? requestedSize : boardPageSize;
   const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
-  const page = Math.min(Math.max(Math.floor(requestedPage), 1), totalPages);
+  const page = Math.min(Math.max(Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1, 1), totalPages);
 
   return {
     updatedAt: feed.updatedAt,

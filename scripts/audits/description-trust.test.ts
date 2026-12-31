@@ -627,6 +627,7 @@ test("aggregator job ids stay in the posting key and tracking params do not", ()
   });
   assert.deepEqual(dedupeJobs([upper, lower]).map((job) => job.id), ["case-upper", "case-lower"]);
   assert.equal(canonicalPostingUrl("https://ATS.Example.com/jobs/AbC123/?utm_source=a"), "ats.example.com/jobs/AbC123");
+  assert.equal(canonicalPostingUrl("ats://HOST.Example/Path"), "host.example/Path");
 
   const samePosting = makeJob({
     id: "tr-same",

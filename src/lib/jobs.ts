@@ -36,12 +36,12 @@ export function formatUpdatedAt(value: string) {
 }
 
 function formatDate(formatter: Intl.DateTimeFormat, value: string) {
-  const time = Date.parse(value);
+  const time = new Date(value).getTime();
   return Number.isNaN(time) ? undefined : formatter.format(time);
 }
 
 export function isPostedWithinDays(value: string, maximumAgeDays: number, now = new Date()) {
-  return Date.parse(value) > now.getTime() - maximumAgeDays * dayMs;
+  return new Date(value).getTime() > now.getTime() - maximumAgeDays * dayMs;
 }
 
 const sourcePostedDatePattern =
@@ -71,24 +71,24 @@ export function getCardPostedLabel(job: PostedJob, now = new Date()) {
 }
 
 export function getFreshnessLabel(value: string) {
-  const age = Math.floor((Date.now() - Date.parse(value)) / dayMs);
+  const age = Math.floor((Date.now() - new Date(value).getTime()) / dayMs);
   if (Number.isNaN(age)) return "Freshness unknown";
   if (age <= 0) return "Posted today";
   return age === 1 ? "1 day old" : `${age} days old`;
 }
 
 export function isActiveJob(job: Job, now = new Date()) {
-  const isStale = Date.parse(job.staleAfter) < now.getTime();
+  const isStale = new Date(job.staleAfter).getTime() < now.getTime();
   return !isStale && !isSourceFreshnessExpired(job, now) && !isExcludedJobSourceUrl(job.sourceUrl);
 }
 
 export function formatRelativeUpdated(value: string, now = new Date()) {
-  const elapsed = now.getTime() - Date.parse(value);
+  const elapsed = now.getTime() - new Date(value).getTime();
   return Number.isNaN(elapsed) ? "Updated time unavailable" : `Updated ${formatElapsed(elapsed, 48 * hourMs)}`;
 }
 
 export function formatRelativePosted(job: PostedJob, now = new Date()) {
-  const elapsed = now.getTime() - Date.parse(job.postedAt);
+  const elapsed = now.getTime() - new Date(job.postedAt).getTime();
   if (!isPostedDateKnown(job) || Number.isNaN(elapsed)) return undefined;
   return elapsed < 14 * dayMs ? formatElapsed(elapsed, dayMs) : formatPostedDate(job.postedAt);
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { getMemoizedActiveBoardFeed } from "../../src/lib/active-board-feed";
+import { bundledFeed } from "../../src/lib/bundled-feed";
 
 const hourMs = 3_600_000;
 
@@ -19,6 +20,15 @@ test("the active feed is shared for an hour and recomputed on the next hour", ()
   assert.notEqual(second, third);
   assert.ok(first.jobs.length > 0);
   assert.ok(third.jobs.length > 0);
+});
+
+test("the active feed is recomputed when its snapshot gets a new timestamp", () => {
+  const now = new Date("2026-10-26T11:10:00.000Z");
+  const source = { ...bundledFeed };
+  const first = getMemoizedActiveBoardFeed(now, source);
+  source.updatedAt = "2027-01-01T00:00:00.000Z";
+  assert.equal(getMemoizedActiveBoardFeed(now, source).updatedAt, source.updatedAt);
+  assert.notEqual(first.updatedAt, source.updatedAt);
 });
 
 test("board, map, and listing routes share the memoized feed", () => {
