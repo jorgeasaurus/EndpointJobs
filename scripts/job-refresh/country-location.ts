@@ -158,7 +158,8 @@ type SegmentReading = {
 };
 
 function readSegment(segment: string, country: Country): SegmentReading {
-  if (segment.toUpperCase() === country.code) return { segment, kind: "stated", qualified: country.label };
+  const isBareCode = segment.toLowerCase() === country.code.toLowerCase();
+  if (isBareCode) return { segment, kind: "stated", qualified: country.label };
 
   const hasCode = country.trailingCode.test(segment);
   const place = hasCode ? cleanText(segment.replace(country.trailingCode, "")) : segment;

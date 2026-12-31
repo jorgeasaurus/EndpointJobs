@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { Job } from "../../src/types/job";
 import {
   isRapidApiDailyJobsRateLimitError,
   prioritizeRapidApiCountryCodes,
@@ -86,19 +87,25 @@ const scheduledSettings = [
 ];
 const unsetEnv = Object.fromEntries(scheduledSettings.map((name) => [`JOB_RAPIDAPI_${name}`, undefined]));
 
-/** The search URLs a run sends when only `env` is configured. */
-async function requestsWith(env: Record<string, string | undefined>, respond: () => Response = emptyPage) {
+/** The search URLs a run sends, and the jobs it keeps, when only `env` is configured. */
+async function runWith(env: Record<string, string | undefined>, respond: () => Response = emptyPage) {
   const urls: URL[] = [];
+  const jobs: Job[] = [];
   await withRapidApiEnv({ ...unsetEnv, ...env }, async (input) => {
     urls.push(new URL(String(input)));
     return respond();
   }, async () => {
-    await rapidApiDailyJobsProvider.fetchJobs({
+    const fetched = await rapidApiDailyJobsProvider.fetchJobs({
       url: rapidApiDailyJobsProvider.defaultUrl,
       fetchedAt: new Date("2026-08-30T12:00:00.000Z")
     });
+    jobs.push(...fetched.filter((job) => job !== null));
   });
-  return urls;
+  return { urls, jobs };
+}
+
+async function requestsWith(env: Record<string, string | undefined>, respond?: () => Response) {
+  return (await runWith(env, respond)).urls;
 }
 
 function paramByCountry(urls: URL[], name: string) {
@@ -213,7 +220,7 @@ test("RapidAPI Daily waits 650 ms between requests and 1500 ms before a retry un
       requests += 1;
       return requests === 2 ? rateLimitedResponse(() => undefined) : emptyPage();
     });
-    return waits.filter(Boolean);
+    return [...waits];
   };
 
   const JOB_RAPIDAPI_REQUEST_DELAY_MS = undefined;
@@ -647,4 +654,101 @@ test("RapidAPI Daily expands in and sg country codes so India does not collide w
       );
     }
   );
+});
+
+test("RapidAPI Daily shared title terms replace the regional ones in every country", async () => {
+  const env = { JOB_RAPIDAPI_COUNTRY_CODES: "us,es,mx", JOB_RAPIDAPI_SPAIN_QUERIES: "ingeniero endpoint" };
+
+  assert.deepEqual(
+    paramByCountry(await requestsWith({ ...env, JOB_RAPIDAPI_QUERIES: "sccm, autopilot" }), "title"),
+    { us: "sccm,autopilot", es: "sccm,autopilot", mx: "sccm,autopilot" }
+  );
+  for (const blank of ["", " , "]) {
+    assert.deepEqual(
+      paramByCountry(await requestsWith({ ...env, JOB_RAPIDAPI_QUERIES: blank }), "title"),
+      { us: null, es: "ingeniero endpoint", mx: defaultTitle }
+    );
+  }
+});
+
+test("RapidAPI Daily keeps a parameter named by JOB_RAPIDAPI_QUERY_PARAM when a country has no title terms", async () => {
+  for (const [name, expected] of [["page", "1"], ["countryCode", "us"], ["pageSize", "5"]] as const) {
+    const [url] = await requestsWith({
+      JOB_RAPIDAPI_COUNTRY_CODES: "us",
+      JOB_RAPIDAPI_PAGE_SIZE: "5",
+      JOB_RAPIDAPI_QUERY_PARAM: name
+    });
+    assert.equal(url?.searchParams.get(name), expected);
+  }
+});
+
+const endpointRow = {
+  title: "Endpoint Engineer",
+  company: "Acme",
+  url: "https://example.com/jobs/1",
+  dateCreated: "2026-08-20"
+};
+
+test("RapidAPI Daily drops a job once its closing date has passed, whatever the year or format", async () => {
+  const publishes = async (row: object) => {
+    const { jobs } = await runWith(
+      { JOB_RAPIDAPI_COUNTRY_CODES: "es" },
+      () => Response.json({ result: [{ ...endpointRow, ...row }] })
+    );
+    return jobs.length === 1;
+  };
+  const epoch = (date: string) => Date.parse(date);
+
+  for (const open of ["2026-08-30T12:00:00.001Z", "9999-12-31", "+010000-01-01T00:00:00.000Z", "120000"]) {
+    assert.equal(await publishes({ dateExpired: open }), true, open);
+    assert.equal(await publishes({ jsonLD: { validThrough: open } }), true, open);
+  }
+  for (const closed of ["2026-08-30T12:00:00.000Z", "2026-08-01", epoch("2026-08-01")]) {
+    assert.equal(await publishes({ dateExpired: closed }), false, String(closed));
+  }
+  assert.equal(await publishes({ dateExpired: epoch("2026-10-01") }), true);
+  // An unreadable closing date is no closing date, and it still hides the structured one.
+  for (const unreadable of [0, "junk", 8.64e15 + 1]) {
+    assert.equal(await publishes({ dateExpired: unreadable, jsonLD: { validThrough: "2026-08-01" } }), true);
+  }
+});
+
+test("RapidAPI Daily reads epoch milliseconds as the publication date", async () => {
+  const { jobs } = await runWith({ JOB_RAPIDAPI_COUNTRY_CODES: "es" }, () => Response.json({
+    result: [{ ...endpointRow, jsonLD: { datePosted: Date.parse("2026-08-10") } }]
+  }));
+  assert.equal(jobs[0]?.postedAt, "2026-08-10T00:00:00.000Z");
+});
+
+test("RapidAPI Daily asks for another page only while the raw rows name a title, company and URL", async () => {
+  const run = (row: object) => runWith(
+    { JOB_RAPIDAPI_COUNTRY_CODES: "es", JOB_RAPIDAPI_SPAIN_MAX_PAGES: "3" },
+    () => Response.json({ result: [{ ...endpointRow, ...row }] })
+  );
+
+  for (const field of ["title", "company", "url"]) {
+    for (const falsy of [0, "", false, null]) {
+      const { urls, jobs } = await run({ [field]: falsy });
+      assert.equal(urls.length, 1, `${field}=${JSON.stringify(falsy)}`);
+      assert.equal(jobs.length, 0);
+    }
+    for (const truthy of [7, true, ["alpha"], {}]) {
+      assert.equal((await run({ [field]: truthy })).urls.length, 3, `${field}=${JSON.stringify(truthy)}`);
+    }
+  }
+  assert.equal((await run({ title: 0, jsonLD: { title: "Endpoint Engineer" } })).urls.length, 3);
+  assert.equal((await run({ company: 0, jsonLD: { hiringOrganization: { name: "Acme" } } })).urls.length, 3);
+  assert.equal((await run({ url: 0, jsonLD: { url: "https://example.com/jobs/1" } })).urls.length, 3);
+});
+
+test("RapidAPI Daily names a malformed response in one line", async () => {
+  for (const body of [null, "text"]) {
+    await assert.rejects(
+      requestsWith({ JOB_RAPIDAPI_COUNTRY_CODES: "es" }, () => Response.json(body)),
+      new Error(
+        "All RapidAPI Daily Jobs requests failed: "
+        + `RapidAPI Daily Jobs/es [${defaultTitle}] page 1: RapidAPI Daily Jobs response was not an object`
+      )
+    );
+  }
 });

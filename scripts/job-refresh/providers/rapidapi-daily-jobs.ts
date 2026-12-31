@@ -23,6 +23,7 @@ import {
   toArray
 } from "../shared";
 import { flag, lenientList, nested, required, rows, text } from "../wire";
+import { dateText } from "../wire-dates";
 import { rapidApiHeaders, workplaceMentionedIn } from "./rapidapi";
 
 const maxPageSize = 10;
@@ -33,8 +34,10 @@ const labels = oneOrMany.pipe(rows(required));
 const money = z.union([z.number(), z.string().transform((value) => Number(value.replace(/[$,]/g, "")))])
   .pipe(z.number()).optional().catch(undefined);
 
+const firstPosting = oneOrMany.transform((postings) => postings.find(Boolean));
+
 const structuredPosting = nested({
-  title: text, url: text, description: text, datePosted: text, validThrough: text, salaryCurrency: text,
+  title: text, url: text, description: text, datePosted: dateText, validThrough: dateText, salaryCurrency: text,
   employmentType: labels,
   baseSalary: nested({ currency: text, value: nested({ minValue: money, maxValue: money }) }),
   hiringOrganization: nested({ name: text }),
@@ -45,19 +48,31 @@ const structuredPosting = nested({
 });
 
 const dailyJob = z.object({
-  portal: text, source: text, dateCreated: text, dateExpired: text, dateActive: text, isDirect: flag,
+  portal: text, source: text, dateCreated: dateText, dateExpired: dateText, dateActive: dateText, isDirect: flag,
   minSalary: money, maxSalary: money, title: text, company: text, countryCode: text, state: text, city: text,
   industry: text, department: text, occupation: text, skills: labels, careerLevel: labels,
   workPlace: labels, workType: labels, contractType: labels,
   url: text, applyUrl: text, externalApplyUrl: text, jobUrl: text,
-  jsonLD: oneOrMany.transform((postings) => postings.find(Boolean)).pipe(structuredPosting)
+  jsonLD: firstPosting.pipe(structuredPosting)
+});
+
+type DailyJob = z.output<typeof dailyJob>;
+
+/**
+ * Whether a raw row fills in a title, a company and a URL, with any type of value.
+ * A page without such a row ends a country's search, so this decides how many requests are spent.
+ */
+const namesJob = z.object({
+  title: flag, company: flag, url: flag, applyUrl: flag, externalApplyUrl: flag, jobUrl: flag,
+  jsonLD: firstPosting.pipe(nested({ title: flag, url: flag, hiringOrganization: nested({ name: flag }) }))
 }).refine(({ jsonLD, ...raw }) =>
-  // An empty page ends a country's search, so this decides how many requests are spent.
   [raw.title, jsonLD.title].some(Boolean)
   && [raw.company, jsonLD.hiringOrganization.name].some(Boolean)
   && [raw.url, raw.applyUrl, raw.externalApplyUrl, raw.jobUrl, jsonLD.url].some(Boolean));
 
-type DailyJob = z.output<typeof dailyJob>;
+const dailyPage = z.object({
+  result: lenientList(z.unknown().refine((row) => namesJob.safeParse(row).success).pipe(dailyJob))
+});
 
 function toCandidate(raw: DailyJob): SourceCandidate {
   const { jsonLD } = raw;
@@ -65,7 +80,6 @@ function toCandidate(raw: DailyJob): SourceCandidate {
   const company = cleanText(raw.company ?? jsonLD.hiringOrganization.name);
   const location = jobLocation(raw);
   const sourceUrl = [raw.externalApplyUrl, raw.applyUrl, raw.jobUrl, raw.url, jsonLD.url].map(cleanUrl).find(Boolean);
-  const closesAt = parseDateLike(raw.dateExpired ?? jsonLD.validThrough);
 
   return {
     id: buildStableJobId("rapidapi", company, title, sourceUrl ?? ""),
@@ -74,7 +88,7 @@ function toCandidate(raw: DailyJob): SourceCandidate {
     location,
     workplace: workplaceMentionedIn([...raw.workPlace, location, jsonLD.description]),
     postedAt: [jsonLD.datePosted, raw.dateActive, raw.dateCreated].map(parseDateLike).find(Boolean),
-    lifetime: closesAt ? { kind: "closes", at: closesAt } : { kind: "posted" },
+    staleAfter: parseDateLike(raw.dateExpired ?? jsonLD.validThrough),
     source: "RapidAPI Daily International Jobs",
     sourceUrl,
     attributionLabel: "Daily International Jobs via RapidAPI",
@@ -92,6 +106,11 @@ function toCandidate(raw: DailyJob): SourceCandidate {
     salary: jobSalary(raw),
     employmentType: normalizeFirstEmploymentType([...jsonLD.employmentType, ...raw.workType, ...raw.contractType])
   };
+}
+
+/** Compares instants, because the ISO text of a year above 9999 sorts before this year's. */
+function isOpen({ staleAfter }: SourceCandidate, fetchedAt: Date) {
+  return !staleAfter || new Date(staleAfter) > fetchedAt;
 }
 
 function jobLocation({ city, state, countryCode, jsonLD }: DailyJob) {
@@ -123,10 +142,11 @@ function firstSearch(country: string) {
   const { daily } = marketOf(country);
   // Techmap reads commas as OR, so extra terms do not cost extra requests.
   const titles = daily.titleEnvs.reduceRight((fallback, env) => getCsvConfig(env, fallback), daily.defaultTitles);
+  const everywhere = getCsvConfig("JOB_RAPIDAPI_QUERIES", []);
   return {
     country,
     hasSalary: process.env[daily.salaryEnv] || daily.requiresSalary,
-    titles: titles.join(","),
+    titles: (everywhere.length > 0 ? everywhere : titles).join(","),
     maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1),
     page: 1
   };
@@ -151,7 +171,7 @@ function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof firstSe
     page: search.page,
     ...dateWindow(fetchedAt),
     pageSize: pageSize && Math.min(maxPageSize, getPositiveInteger(pageSize, maxPageSize)),
-    [queryParam?.trim() || "title"]: search.titles
+    ...(search.titles ? { [queryParam?.trim() || "title"]: search.titles } : {})
   });
 }
 
@@ -171,10 +191,14 @@ async function fetchPage(url: string, apiKey: string) {
     const detail = summarize(cleanText(await response.text()));
     throw new HttpError("RapidAPI Daily Jobs", response.status, response.statusText, detail);
   }
-  return z.object({ result: lenientList(dailyJob) }).parse(await response.json()).result;
+  const page = dailyPage.safeParse(await response.json());
+  if (!page.success) throw new Error("RapidAPI Daily Jobs response was not an object");
+  return page.data.result;
 }
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function delay(ms: number) {
+  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /** Paces requests, retries a throttled one once, and counts every attempt against the run's cap. */
 function budgetedClient(apiKey: string) {
@@ -221,7 +245,8 @@ async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
     try {
       const found = await client.fetch(pageUrl(url, fetchedAt, search));
       succeeded += 1;
-      jobs.push(...found.map((job) => publish(toCandidate(job), fetchedAt)));
+      const open = found.map(toCandidate).filter((candidate) => isOpen(candidate, fetchedAt));
+      jobs.push(...open.map((candidate) => publish(candidate, fetchedAt)));
       console.log(`Fetched ${found.length} raw jobs from ${label}`);
       if (found.length > 0 && search.page < search.maxPages) queue.unshift({ ...search, page: search.page + 1 });
     } catch (error) {

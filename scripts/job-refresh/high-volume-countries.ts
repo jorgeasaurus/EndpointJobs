@@ -1,8 +1,10 @@
+/** Each provider visits the markets by its own rank, lowest first. The order of the rows means nothing. */
 type Market = {
   countries: readonly string[];
+  theirStack: { rank: number };
   /** In every list of environment variables, the first one that is set wins. */
   daily: {
-    /** RapidAPI Daily spends its request cap on the lowest rank first. */
+    /** The request cap can end a run early, so the lowest rank is also the safest. */
     rank: number;
     salaryEnv: string;
     requiresSalary: "true" | "false";
@@ -14,7 +16,8 @@ type Market = {
   linkedIn: { rank: number; locationsEnv: string; defaultLocations: string };
 };
 
-const international: Omit<Market["daily"], "rank"> = {
+const international: Market["daily"] = {
+  rank: 2,
   salaryEnv: "JOB_RAPIDAPI_LATAM_HAS_SALARY",
   requiresSalary: "false",
   titleEnvs: ["JOB_RAPIDAPI_LATAM_QUERIES"],
@@ -24,14 +27,15 @@ const international: Omit<Market["daily"], "rank"> = {
 
 const otherCountries: Market = {
   countries: [],
-  daily: { ...international, rank: 2 },
+  theirStack: { rank: 3 },
+  daily: international,
   linkedIn: { rank: 2, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER", defaultLocations: "" }
 };
 
-/** One row per market, in the order TheirStack searches them. */
 export const markets: readonly Market[] = [
   {
     countries: ["us", "ch", "it", "fr", "de"],
+    theirStack: { rank: 0 },
     daily: {
       rank: 3,
       salaryEnv: "JOB_RAPIDAPI_HAS_SALARY",
@@ -48,6 +52,7 @@ export const markets: readonly Market[] = [
   },
   {
     countries: ["es"],
+    theirStack: { rank: 1 },
     daily: {
       ...international,
       rank: 0,
@@ -58,18 +63,21 @@ export const markets: readonly Market[] = [
   },
   {
     countries: ["gb", "ca", "nl", "au", "pl"],
+    theirStack: { rank: 2 },
     daily: { ...international, rank: 1 },
     linkedIn: { rank: 5, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", defaultLocations: "" }
   },
   otherCountries,
   {
     countries: ["sg"],
-    daily: { ...international, rank: 2 },
+    theirStack: { rank: 4 },
+    daily: international,
     linkedIn: { rank: 3, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", defaultLocations: "" }
   },
   {
     countries: ["in"],
-    daily: { ...international, rank: 2 },
+    theirStack: { rank: 5 },
+    daily: international,
     linkedIn: { rank: 4, locationsEnv: "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", defaultLocations: "" }
   }
 ];
@@ -82,6 +90,7 @@ export function marketOf(countryCode: string) {
 /** Separate batches keep a busy market from crowding sparse ones out of a shared result limit. */
 export function partitionJobCountryCodes(countryCodes: string[]) {
   return markets
+    .toSorted((a, b) => a.theirStack.rank - b.theirStack.rank)
     .map((market) => countryCodes.filter((code) => marketOf(code) === market))
     .filter((batch) => batch.length > 0);
 }

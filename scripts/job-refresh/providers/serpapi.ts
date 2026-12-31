@@ -21,12 +21,21 @@ import {
 } from "../shared";
 import { flag, lenientList, nested, required, text, texts } from "../wire";
 
-type Market = { code: string; currency: string; gl: string; googleDomain: string; location?: string };
-type Search = Market & { query: string; pageToken?: string; page: number };
+type GoogleMarket = {
+  code: string;
+  currency: string;
+  gl: string;
+  googleDomain: string;
+  /** English unless set. */
+  hl?: string;
+  location?: string;
+};
+type MarketQuery = GoogleMarket & { query: string };
+/** Every search of a round, with its follow-up pages, runs before the next round. */
+type Search = MarketQuery & { round: number; page: number; pageToken?: string };
 
-const unitedStates = { code: "us", currency: "USD", gl: "us", googleDomain: "google.com", location: "United States" };
-const markets: readonly Market[] = [
-  unitedStates,
+const googleMarkets: readonly GoogleMarket[] = [
+  { code: "us", currency: "USD", gl: "us", googleDomain: "google.com", location: "United States" },
   { code: "au", currency: "AUD", gl: "au", googleDomain: "google.com.au", location: "Australia" },
   { code: "ca", currency: "CAD", gl: "ca", googleDomain: "google.ca", location: "Canada" },
   { code: "gb", currency: "GBP", gl: "uk", googleDomain: "google.co.uk", location: "United Kingdom" }
@@ -51,7 +60,7 @@ const googleJob = z.object({
 });
 
 const searchResponse = z.object({
-  error: z.unknown().optional().transform((error) => error ? cleanText(error) : ""),
+  error: z.unknown().optional().transform((error) => error ? cleanText(error) : undefined),
   jobs_results: lenientList(googleJob.extend({ job_id: required })),
   serpapi_pagination: nested({ next_page_token: text })
 });
@@ -144,28 +153,35 @@ export function normalizeSerpApiGoogleJob(raw: unknown, query: string, fetchedAt
   return parsed.success ? publish(toCandidate(parsed.data, query, fetchedAt, marketCurrency), fetchedAt) : null;
 }
 
-function configuredMarkets(): readonly Market[] {
+function configuredMarkets(): GoogleMarket[] {
   const codes = getCsvConfig("JOB_SERPAPI_COUNTRIES", []).map((code) => code.toLowerCase());
-  if (codes.length === 0) return [{ ...unitedStates, location: undefined }];
+  if (codes.length === 0) return [singleMarket()];
   return [...new Set(codes)].map((code) => {
-    const market = markets.find((candidate) => candidate.code === code);
+    const market = googleMarkets.find((candidate) => candidate.code === code);
     if (!market) throw new Error(`Unsupported JOB_SERPAPI_COUNTRIES entry: ${code}`);
     return market;
   });
 }
 
-function marketSearches(market: Market, sharedQueries: string[], rotation: number): Search[] {
+function singleMarket(): GoogleMarket {
+  const { JOB_SERPAPI_GL: gl = "us", JOB_SERPAPI_GOOGLE_DOMAIN: googleDomain = "google.com" } = process.env;
+  const { JOB_SERPAPI_HL: hl, JOB_SERPAPI_LOCATION: location } = process.env;
+  return { code: gl, currency: "USD", gl, googleDomain, hl, location };
+}
+
+function marketQueries(market: GoogleMarket, sharedQueries: string[], rotation: number): MarketQuery[] {
   const env = `JOB_SERPAPI_${market.code.toUpperCase()}`;
   const queries = getCsvConfig(`${env}_QUERIES`, sharedQueries);
   const configured = (process.env[`${env}_LOCATIONS`] ?? "").split("|").map((value) => value.trim()).filter(Boolean);
   const locations = configured.length > 0 ? configured : [market.location];
-  const searches = locations.flatMap((location) => queries.map((query) => ({ ...market, location, query, page: 0 })));
+  const searches = locations.flatMap((location) => queries.map((query) => ({ ...market, location, query })));
 
   const limit = getPositiveInteger(process.env[`${env}_QUERY_LIMIT`], Infinity);
   if (searches.length <= limit) return searches;
   const pinned = searches.filter(({ query }) => pinnedQueries.has(query)).slice(0, limit);
-  const rotating = searches.filter(({ query }) => !pinnedQueries.has(query));
   const slots = limit - pinned.length;
+  if (slots === 0) return pinned;
+  const rotating = searches.filter(({ query }) => !pinnedQueries.has(query));
   const start = (rotation * slots) % rotating.length;
   return [...pinned, ...[...rotating, ...rotating].slice(start, start + slots)];
 }
@@ -183,18 +199,21 @@ async function searchBudget(apiKey: string) {
 }
 
 async function fetchPage(url: string, apiKey: string, search: Search) {
-  const page = await fetchJson("SerpAPI", buildUrl(url, {
+  const searchUrl = new URL(url);
+  const always = {
     engine: "google_jobs",
     api_key: apiKey,
     q: search.query,
     google_domain: search.googleDomain,
     gl: search.gl,
-    hl: "en",
-    output: "json",
-    location: search.location,
-    next_page_token: search.pageToken
-  }), searchResponse);
-  if (!page.error) {
+    hl: search.hl ?? "en",
+    output: "json"
+  };
+  // Set here because `buildUrl` drops the blank value that an empty setting sends.
+  for (const [name, value] of Object.entries(always)) searchUrl.searchParams.set(name, value);
+  const optional = { location: search.location, next_page_token: search.pageToken };
+  const page = await fetchJson("SerpAPI", buildUrl(searchUrl.toString(), optional), searchResponse);
+  if (page.error === undefined) {
     const pageToken = page.jobs_results.length > 0 ? page.serpapi_pagination.next_page_token : undefined;
     return { found: page.jobs_results, pageToken };
   }
@@ -207,34 +226,32 @@ function isQuotaError(error: unknown) {
     || /run out of searches|quota exhausted/i.test(formatProviderError(error));
 }
 
-function plannedSearches(fetchedAt: Date) {
+const byRound = (a: Search, b: Search) => a.round - b.round;
+
+/** Round one is every market's first query, round two every market's second, and so on. */
+function plannedSearches(fetchedAt: Date): Search[] {
   const defaultQueries = [...new Set([...defaultEndpointSearchQueries, ...defaultCompanyJobQueries])];
   const sharedQueries = getCsvConfig("JOB_SERPAPI_QUERIES", defaultQueries);
   const daysSinceEpoch = Math.floor(fetchedAt.getTime() / 86_400_000);
   const rotation = getNonNegativeInteger(process.env.JOB_SERPAPI_ROTATION_INDEX, daysSinceEpoch);
-  return configuredMarkets().map((market) => marketSearches(market, sharedQueries, rotation));
-}
-
-/** Each round gives every market one query. Pages pushed to its queue run before the next round. */
-function* inRounds(markets: Search[][]) {
-  for (let round = 0; markets.some((searches) => round < searches.length); round += 1) {
-    const queue = markets.flatMap((searches) => searches.slice(round, round + 1));
-    for (const search of queue) yield { search, queue };
-  }
+  return configuredMarkets()
+    .map((market) => marketQueries(market, sharedQueries, rotation))
+    .flatMap((queries) => queries.map((query, round) => ({ ...query, round, page: 0 })))
+    .sort(byRound);
 }
 
 async function fetchGoogleJobs({ url, fetchedAt }: ProviderFetchContext) {
   const apiKey = process.env.SERPAPI_API_KEY;
   if (!apiKey) throw new Error("SERPAPI_API_KEY is required");
 
-  const planned = plannedSearches(fetchedAt);
+  const queue = plannedSearches(fetchedAt);
   const maxPages = getPositiveInteger(process.env.JOB_SERPAPI_MAX_PAGES, 1);
   const maxSearches = await searchBudget(apiKey);
   const jobs: Array<Job | null> = [];
   const failures: unknown[] = [];
   let requests = 0;
 
-  for (const { search, queue } of inRounds(planned)) {
+  for (let search = queue.shift(); search; search = queue.shift()) {
     if (requests >= maxSearches) return jobs;
     requests += 1;
     const label = `${serpApiJobSourceName} market ${search.code} query ${search.query} page ${search.page}`;
@@ -244,7 +261,11 @@ async function fetchGoogleJobs({ url, fetchedAt }: ProviderFetchContext) {
       jobs.push(...candidates.map((candidate) => publish(candidate, fetchedAt)));
       console.log(`Fetched ${found.length} raw jobs from ${label}`);
       const page = search.page + 1;
-      if (pageToken && page < maxPages) queue.push({ ...search, page, pageToken });
+      if (pageToken && page < maxPages) {
+        queue.push({ ...search, page, pageToken });
+        // Equal rounds keep their order, so this page runs after the rest of its round.
+        queue.sort(byRound);
+      }
     } catch (error) {
       console.warn(`${label} failed: ${formatProviderError(error)}`);
       if (isQuotaError(error)) return partialJobs(jobs, error);

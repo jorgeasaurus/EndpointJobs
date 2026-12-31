@@ -129,6 +129,10 @@ const linkedInResponse = z.unknown().transform((payload) => {
   return [payload, ...containers.flatMap((container) => listKeys.map((key) => container[key]))].find(Array.isArray);
 }).pipe(rows(linkedInJob));
 
+function quoted(title: string) {
+  return title.startsWith('"') && title.endsWith('"') ? title : `"${title}"`;
+}
+
 export function getRapidApiLinkedInLocationFilters() {
   return markets
     .map(({ linkedIn }) => linkedIn)
@@ -159,13 +163,15 @@ export const rapidApiLinkedInProvider: ProviderAdapter<"rapidapilinkedin"> = {
       load: async ({ title, locations }) => {
         const jobs: SourceCandidate[] = [];
         for (let page = 0; page < maxPages; page += 1) {
-          const found = await fetchJson("RapidAPI LinkedIn", buildUrl(url, {
+          const pageUrl = new URL(buildUrl(url, {
             limit,
             offset: page * limit,
-            title_filter: `"${cleanText(title).replace(/^"(.*)"$/, "$1")}"`,
-            location_filter: locations,
-            description_type: "text"
-          }), linkedInResponse, { headers });
+            title_filter: quoted(cleanText(title)),
+            location_filter: locations
+          }));
+          // Set here because `buildUrl` drops the blank value that an empty setting sends.
+          pageUrl.searchParams.set("description_type", process.env.JOB_RAPIDAPI_LINKEDIN_DESCRIPTION_TYPE ?? "text");
+          const found = await fetchJson("RapidAPI LinkedIn", pageUrl, linkedInResponse, { headers });
           jobs.push(...found.map((job) => toCandidate(job, title)));
           if (found.length < limit) break;
         }

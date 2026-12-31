@@ -26,6 +26,7 @@ import {
   parseDateLike
 } from "../shared";
 import { amount, flag, lenientList, nested, required, rows, text, texts } from "../wire";
+import { dateText } from "../wire-dates";
 
 const theirStackJob = z.object({
   id: required, job_title: required, company: text, company_domain: text,
@@ -35,7 +36,7 @@ const theirStackJob = z.object({
   locations: lenientList(z.object({
     display_name: text, name: text, state: text, state_code: text, country_name: text, country_code: text
   })),
-  date_posted: text, date_reposted: text, discovered_at: text, closed_at: text,
+  date_posted: dateText, date_reposted: dateText, discovered_at: dateText, closed_at: dateText,
   description: text, final_url: text, url: text, source_url: text, remote: flag, hybrid: flag,
   employment_statuses: texts, min_annual_salary: amount, max_annual_salary: amount,
   min_annual_salary_usd: amount, max_annual_salary_usd: amount, salary_currency: text, salary_string: text,
@@ -102,6 +103,7 @@ function jobSalary(raw: TheirStackJob) {
 
 type PlaceCountry = { country_code?: string; country_name?: string };
 
+/** Canada is absent on purpose: adding it changes which location text some published jobs show. */
 const codesByName = new Map([["india", "in"], ["singapore", "sg"]]);
 
 function countryKey({ country_code, country_name }: PlaceCountry) {
