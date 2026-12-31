@@ -37,9 +37,9 @@ export async function runVisitCommand(command: "get" | "incr", store: VisitStore
   });
   if (!response.ok) throw new Error(`visit store responded with HTTP ${response.status}`);
 
-  const answer = fieldsOf(await response.json());
-  // A key that was never written reads as null.
-  const count = answer ? Number(answer.result ?? 0) : Number.NaN;
+  const answer: unknown = await response.json();
+  // A key that was never written reads as `{ result: null }`. A bare null is not an answer.
+  const count = answer === null ? Number.NaN : Number(fieldsOf(answer)?.result ?? 0);
   if (!Number.isSafeInteger(count) || count < 0) throw new Error("visit store returned an invalid count");
   return count;
 }
