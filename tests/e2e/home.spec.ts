@@ -61,12 +61,12 @@ test("[HOME-03] newest roles preview", async ({ page }) => {
   const count = await rows.count();
   expect(count).toBeLessThanOrEqual(landingPreviewSize);
   expect(count).toBe(jobs.length);
-  for (let index = 0; index < count; index += 1) {
+  for (const [index, job] of jobs.entries()) {
     const row = rows.nth(index);
-    await expect(row).toHaveAttribute("href", `/jobs/${jobs[index].id}`);
+    await expect(row).toHaveAttribute("href", `/jobs/${job.id}`);
     const text = (await row.textContent()) ?? "";
-    expect(text).toContain(jobs[index].title);
-    expect(text).toContain(jobs[index].company);
+    expect(text).toContain(job.title);
+    expect(text).toContain(job.company);
     expect((await row.locator(".landing-salary").textContent())?.trim()).not.toBe("");
     expect((await row.locator(".landing-workplace").textContent())?.trim()).not.toBe("");
   }
@@ -116,8 +116,8 @@ test("[HOME-06] landing structured data", async ({ page }) => {
 
 function jsonLdTypes(html: string) {
   const types: string[] = [];
-  for (const match of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
-    const value = JSON.parse(match[1].replaceAll("\\u003c", "<"));
+  for (const [, json = ""] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    const value = JSON.parse(json.replaceAll("\\u003c", "<"));
     collectTypes(value, types);
   }
   return types;

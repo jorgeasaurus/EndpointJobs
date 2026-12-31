@@ -77,7 +77,7 @@ test("[MAP-04] coarse pointer sheet", async ({ page }, info) => {
     [20, -20],
     [-20, 20],
     [20, 20]
-  ];
+  ] as const;
   for (const [offsetX, offsetY] of offsets) {
     await canvas.tap({
       position: {

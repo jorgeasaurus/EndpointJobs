@@ -116,11 +116,12 @@ function findLocationMapScenario(jobs: Job[]): LocationMapScenario {
     });
     const mappedJobs = matchingJobs.filter((job) => job.mapLocation && job.applyUrl);
 
-    if (mappedJobs.length !== 1) {
+    const [job, ...others] = mappedJobs;
+
+    if (!job || others.length > 0) {
       continue;
     }
 
-    const [job] = mappedJobs;
     const scenario = {
       job,
       mapLabel: job.mapLocation?.label ?? job.location,
