@@ -47,31 +47,40 @@ jobs:
           JOB_TECHMAP_RSS_FEEDS: ${{ secrets.JOB_TECHMAP_RSS_FEEDS }}
           JOB_TECHMAP_RSS_AUTH_HEADER: ${{ secrets.JOB_TECHMAP_RSS_AUTH_HEADER }}
           TECHMAP_RSS_TOKEN: ${{ secrets.TECHMAP_RSS_TOKEN }}
-          JOB_ADZUNA_COUNTRIES: us,ch,it,es,fr,de,br,mx,gb,sg,in
-          JOB_ADZUNA_GB_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
-          JOB_ADZUNA_GB_WHERE: London
+          JOB_ADZUNA_COUNTRIES: us,ch,it,es,fr,de,br,mx,gb,ca,nl,au,pl,be,at,nz,za,sg,in
+          JOB_ADZUNA_GB_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer
+          JOB_ADZUNA_CA_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer
+          JOB_ADZUNA_NL_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,workplace engineer,digital workplace engineer,end user computing engineer
+          JOB_ADZUNA_AU_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer
+          JOB_ADZUNA_PL_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,workplace engineer,digital workplace engineer,end user computing engineer
+          JOB_ADZUNA_BE_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
+          JOB_ADZUNA_AT_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,workplace engineer,intune spezialist,it arbeitsplatz
+          JOB_ADZUNA_NZ_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
+          JOB_ADZUNA_ZA_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
           JOB_ADZUNA_SG_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
-          JOB_ADZUNA_IN_QUERIES: endpoint engineer,desktop engineer,intune engineer,jamf engineer,mdm engineer,end user computing engineer
+          JOB_ADZUNA_IN_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer
           THEIRSTACK_API_KEY: ${{ secrets.THEIRSTACK_API_KEY }}
           JOB_THEIRSTACK_MAX_AGE_DAYS: "30"
           JOB_THEIRSTACK_LIMIT: "25"
-          JOB_THEIRSTACK_COUNTRY_CODES: US,CH,IT,ES,FR,DE,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR,SG,IN
+          JOB_THEIRSTACK_COUNTRY_CODES: US,CH,IT,ES,FR,DE,GB,CA,NL,AU,PL,DK,SE,FI,NO,BE,IE,AT,PT,NZ,ZA,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR,SG,IN
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
-          JOB_SERPAPI_COUNTRIES: us,gb
-          JOB_SERPAPI_US_QUERY_LIMIT: "26"
+          JOB_SERPAPI_COUNTRIES: us,gb,ca
+          JOB_SERPAPI_US_QUERY_LIMIT: "24"
           JOB_SERPAPI_ROTATION_INDEX: ${{ github.run_number }}
           JOB_SERPAPI_GB_QUERIES: endpoint engineer,intune engineer
-          JOB_SERPAPI_GB_LOCATIONS: London, England, United Kingdom
+          JOB_SERPAPI_GB_LOCATIONS: United Kingdom
+          JOB_SERPAPI_CA_QUERIES: endpoint engineer,intune engineer
+          JOB_SERPAPI_CA_LOCATIONS: Canada
           JOB_SERPAPI_MAX_PAGES: "1"
           JOB_SERPAPI_MAX_SEARCHES_PER_RUN: "28"
           JOB_SERPAPI_MONTHLY_RESERVE: "100"
           JOB_SERPAPI_QUOTA_PREFLIGHT: "true"
           RAPIDAPI_DAILY_JOBS_KEY: ${{ secrets.RAPIDAPI_DAILY_JOBS_KEY }}
-          JOB_RAPIDAPI_COUNTRY_CODES: us,ch,it,es,fr,de,br,ar,cl,co,pe,mx,gt,bz,sv,hn,ni,cr,pa,ec,uy,py,bo,do,jm,pr,sg,in
+          JOB_RAPIDAPI_COUNTRY_CODES: us,ch,it,es,fr,de,gb,ca,nl,au,pl,dk,se,fi,no,be,ie,at,pt,nz,za,br,ar,cl,co,pe,mx,cr,sg,in
           JOB_RAPIDAPI_HAS_SALARY: "true"
           JOB_RAPIDAPI_LATAM_HAS_SALARY: "false"
           JOB_RAPIDAPI_MAX_PAGES: "1"
-          JOB_RAPIDAPI_LATAM_MAX_PAGES: "3"
+          JOB_RAPIDAPI_LATAM_MAX_PAGES: "2"
           JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5"
           JOB_RAPIDAPI_LATAM_QUERIES: intune,jamf,mdm,uem,endpoint
           JOB_RAPIDAPI_SPAIN_QUERIES: intune,jamf,mdm,uem,endpoint
@@ -86,6 +95,7 @@ jobs:
           JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER: '"Brazil" OR "Argentina" OR "Chile" OR "Colombia" OR "Peru" OR "Mexico" OR "Guatemala" OR "Belize" OR "El Salvador" OR "Honduras" OR "Nicaragua" OR "Costa Rica" OR "Panama" OR "Ecuador" OR "Uruguay" OR "Paraguay" OR "Bolivia" OR "Dominican Republic" OR "Jamaica" OR "Puerto Rico" OR "Latin America" OR "South America" OR "Central America" OR "Caribbean"'
           JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER: '"Singapore"'
           JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER: '"India" OR "Bengaluru" OR "Bangalore" OR "Hyderabad" OR "Mumbai" OR "Pune" OR "Chennai" OR "Gurugram" OR "Gurgaon" OR "Noida" OR "New Delhi"'
+          JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER: '"United Kingdom" OR "Canada" OR "Netherlands" OR "Australia" OR "Poland" OR "Denmark" OR "Sweden" OR "Finland" OR "Norway" OR "Belgium" OR "Ireland" OR "Austria" OR "Portugal" OR "New Zealand" OR "South Africa"'
           JOB_RAPIDAPI_LINKEDIN_MAX_PAGES: "1"
           JOB_RAPIDAPI_LINKEDIN_LIMIT: "25"
           AIDEVBOARD_API_KEY: ${{ secrets.AIDEVBOARD_API_KEY }}

@@ -10723,6 +10723,11 @@
       "title": "Senior Associate Endpoint Security Engineer",
       "company": "Amgen",
       "location": "Lisbon, Portugal",
+      "mapLocation": {
+        "label": "Lisbon, Portugal",
+        "latitude": 38.7223,
+        "longitude": -9.1393
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-11-02T09:25:05.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -40715,6 +40720,11 @@
       "title": "Engineering Manager, Client Management",
       "company": "Asana",
       "location": "Warsaw",
+      "mapLocation": {
+        "label": "Warsaw, Poland",
+        "latitude": 52.2297,
+        "longitude": 21.0122
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-10-22T07:23:21.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -56041,6 +56051,11 @@
       "title": "Nearshore Sector | UEM Engineer / Ivanti MDM Administrator",
       "company": "Devoteam",
       "location": "Portugal",
+      "mapLocation": {
+        "label": "Portugal",
+        "latitude": 39.3999,
+        "longitude": -8.2245
+      },
       "workplace": "Remote",
       "postedAt": "2026-10-10T19:37:47.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -58253,6 +58268,11 @@
       "title": "IT Security Engineer",
       "company": "Wordsmith",
       "location": "Edinburgh",
+      "mapLocation": {
+        "label": "Edinburgh, UK",
+        "latitude": 55.9533,
+        "longitude": -3.1883
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-08T09:42:05.943Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -60640,6 +60660,11 @@
       "title": "Zscaler Administrator - Application Packaging",
       "company": "KBR",
       "location": "Leatherhead, Surrey, United Kingdom",
+      "mapLocation": {
+        "label": "United Kingdom",
+        "latitude": 54,
+        "longitude": -2
+      },
       "workplace": "On-site",
       "postedAt": "2026-10-06T18:08:32.170Z",
       "postedAtEvidence": "Posted 30+ Days Ago",
@@ -61918,6 +61943,11 @@
       "title": "Senior IT Support Engineer I",
       "company": "Box",
       "location": "Warsaw, Poland",
+      "mapLocation": {
+        "label": "Warsaw, Poland",
+        "latitude": 52.2297,
+        "longitude": 21.0122
+      },
       "workplace": "On-site",
       "postedAt": "2026-09-28T18:24:05.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -61956,6 +61986,11 @@
       "title": "Senior Solutions Engineer, Okta",
       "company": "Okta",
       "location": "Warsaw, Poland",
+      "mapLocation": {
+        "label": "Warsaw, Poland",
+        "latitude": 52.2297,
+        "longitude": 21.0122
+      },
       "workplace": "Hybrid",
       "postedAt": "2026-09-28T13:28:12.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",
@@ -62108,6 +62143,11 @@
       "title": "Platform Security Engineer (Tanium/Sentinel)",
       "company": "NCC Group",
       "location": "United Kingdom",
+      "mapLocation": {
+        "label": "United Kingdom",
+        "latitude": 54,
+        "longitude": -2
+      },
       "workplace": "Remote",
       "postedAt": "2026-09-24T06:59:36.000Z",
       "fetchedAt": "2026-11-05T18:08:32.170Z",

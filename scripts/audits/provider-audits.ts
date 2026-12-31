@@ -283,18 +283,27 @@ export async function auditProviders({ run, sources }: AuditContext) {
     );
     assertIncludes(sources.readme, "SpaceX", "README source documentation");
     assertIncludes(sources.readme, "GitLab", "README expanded source documentation");
-    assertIncludes(sources.workflow, "us,ch,it,es,fr,de,br,mx,gb,sg,in", "scheduled Adzuna SG and IN coverage");
-    assertIncludes(sources.workflow, "JOB_ADZUNA_SG_QUERIES:", "scheduled Adzuna Singapore queries");
-    assertIncludes(sources.workflow, "JOB_ADZUNA_IN_QUERIES:", "scheduled Adzuna India queries");
     assertIncludes(
       sources.workflow,
-      "US,CH,IT,ES,FR,DE,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR,SG,IN",
-      "scheduled TheirStack Andean, Caribbean, SG, and IN coverage"
+      "us,ch,it,es,fr,de,br,mx,gb,ca,nl,au,pl,be,at,nz,za,sg,in",
+      "scheduled Adzuna expanded international coverage"
+    );
+    assertIncludes(sources.workflow, "JOB_ADZUNA_CA_QUERIES:", "scheduled Adzuna Canada queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_NL_QUERIES:", "scheduled Adzuna Netherlands queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_AU_QUERIES:", "scheduled Adzuna Australia queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_PL_QUERIES:", "scheduled Adzuna Poland queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_SG_QUERIES:", "scheduled Adzuna Singapore queries");
+    assertIncludes(sources.workflow, "JOB_ADZUNA_IN_QUERIES:", "scheduled Adzuna India queries");
+    assertNotIncludes(sources.workflow, "JOB_ADZUNA_GB_WHERE:", "Adzuna UK searches cover the full UK");
+    assertIncludes(
+      sources.workflow,
+      "US,CH,IT,ES,FR,DE,GB,CA,NL,AU,PL,DK,SE,FI,NO,BE,IE,AT,PT,NZ,ZA,BR,AR,CL,CO,PE,MX,GT,BZ,SV,HN,NI,CR,PA,EC,UY,PY,BO,DO,JM,PR,SG,IN",
+      "scheduled TheirStack expanded global coverage"
     );
     assertIncludes(
       sources.workflow,
-      "us,ch,it,es,fr,de,br,ar,cl,co,pe,mx,gt,bz,sv,hn,ni,cr,pa,ec,uy,py,bo,do,jm,pr,sg,in",
-      "scheduled RapidAPI Andean, Caribbean, SG, and IN coverage"
+      "us,ch,it,es,fr,de,gb,ca,nl,au,pl,dk,se,fi,no,be,ie,at,pt,nz,za,br,ar,cl,co,pe,mx,cr,sg,in",
+      "scheduled RapidAPI Daily expanded coverage"
     );
     assertIncludes(sources.workflow, '"Mexico" OR "Guatemala"', "scheduled LinkedIn Mexico coverage");
     assertIncludes(sources.workflow, '"Central America" OR "Caribbean"', "scheduled LinkedIn Caribbean coverage");
@@ -328,12 +337,13 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER", "LinkedIn LATAM batch is separate");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore batch is separate");
     assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India batch is separate");
+    assertIncludes(sources.workflow, "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", "LinkedIn growth batch is separate");
     assertIncludes(sources.theirStack, "partitionJobCountryCodes", "TheirStack splits US/EU from LATAM");
     assertIncludes(sources.rapidApiDaily, "isHighVolumeJobCountry", "RapidAPI Daily uses the shared US/EU country set");
     assertIncludes(sources.rapidApiDaily, "JOB_RAPIDAPI_LATAM_HAS_SALARY", "RapidAPI Daily does not require LATAM salary");
     assertIncludes(sources.rapidApiDaily, "JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET", "RapidAPI Daily has a monthly request budget");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_MAX_PAGES: "1"', "US/EU RapidAPI Daily salary feeds stay on one page");
-    assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LATAM_MAX_PAGES: "3"', "LATAM RapidAPI Daily paginates under Pro");
+    assertIncludes(sources.workflow, 'JOB_RAPIDAPI_LATAM_MAX_PAGES: "2"', "Secondary RapidAPI Daily markets paginate within the 80-request cap");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5"', "Spain RapidAPI Daily paginates further under Pro");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET: "2700"', "RapidAPI Daily leaves Pro headroom");
     assertIncludes(sources.workflow, 'JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN: "80"', "RapidAPI Daily caps each refresh");
@@ -352,6 +362,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER", "LinkedIn Spain filter is read from env");
     assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER", "LinkedIn Singapore filter is read from env");
     assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER", "LinkedIn India filter is read from env");
+    assertIncludes(sources.rapidApiLinkedIn, "JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER", "LinkedIn growth filter is read from env");
     assertIncludes(sources.readme, "dedicated Spain (`es`) batch");
     assertIncludes(sources.readme, "dedicated Singapore (`sg`) batch");
     assertIncludes(sources.readme, "dedicated India (`in`) batch");
@@ -360,7 +371,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
     assertIncludes(sources.readme, "Spain, South America, Mexico, Central America, and the Caribbean are not added to SerpAPI");
     assertIncludes(sources.readme, "Adzuna still only has Brazil (`br`) and Mexico (`mx`)");
     assertIncludes(sources.readme, "Caribbean countries are now queried");
-    assertIncludes(sources.workflow, "JOB_SERPAPI_COUNTRIES: us,gb", "SerpAPI quota stays US+London");
+    assertIncludes(sources.workflow, "JOB_SERPAPI_COUNTRIES: us,gb,ca", "SerpAPI quota covers US, UK, and Canada");
     assertNotIncludes(sources.workflow, "JOB_SERPAPI_AU_", "SerpAPI rejects gl=au, so no Australia searches are scheduled");
   });
 
@@ -415,14 +426,17 @@ export async function auditProviders({ run, sources }: AuditContext) {
     ]);
     assertIncludes(sources.searchConfig, "defaultEndpointSearchQueries");
     assertIncludes(sources.rapidApiLinkedIn, "powerShellSysadminTitleFilters");
-    assertIncludes(sources.workflow, "JOB_SERPAPI_COUNTRIES: us,gb");
+    assertIncludes(sources.workflow, "JOB_SERPAPI_COUNTRIES: us,gb,ca");
     const serpApiGbQueries = sources.workflow.match(/JOB_SERPAPI_GB_QUERIES:\s*([^\n]+)/)?.[1];
     const serpApiGbLocations = sources.workflow.match(/JOB_SERPAPI_GB_LOCATIONS:\s*([^\n]+)/)?.[1];
+    const serpApiCaQueries = sources.workflow.match(/JOB_SERPAPI_CA_QUERIES:\s*([^\n]+)/)?.[1];
+    const serpApiCaLocations = sources.workflow.match(/JOB_SERPAPI_CA_LOCATIONS:\s*([^\n]+)/)?.[1];
     assertEqual(new Set([...defaultEndpointSearchQueries, ...defaultCompanyJobQueries]).size, 71);
     assertEqual(serpApiGbQueries, "endpoint engineer,intune engineer");
-    assertEqual(serpApiGbLocations, "London, England, United Kingdom");
-    assertIncludes(sources.workflow, 'JOB_SERPAPI_US_QUERY_LIMIT: "26"');
-    assertIncludes(sources.workflow, "JOB_ADZUNA_GB_WHERE: London", "Adzuna UK searches stay scoped to London");
+    assertEqual(serpApiGbLocations, "United Kingdom");
+    assertEqual(serpApiCaQueries, "endpoint engineer,intune engineer");
+    assertEqual(serpApiCaLocations, "Canada");
+    assertIncludes(sources.workflow, 'JOB_SERPAPI_US_QUERY_LIMIT: "24"');
     assertIncludes(sources.workflow, "JOB_SERPAPI_ROTATION_INDEX: ${{ github.run_number }}");
     assertIncludes(sources.workflow, 'JOB_SERPAPI_MAX_SEARCHES_PER_RUN: "28"');
     assertIncludes(sources.workflow, 'JOB_SERPAPI_MONTHLY_RESERVE: "100"');

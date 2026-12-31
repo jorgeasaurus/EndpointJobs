@@ -23,6 +23,7 @@ test("LinkedIn primary location filter treats blank env as unset", () => {
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER;
 
   try {
     process.env.JOB_RAPIDAPI_LINKEDIN_LOCATION_FILTER = "";
@@ -47,6 +48,7 @@ test("LinkedIn Spain location filter treats blank env as unset", () => {
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER;
 
   try {
     process.env.JOB_RAPIDAPI_LINKEDIN_SPAIN_LOCATION_FILTER = "";
@@ -167,6 +169,7 @@ test("LinkedIn preserves encoded literal placeholders through normalization", as
   delete process.env.JOB_RAPIDAPI_LINKEDIN_LATAM_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_SINGAPORE_LOCATION_FILTER;
   delete process.env.JOB_RAPIDAPI_LINKEDIN_INDIA_LOCATION_FILTER;
+  delete process.env.JOB_RAPIDAPI_LINKEDIN_GROWTH_LOCATION_FILTER;
   process.env.JOB_RAPIDAPI_LINKEDIN_MAX_PAGES = "1";
   globalThis.fetch = async () => Response.json([{
     title: "Endpoint Engineer",

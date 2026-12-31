@@ -76,6 +76,14 @@ const serpApiMarketPresets = {
     hl: "en",
     location: "Australia"
   },
+  ca: {
+    code: "ca",
+    currency: "CAD",
+    gl: "ca",
+    googleDomain: "google.ca",
+    hl: "en",
+    location: "Canada"
+  },
   gb: {
     code: "gb",
     currency: "GBP",
