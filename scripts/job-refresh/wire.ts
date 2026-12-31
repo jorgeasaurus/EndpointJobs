@@ -3,8 +3,9 @@ import { z } from "zod";
 // Provider payloads are untrusted and inconsistent. Optional fields read as undefined
 // when they are missing or the wrong type; only `required` fields can reject a row.
 export const text = z.union([z.string(), z.number().transform(String)]).optional().catch(undefined);
-// Zero is a placeholder ID, not a real one.
-export const required = z.union([z.string().min(1), z.number().refine(Boolean).transform(String)]);
+/** A source's own ID, of the type it was sent as. Zero is a placeholder, not an ID. */
+export const nativeId = z.union([z.string().min(1), z.number().refine(Boolean)]);
+export const required = nativeId.transform(String);
 export const amount = z.number().optional().catch(undefined);
 // Zod rejects a missing `unknown` key, so anything optional has to say so.
 const anything = z.unknown().optional();

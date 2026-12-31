@@ -10,7 +10,7 @@ import {
   parseDateLike,
   stripHtml
 } from "../shared";
-import { names, required, rows, text, texts } from "../wire";
+import { names, nativeId, required, rows, text, texts } from "../wire";
 import { workdayProvider } from "./workday";
 
 const defaultAmazonQueries = [
@@ -69,7 +69,7 @@ const describeSearch = ({ name, query }: SiteSearch) => `${name} query ${query}`
 
 const jibeJob = z.object({
   data: z.object({
-    slug: required, title: required, req_id: required.optional().catch(undefined), description: text,
+    slug: nativeId, title: required, req_id: nativeId.optional().catch(undefined), description: text,
     location_name: text, full_location: text, short_location: text, location_type: text, categories: names,
     tags2: texts, tags4: texts, employment_type: text, hiring_organization: text, source: text, posted_date: date,
     update_date: date, create_date: date, apply_url: text
