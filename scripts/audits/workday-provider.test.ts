@@ -7,6 +7,7 @@ import { filterJobs } from "../../src/lib/job-filters";
 import { isPostedDateKnown } from "../../src/lib/jobs";
 import { workdayProvider, WorkdayDetailError, WorkdayIncompleteSnapshotError } from "../job-refresh/providers/workday";
 import { defaultWorkdaySites } from "../job-refresh/providers/workday-sites";
+import { itemAt } from "./item-at";
 
 test("Workday details preserve original dates, qualify generic titles, and exclude closed or stale postings", async () => {
   const originalFetch = globalThis.fetch;
@@ -39,15 +40,15 @@ test("Workday details preserve original dates, qualify generic titles, and exclu
     const jobs = (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt: new Date("2026-09-12T12:00:00Z") })).filter((job) => job !== null);
     assert.equal(detailRequests, details.length, "Details are fetched once across overlapping queries");
     assert.equal(jobs.length, 3);
-    assert.equal(jobs[0].postedAt, "2026-09-11T00:00:00.000Z");
-    assert.equal(jobs[0].expiresAt, "2026-09-12T23:59:59.999Z");
-    assert.equal(jobs[0].staleAfter, jobs[0].expiresAt);
-    assert.equal(jobs[0].employmentType, "Full-time");
-    assert.equal(jobs[1].workplace, "Hybrid");
-    assert.equal(jobs[2].workplace, "Hybrid");
-    assert.match(jobs[0].description ?? "", /Microsoft Intune/);
-    assert.ok(jobs[0].tools.includes("Intune"));
-    assert.equal(jobs[0].location, "Chicago, IL");
+    assert.equal(itemAt(jobs, 0).postedAt, "2026-09-11T00:00:00.000Z");
+    assert.equal(itemAt(jobs, 0).expiresAt, "2026-09-12T23:59:59.999Z");
+    assert.equal(itemAt(jobs, 0).staleAfter, itemAt(jobs, 0).expiresAt);
+    assert.equal(itemAt(jobs, 0).employmentType, "Full-time");
+    assert.equal(itemAt(jobs, 1).workplace, "Hybrid");
+    assert.equal(itemAt(jobs, 2).workplace, "Hybrid");
+    assert.match(itemAt(jobs, 0).description ?? "", /Microsoft Intune/);
+    assert.ok(itemAt(jobs, 0).tools.includes("Intune"));
+    assert.equal(itemAt(jobs, 0).location, "Chicago, IL");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSites === undefined) delete process.env.JOB_WORKDAY_SITES;
@@ -1204,10 +1205,10 @@ test("Workday adds descriptions to relevant jobs on sites without a detail setti
 
   assert.deepEqual(details, ["/wday/cxs/example/Careers/job/Chicago/Endpoint-Engineer_R123"], "One request, for the relevant job only");
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].description, jobDescription);
-  assert.match(jobs[0].summary, /^Manage Microsoft Intune devices\./);
-  assert.equal(jobs[0].postedAt, "2026-06-01T00:00:00.000Z");
-  assert.ok(jobs[0].staleAfter > fetchedAt.toISOString(), "An old posting that is still listed stays");
+  assert.equal(itemAt(jobs, 0).description, jobDescription);
+  assert.match(itemAt(jobs, 0).summary, /^Manage Microsoft Intune devices\./);
+  assert.equal(itemAt(jobs, 0).postedAt, "2026-06-01T00:00:00.000Z");
+  assert.ok(itemAt(jobs, 0).staleAfter > fetchedAt.toISOString(), "An old posting that is still listed stays");
 });
 
 test("Workday optional details keep the job ID and drop postings the detail page says are closed", async (t) => {
@@ -1216,7 +1217,7 @@ test("Workday optional details keep the job ID and drop postings the detail page
   t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) =>
     init?.method === "POST" ? workdaySearchResponse([detailPosting]) : detail());
   const run = async () => (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt })).filter((job) => job !== null);
-  const [searchOnly] = await run();
+  const searchOnly = itemAt(await run(), 0);
 
   process.env.JOB_WORKDAY_SITES = optionalSite;
   assert.deepEqual(await run(), [], "404 is closed");
@@ -1227,7 +1228,7 @@ test("Workday optional details keep the job ID and drop postings the detail page
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Pastry Chef", jobDescription: "Bake bread." } });
   assert.equal((await run()).length, 1, "A listed job stays even if its details would not pass the filters");
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Endpoint Engineer (Hybrid)" } });
-  assert.equal((await run())[0].id, searchOnly.id, "Published URLs survive");
+  assert.equal(itemAt(await run(), 0).id, searchOnly.id, "Published URLs survive");
 });
 
 test("Workday keeps published details, then the search result, when optional details are throttled", async (t) => {
@@ -1246,23 +1247,25 @@ test("Workday keeps published details, then the search result, when optional det
   const run = async (previousJobs?: Job[]) =>
     (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
 
-  const [listed, other] = await run();
+  const searched = await run();
+  const [listed, other] = [itemAt(searched, 0), itemAt(searched, 1)];
   assert.equal(detailRequests, 4, "One job waits through the schedule; the rest of the site is not requested");
   assert.equal(other.title, "Intune Engineer");
 
   const published = { ...listed, description: "Published description", fetchedAt: "2026-09-11T12:00:00.000Z", staleAfter: "2026-09-20T12:00:00.000Z", expiresAt: "2026-09-20T12:00:00.000Z" };
   const [kept, unchanged] = await run([published]);
+  assert.ok(kept);
   assert.equal(kept.description, "Published description");
   assert.equal(kept.fetchedAt, listed.fetchedAt);
   assert.equal(kept.expiresAt, listed.expiresAt);
   assert.deepEqual(unchanged, other);
 
   const shortDetails = { ...listed, description: undefined, location: "Chicago, IL; Austin, TX" };
-  assert.equal((await run([shortDetails]))[0].location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
+  assert.equal(itemAt(await run([shortDetails]), 0).location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
 
   const undated = { ...published, postedAt: published.fetchedAt, postedAtEvidence: undefined };
   assert.equal(isPostedDateKnown(undated), false);
-  assert.equal((await run([undated]))[0].postedAt, listed.postedAt, "An old fetch time does not become a posting date");
+  assert.equal(itemAt(await run([undated]), 0).postedAt, listed.postedAt, "An old fetch time does not become a posting date");
 });
 
 test("Workday keeps a throttled ordinary site's unseen jobs for up to 14 days", async (t) => {
@@ -1281,7 +1284,7 @@ test("Workday keeps a throttled ordinary site's unseen jobs for up to 14 days", 
     throttleFrom = answeredSearches;
     return (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
   };
-  const [listed] = await run(undefined, 2);
+  const listed = itemAt(await run(undefined, 2), 0);
   const unseen = (id: string, change: Partial<Job> = {}): Job =>
     ({ ...listed, id, sourceUrl: `https://example.com/Careers/job/Chicago/${id}`, fetchedAt: "2026-08-29T12:00:00.000Z", ...change });
   const kept = unseen("kept");
@@ -1338,11 +1341,11 @@ test("Workday does not carry the old URL of a renamed posting this run saw", asy
 
   const listed = await run();
   assert.equal(listed.length, 3);
-  assert.match(listed[0].sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
+  assert.match(itemAt(listed, 0).sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
   assert.deepEqual(listed.slice(1).map((job) => job.id), ["second-posting", "other"], "Another posting of the same requisition is kept");
   detailsThrottled = true;
-  const [renamed] = await run();
-  assert.equal(renamed.id, listed[0].id);
+  const renamed = itemAt(await run(), 0);
+  assert.equal(renamed.id, itemAt(listed, 0).id);
   assert.equal(renamed.title, "Endpoint Engineer");
   assert.equal(renamed.description, "Published description", "Its text survives the rename when details fail");
   detailsThrottled = false;

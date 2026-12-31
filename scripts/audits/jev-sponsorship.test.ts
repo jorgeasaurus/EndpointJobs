@@ -9,6 +9,7 @@ import {
   type JevChoiceEvaluator
 } from "../job-refresh/jev-sponsorship";
 import { getSponsorshipClassificationDescription, toEndpointJob } from "../job-refresh/shared";
+import { itemAt } from "./item-at";
 
 const sourceUrl = "https://example.com/jobs/endpoint-engineer";
 
@@ -151,9 +152,9 @@ test("batch enrichment skips known jobs and accepts only JEV results", async () 
     attempted: 1, classified: 1, failed: 0
   });
   assert.equal(result.jobs[0], jobs[0]);
-  assert.equal(result.jobs[1].visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 1).visaSponsorship?.status, "case-by-case");
   assert.equal(result.jobs[2], jobs[2]);
-  assert.deepEqual(result.jobs[3].visaSponsorship, {
+  assert.deepEqual(itemAt(result.jobs, 3).visaSponsorship, {
     status: "available", evidence: "We provide visa sponsorship.", sourceUrl
   });
 });
@@ -168,7 +169,7 @@ test("deterministic promotions persist without a JEV evaluator", async () => {
     roleFamily: "Endpoint Engineering", seniority: "Mid", employmentType: "Full-time"
   } satisfies Job;
   const result = await enrichVisaSponsorshipWithJev([job], { evaluator: null });
-  assert.deepEqual(result.jobs[0].visaSponsorship, {
+  assert.deepEqual(itemAt(result.jobs, 0).visaSponsorship, {
     status: "unavailable", evidence: "We do not provide visa sponsorship.", sourceUrl
   });
   assert.equal(result.attempted, 0);
@@ -191,7 +192,7 @@ test("batch enrichment caps paid requests and reports eligible jobs left untouch
     attempted: 2, classified: 2, skipped: 1
   });
   assert.equal(result.jobs[2], jobs[2]);
-  assert.equal(result.jobs[2].visaSponsorship, undefined);
+  assert.equal(itemAt(result.jobs, 2).visaSponsorship, undefined);
 });
 
 test("batch enrichment excludes empty-passage jobs from the request budget", async () => {
@@ -218,8 +219,8 @@ test("batch enrichment excludes empty-passage jobs from the request budget", asy
   assert.deepEqual({ attempted: result.attempted, classified: result.classified, skipped: result.skipped }, {
     attempted: 1, classified: 1, skipped: 0
   });
-  assert.equal(result.jobs[0].visaSponsorship, undefined);
-  assert.equal(result.jobs[1].visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship, undefined);
+  assert.equal(itemAt(result.jobs, 1).visaSponsorship?.status, "case-by-case");
 });
 
 test("refresh hands JEV the full source description before display truncation", async () => {
@@ -238,9 +239,9 @@ test("refresh hands JEV the full source description before display truncation", 
       return { choice: "case-by-case:0", confidence: 0.95, model: "jev-test" };
     }
   });
-  assert.equal(result.jobs[0].visaSponsorship?.status, "case-by-case");
-  assert.equal(result.jobs[0].visaSponsorship?.sourceUrl, sourceUrl);
-  assert.match(result.jobs[0].visaSponsorship?.evidence ?? "", new RegExp(evidence));
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship?.sourceUrl, sourceUrl);
+  assert.match(itemAt(result.jobs, 0).visaSponsorship?.evidence ?? "", new RegExp(evidence));
 });
 
 test("provider clones retain the hidden sponsorship description without serializing it", () => {

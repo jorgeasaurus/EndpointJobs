@@ -5,11 +5,13 @@ import { buildProviderJobId } from "../job-refresh/shared";
 import { companyAtsProviders } from "../job-refresh/providers/company-ats";
 import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
 import type { ProviderAdapter } from "../job-refresh/provider";
+import { itemAt } from "./item-at";
 
 const title = "Intune Endpoint Engineer";
 const longPrefix = "same-prefix-".repeat(12);
 const identities = [`${longPrefix}first`, `${longPrefix}second`, "abc-123"];
 const urls = identities.map((identity) => `https://example.com/jobs/${identity}`);
+const [firstUrl, secondUrl] = [itemAt(urls, 0), itemAt(urls, 1)];
 const providers: readonly ProviderAdapter[] = [techmapRssProvider, ...companyAtsProviders];
 
 const cases = [
@@ -37,7 +39,8 @@ for (const fixture of cases) {
     Object.assign(process.env, fixture.env);
     globalThis.fetch = async () => fixture.response();
     try {
-      const provider = providers.find((candidate) => candidate.id === fixture.provider)!;
+      const provider = providers.find((candidate) => candidate.id === fixture.provider);
+      assert.ok(provider);
       const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt: new Date("2026-07-15T12:00:00.000Z") });
       assert.equal(jobs.length, 3);
       assert.ok(jobs.every(Boolean));
@@ -68,7 +71,7 @@ test("Techmap hashes the complete source URL when the RSS item has no native ide
 });
 
 test("provider IDs preserve only unambiguous lossless short identities", () => {
-  assert.equal(buildProviderJobId("activate", "example", "abc-123", urls[0]), "activate-example-abc-123");
+  assert.equal(buildProviderJobId("activate", "example", "abc-123", firstUrl), "activate-example-abc-123");
   const identityPairs = [
     ["A-B", "same-id", "A B", "same-id"],
     ["Example", "same-id", "example", "same-id"],
@@ -77,33 +80,33 @@ test("provider IDs preserve only unambiguous lossless short identities", () => {
     ["a-b", "c", "a", "b-c"],
     [`${"a".repeat(96)}first`, "same-id", `${"a".repeat(96)}second`, "same-id"],
     ["A-B", `${longPrefix}same`, "A B", `${longPrefix}same`]
-  ];
+  ] as const;
   for (const [accountA, nativeA, accountB, nativeB] of identityPairs) {
     assert.notEqual(
-      buildProviderJobId("activate", accountA, nativeA, urls[0]),
-      buildProviderJobId("activate", accountB, nativeB, urls[0]),
+      buildProviderJobId("activate", accountA, nativeA, firstUrl),
+      buildProviderJobId("activate", accountB, nativeB, firstUrl),
       `distinct identity tuples: ${JSON.stringify([accountA, nativeA, accountB, nativeB])}`
     );
   }
   assert.notEqual(
-    buildProviderJobId("activate", "A-B", undefined, urls[0]),
-    buildProviderJobId("activate", "A B", undefined, urls[0])
+    buildProviderJobId("activate", "A-B", undefined, firstUrl),
+    buildProviderJobId("activate", "A B", undefined, firstUrl)
   );
 });
 
 test("hashed fallback IDs cannot collide with readable native IDs", () => {
-  const fallback = buildProviderJobId("activate", "example", undefined, urls[0]);
+  const fallback = buildProviderJobId("activate", "example", undefined, firstUrl);
   assert.match(fallback, /^activate-example--[a-f0-9]{10}$/);
 
   const hash = fallback.slice(fallback.lastIndexOf("--") + 2);
   const collidingNativeId = hash;
-  const readableTwin = buildProviderJobId("activate", "example", collidingNativeId, urls[1]);
+  const readableTwin = buildProviderJobId("activate", "example", collidingNativeId, secondUrl);
 
   assert.equal(readableTwin, `activate-example-${collidingNativeId}`);
   assert.notEqual(fallback, readableTwin);
   assert.notEqual(
     fallback,
-    buildProviderJobId("activate", "example", `--${hash}`, urls[1])
+    buildProviderJobId("activate", "example", `--${hash}`, secondUrl)
   );
 });
 

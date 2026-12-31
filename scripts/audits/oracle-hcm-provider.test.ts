@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { normalizeDescription, stripHtml } from "../job-refresh/shared";
 import { OracleHcmIncompleteSnapshotError, oracleHcmProvider } from "../job-refresh/providers/oracle-hcm";
+import { itemAt } from "./item-at";
 
 const fetchedAt = new Date("2026-09-12T12:00:00Z");
 const detail = {
@@ -37,7 +38,7 @@ test("Oracle HCM deduplicates searches and preserves employer dates, full text, 
   const requests = installFetch(t, [detail]);
   const jobs = await fetchJobs();
   assert.equal(jobs.length, 1);
-  const job = jobs[0]!;
+  const job = itemAt(jobs, 0);
   assert.equal(job.company, "Florida Blue");
   assert.equal(job.postedAt, "2026-08-20T10:58:59.000Z");
   assert.equal(job.expiresAt, "2026-09-21T03:55:00.000Z");
@@ -52,7 +53,7 @@ test("Oracle HCM deduplicates searches and preserves employer dates, full text, 
   assert.equal(job.sourceUrl, "https://fa-etum-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/floridablue/job/41900");
   assert.equal(job.applyUrl, job.sourceUrl);
   assert.equal(requests.filter((url) => url.pathname.endsWith("RequisitionDetails")).length, 1);
-  assert.ok(requests[0].searchParams.get("finder")?.includes("siteNumber=floridablue"));
+  assert.ok(itemAt(requests, 0).searchParams.get("finder")?.includes("siteNumber=floridablue"));
 });
 
 test("Oracle HCM excludes expired, future and unrelated roles", async (t) => {
@@ -83,7 +84,7 @@ test("Oracle HCM caps paginated searches before fetching excess details", async 
   });
   await assert.rejects(fetchJobs, /exceeded the 50 detail result bound/);
   assert.equal(requests.length, 3);
-  assert.ok(requests[2].searchParams.get("finder")?.includes("offset=50"));
+  assert.ok(itemAt(requests, 2).searchParams.get("finder")?.includes("offset=50"));
 });
 
 test("Oracle HCM rejects repeated requisitions within one paginated query", async (t) => {
@@ -284,7 +285,7 @@ for (const [label, records] of [
     const requests = installFetch(t, [...records]);
     await assert.rejects(fetchJobs, (error: unknown) => error instanceof OracleHcmIncompleteSnapshotError && /malformed requisition/.test(error.message));
     assert.equal(requests.length, 1);
-    assert.ok(requests[0].pathname.endsWith("recruitingCEJobRequisitions"));
+    assert.ok(itemAt(requests, 0).pathname.endsWith("recruitingCEJobRequisitions"));
   });
 }
 

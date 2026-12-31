@@ -3,6 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isPublicAddress, pinnedLookup, requestPublic, UnsafeDestinationError } from "../link-audit/network";
+import { itemAt } from "./item-at";
 
 const publicAnswers = [{ address: "93.184.216.34", family: 4 }];
 const options = () => ({ signal: AbortSignal.timeout(5_000) });
@@ -68,7 +69,7 @@ test("explicit local audit allowance applies only to its exact origin", async ()
 test("validated DNS answers are pinned to the socket lookup", async () => {
   const resolve = pinnedLookup(publicAnswers);
   const address = await new Promise<string>((resolveAddress, reject) => {
-    resolve("rebound.example", { family: 4 }, (error, result) => error ? reject(error) : resolveAddress(typeof result === "string" ? result : result[0].address));
+    resolve("rebound.example", { family: 4 }, (error, result) => error ? reject(error) : resolveAddress(typeof result === "string" ? result : itemAt(result, 0).address));
   });
   assert.equal(address, "93.184.216.34");
   let lookups = 0;
