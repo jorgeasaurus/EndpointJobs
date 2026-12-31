@@ -22,9 +22,8 @@ export function sponsorshipStatementGroups(description: string): string[][] | un
 
   for (const paragraph of joinListParagraphs(description.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n+/))) {
     const lines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
-    const entries = listMarker.test(paragraph)
-      ? flatListEntries(paragraph)
-      : followsQualificationHeading && isQualificationList(lines) ? lines : [paragraph];
+    const plainEntries = followsQualificationHeading && isQualificationList(lines) ? lines : [paragraph];
+    const entries = listMarker.test(paragraph) ? flatListEntries(paragraph) : plainEntries;
     if (!entries && sponsorshipMention.test(paragraph)) return undefined;
 
     groups.push(...(entries ?? []).map(splitStatements).filter((statements) => statements.length > 0));
