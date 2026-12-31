@@ -4,11 +4,11 @@ import type { FilterState } from "./filter-model";
 
 /** Names a single tool and Remote, so `/remote` and each `/[tool]` page have their own h1. */
 export function getResultsHeadingLabel(
-  { selectedTools, workplace }: Pick<FilterState, "selectedTools" | "workplace">,
+  { selectedTools: [tool, ...others], workplace }: Pick<FilterState, "selectedTools" | "workplace">,
   total: number
 ) {
-  const tool = selectedTools.length === 1 ? getEndpointToolLabel(selectedTools[0]) : "";
-  const remote = workplace === "Remote";
-  if (!tool && !remote) return "endpoint opportunities";
-  return `${remote ? "remote " : ""}${tool || "endpoint"} ${total === 1 ? "job" : "jobs"}`;
+  const subject = tool && others.length === 0 ? getEndpointToolLabel(tool) : "endpoint";
+  const remote = workplace === "Remote" ? "remote " : "";
+  if (subject === "endpoint" && !remote) return "endpoint opportunities";
+  return `${remote}${subject} ${total === 1 ? "job" : "jobs"}`;
 }

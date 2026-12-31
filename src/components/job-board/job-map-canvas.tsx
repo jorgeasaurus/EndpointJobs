@@ -1,25 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
+import { LocateFixed, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import type { GeoJSONSource, MapGeoJSONFeature } from "maplibre-gl";
-import Map, {
-  Layer,
-  Popup,
-  Source,
-  type MapLayerMouseEvent,
-  type MapLayerTouchEvent,
-  type MapRef,
-  type ViewStateChangeEvent
-} from "react-map-gl/maplibre";
+import Map, { Layer, Popup, Source, type MapLayerMouseEvent, type MapRef } from "react-map-gl/maplibre";
 
-import type { JobMapPoint } from "@/lib/job-map";
+import { buildJobMapPoints, type JobMapPoint, type JobMapRecord } from "@/lib/job-map";
 
+import { loadClusterSelection } from "./job-map-activation";
 import {
   clusterCountLayer,
   clusterLayer,
-  clusterLayerId,
   clusterMaxZoom,
   darkRasterStyle,
   defaultCenter,
@@ -32,236 +24,57 @@ import {
   unclusteredPointLayer
 } from "./job-map-config";
 import {
-  type ActivePopup,
-  type PopupSelection,
   buildFeatureCollection,
   buildJobPopup,
   getBestRenderedFocus,
   getEventFeature,
-  getFitPadding,
-  getInteractiveFeature,
   getJobBounds,
-  getJobFocusCoordinate,
   getVisiblePopup,
-  selectHoveredPopup
+  selectHoveredPopup,
+  type ActivePopup,
+  type PopupSelection
 } from "./job-map-features";
-import { loadClusterSelection } from "./job-map-activation";
 import { JobMapPopupContent } from "./job-map-popup";
 
-export function JobMapCanvas({ points }: { points: JobMapPoint[] }) {
+export function JobMapCanvas({ jobs }: { jobs: readonly JobMapRecord[] }) {
   const mapRef = useRef<MapRef>(null);
-  const [activePopup, setActivePopup] = useState<PopupSelection | null>(null);
-  const activationRef = useRef<AbortController | null>(null);
-  const cancelActivation = useCallback(() => {
-    activationRef.current?.abort();
-    activationRef.current = null;
-  }, []);
-  const closePopup = useCallback(() => {
-    cancelActivation();
-    setActivePopup(null);
-  }, [cancelActivation]);
-
-  useEffect(() => cancelActivation, [points, cancelActivation]);
-  const [zoomLevel, setZoomLevel] = useState(minZoom);
+  const points = useMemo(() => buildJobMapPoints(jobs), [jobs]);
   const featureCollection = useMemo(() => buildFeatureCollection(points), [points]);
-  const jobFocusCoordinate = useMemo(() => getJobFocusCoordinate(points), [points]);
-  const visiblePopup = useMemo(
-    () => getVisiblePopup(activePopup, points),
-    [activePopup, points]
-  );
-  const selectedPointId =
-    visiblePopup?.type === "job" ? visiblePopup.jobs[0]?.id ?? "__none" : "__none";
-
-  const selectedPointLayer = useMemo(
-    () => getSelectedPointLayer(selectedPointId),
-    [selectedPointId]
-  );
-
-  const fitToJobs = useCallback(
-    (duration = 650) => {
-      const map = mapRef.current;
-
-      if (!map) {
-        return;
-      }
-
-      if (points.length === 0) {
-        map.easeTo({
-          center: defaultCenter,
-          duration,
-          zoom: 2.2
-        });
-        return;
-      }
-
-      if (points.length === 1) {
-        const point = points[0];
-
-        map.easeTo({
-          center: [point.longitude, point.latitude],
-          duration,
-          zoom: 8.2
-        });
-        return;
-      }
-
-      map.fitBounds(getJobBounds(points), {
-        duration,
-        maxZoom: points.length < 8 ? 8.4 : 5.8,
-        padding: getFitPadding()
-      });
-    },
-    [points]
-  );
+  const { activate, cancel, close, hover, popup } = usePopupSelection(mapRef, points);
+  const [zoomLevel, setZoomLevel] = useState(minZoom);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => fitToJobs(420));
+    const frame = window.requestAnimationFrame(() => fitToJobs(mapRef.current, points, 420));
     return () => window.cancelAnimationFrame(frame);
-  }, [fitToJobs]);
-
-  function handleZoomIn() {
-    const map = mapRef.current;
-
-    if (!map) {
-      return;
-    }
-
-    map.easeTo({
-      center: visiblePopup
-        ? [visiblePopup.longitude, visiblePopup.latitude]
-        : getBestRenderedFocus(map) ?? jobFocusCoordinate,
-      duration: 180,
-      zoom: Math.min(maxZoom, map.getZoom() + 1)
-    });
-  }
-
-  function handleZoomOut() {
-    const map = mapRef.current;
-
-    if (!map) {
-      return;
-    }
-
-    map.easeTo({
-      duration: 220,
-      zoom: Math.max(minZoom, map.getZoom() - 1)
-    });
-  }
-
-  const handleMove = useCallback((event: ViewStateChangeEvent) => {
-    cancelActivation();
-    setZoomLevel(Number(event.viewState.zoom.toFixed(2)));
-  }, [cancelActivation]);
-
-  const handleMouseMove = useCallback((event: MapLayerMouseEvent) => {
-    const feature = getInteractiveFeature(event.features);
-    event.target.getCanvas().style.cursor = feature ? "pointer" : "";
-
-    if (!feature || feature.layer.id !== unclusteredLayerId) {
-      return;
-    }
-
-    const popup = buildJobPopup(feature);
-
-    if (!popup) {
-      return;
-    }
-
-    cancelActivation();
-    setActivePopup((current) => selectHoveredPopup(current, popup, points));
-  }, [cancelActivation, points]);
-
-  const handleMouseLeave = useCallback((event: MapLayerMouseEvent) => {
-    event.target.getCanvas().style.cursor = "";
-  }, []);
-
-  const activateFeature = useCallback(async (feature: MapGeoJSONFeature | undefined) => {
-    cancelActivation();
-    setActivePopup(null);
-    if (!feature) {
-      return;
-    }
-
-    if (feature.layer.id === unclusteredLayerId) {
-      const popup = buildJobPopup(feature);
-
-      if (popup) {
-        setActivePopup({ popup, points });
-      }
-
-      return;
-    }
-
-    if (feature.layer.id !== clusterLayerId) {
-      return;
-    }
-
-    const map = mapRef.current;
-    const source = map?.getMap().getSource<GeoJSONSource>(sourceId);
-
-    if (!map || !source) return;
-
-    const activation = new AbortController();
-    activationRef.current = activation;
-
-    try {
-      const selection = await loadClusterSelection(source, feature, map.getZoom(), activation.signal);
-      if (!selection || activation.signal.aborted) return;
-
-      // The completed selection owns its camera move; later motion cancels only pending work.
-      activationRef.current = null;
-      setActivePopup({ popup: selection.popup, points });
-      map.easeTo(selection.camera);
-    } catch (error) {
-      // Source updates can invalidate worker cluster IDs while a selection loads.
-      if (!activation.signal.aborted) console.warn("Unable to select map cluster", error);
-    }
-  }, [cancelActivation, points]);
-
-  const handleClick = useCallback(
-    (event: MapLayerMouseEvent) => {
-      void activateFeature(getEventFeature(event));
-    },
-    [activateFeature]
-  );
-
-  const handleTouchEnd = useCallback(
-    (event: MapLayerTouchEvent) => {
-      void activateFeature(getEventFeature(event));
-    },
-    [activateFeature]
-  );
+  }, [points]);
 
   return (
     <div
-      className={
-        visiblePopup
-          ? "job-map-canvas-wrap job-map-canvas-wrap--active-popup"
-          : "job-map-canvas-wrap"
-      }
+      className={popup ? "job-map-canvas-wrap job-map-canvas-wrap--active-popup" : "job-map-canvas-wrap"}
       id="job-map-canvas"
     >
       <Map
         ref={mapRef}
         attributionControl={false}
         cooperativeGestures={true}
-        initialViewState={{
-          latitude: defaultCenter[1],
-          longitude: defaultCenter[0],
-          zoom: minZoom
-        }}
+        initialViewState={{ latitude: defaultCenter[1], longitude: defaultCenter[0], zoom: minZoom }}
         interactiveLayerIds={interactiveLayerIds}
         mapStyle={darkRasterStyle}
         maxZoom={maxZoom}
         minZoom={minZoom}
         workerUrl="/maplibre/maplibre-gl-worker.mjs"
-        onClick={handleClick}
-        onLoad={() => window.requestAnimationFrame(() => fitToJobs(700))}
-        onMouseLeave={handleMouseLeave}
-        onMouseMove={handleMouseMove}
-        onMoveStart={cancelActivation}
-        onMove={handleMove}
-        onTouchEnd={handleTouchEnd}
+        onClick={(event) => void activate(getEventFeature(event))}
+        onLoad={() => window.requestAnimationFrame(() => fitToJobs(mapRef.current, points, 700))}
+        onMouseLeave={(event) => {
+          event.target.getCanvas().style.cursor = "";
+        }}
+        onMouseMove={hover}
+        onMoveStart={cancel}
+        onMove={(event) => {
+          cancel();
+          setZoomLevel(Number(event.viewState.zoom.toFixed(2)));
+        }}
+        onTouchEnd={(event) => void activate(getEventFeature(event))}
         renderWorldCopies={false}
         reuseMaps
         style={{ height: "100%", width: "100%" }}
@@ -277,48 +90,127 @@ export function JobMapCanvas({ points }: { points: JobMapPoint[] }) {
           <Layer {...clusterLayer} />
           <Layer {...clusterCountLayer} />
           <Layer {...unclusteredPointLayer} />
-          <Layer {...selectedPointLayer} />
+          <Layer {...getSelectedPointLayer(popup?.type === "job" ? popup.jobs[0]?.id : undefined)} />
         </Source>
 
-        {visiblePopup ? (
+        {popup ? (
           <Popup
             className="job-map-popup"
             closeButton={false}
             closeOnClick={false}
-            latitude={visiblePopup.latitude}
-            longitude={visiblePopup.longitude}
+            latitude={popup.latitude}
+            longitude={popup.longitude}
             maxWidth="340px"
             offset={22}
-            onClose={closePopup}
+            onClose={close}
           >
-            <JobMapPopupContent popup={visiblePopup} />
+            <JobMapPopupContent popup={popup} />
           </Popup>
         ) : null}
       </Map>
 
       <JobMapAttribution />
       <JobMapControls
-        onFitJobs={() => fitToJobs(520)}
-        onZoomIn={handleZoomIn}
-        onZoomOut={handleZoomOut}
+        onFitJobs={() => fitToJobs(mapRef.current, points, 520)}
+        onZoomIn={() => zoomIn(mapRef.current, points, popup)}
+        onZoomOut={() => zoomOut(mapRef.current)}
         zoomLevel={zoomLevel}
       />
 
-      {visiblePopup ? (
-        <JobMapMobileSheet onClose={closePopup} popup={visiblePopup} />
-      ) : null}
+      {popup ? <JobMapMobileSheet onClose={close} popup={popup} /> : null}
     </div>
   );
+}
+
+/** Owns the open popup and the cluster read that may still be loading one. */
+function usePopupSelection(mapRef: { current: MapRef | null }, points: JobMapPoint[]) {
+  const [selection, setSelection] = useState<PopupSelection | null>(null);
+  const activationRef = useRef<AbortController | null>(null);
+  const cancel = () => activationRef.current?.abort();
+
+  useEffect(() => () => activationRef.current?.abort(), [points]);
+
+  function close() {
+    cancel();
+    setSelection(null);
+  }
+
+  function hover(event: MapLayerMouseEvent) {
+    const feature = event.features?.[0];
+    event.target.getCanvas().style.cursor = feature ? "pointer" : "";
+    const popup = feature?.layer.id === unclusteredLayerId ? buildJobPopup(feature) : undefined;
+    if (!popup) return;
+    cancel();
+    setSelection((current) => selectHoveredPopup(current, popup, points));
+  }
+
+  async function activate(feature: MapGeoJSONFeature | undefined) {
+    close();
+    if (!feature) return;
+    if (feature.layer.id === unclusteredLayerId) {
+      const popup = buildJobPopup(feature);
+      if (popup) setSelection({ popup, points });
+      return;
+    }
+
+    const map = mapRef.current;
+    const source = map?.getMap().getSource<GeoJSONSource>(sourceId);
+    if (!map || !source) return;
+    const activation = new AbortController();
+    activationRef.current = activation;
+    try {
+      const cluster = await loadClusterSelection(source, feature, map.getZoom(), activation.signal);
+      if (!cluster) return;
+      // The completed selection owns its camera move; later motion cancels only pending work.
+      activationRef.current = null;
+      setSelection({ popup: cluster.popup, points });
+      map.easeTo(cluster.camera);
+    } catch (error) {
+      // Source updates can invalidate worker cluster IDs while a selection loads.
+      if (!activation.signal.aborted) console.warn("Unable to select map cluster", error);
+    }
+  }
+
+  return { activate, cancel, close, hover, popup: getVisiblePopup(selection, points) };
+}
+
+function fitToJobs(map: MapRef | null, points: JobMapPoint[], duration: number) {
+  const [first] = points;
+  if (!first) {
+    map?.easeTo({ center: defaultCenter, duration, zoom: 2.2 });
+  } else if (points.length === 1) {
+    map?.easeTo({ center: [first.longitude, first.latitude], duration, zoom: 8.2 });
+  } else {
+    const narrow = window.matchMedia("(max-width: 760px)").matches;
+    map?.fitBounds(getJobBounds(points), {
+      duration,
+      maxZoom: points.length < 8 ? 8.4 : 5.8,
+      padding: narrow
+        ? { bottom: 72, left: 42, right: 42, top: 34 }
+        : { bottom: 74, left: 54, right: 54, top: 50 }
+    });
+  }
+}
+
+function zoomIn(map: MapRef | null, points: JobMapPoint[], popup: ActivePopup | null) {
+  if (!map) return;
+  const middle = popup ?? points[Math.floor(points.length / 2)];
+  const target: [number, number] = middle ? [middle.longitude, middle.latitude] : defaultCenter;
+  map.easeTo({
+    center: popup ? target : getBestRenderedFocus(map) ?? target,
+    duration: 180,
+    zoom: Math.min(maxZoom, map.getZoom() + 1)
+  });
+}
+
+function zoomOut(map: MapRef | null) {
+  map?.easeTo({ duration: 220, zoom: Math.max(minZoom, map.getZoom() - 1) });
 }
 
 function JobMapAttribution() {
   return (
     <div className="job-map-attribution">
-      <a
-        href="https://www.openstreetmap.org/copyright"
-        rel="noopener noreferrer"
-        target="_blank"
-      >
+      <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer" target="_blank">
         OpenStreetMap
       </a>
       <span>/</span>
@@ -340,57 +232,41 @@ function JobMapControls({
   onZoomOut: () => void;
   zoomLevel: number;
 }) {
+  const atMaximum = zoomLevel >= maxZoom - 0.01;
+  const atMinimum = zoomLevel <= minZoom + 0.01;
+
   return (
     <div className="job-map-controls" aria-label="Map zoom controls">
-      <button
-        aria-label="Zoom in map"
-        className="job-map-control-button"
-        disabled={zoomLevel >= maxZoom - 0.01}
-        onClick={onZoomIn}
-        title="Zoom in"
-        type="button"
-      >
-        <ZoomIn size={15} aria-hidden="true" />
-      </button>
-      <button
-        aria-label="Zoom out map"
-        className="job-map-control-button"
-        disabled={zoomLevel <= minZoom + 0.01}
-        onClick={onZoomOut}
-        title="Zoom out"
-        type="button"
-      >
-        <ZoomOut size={15} aria-hidden="true" />
-      </button>
-      <button
-        aria-label="Fit map to jobs"
-        className="job-map-control-button"
-        onClick={onFitJobs}
-        title="Fit jobs"
-        type="button"
-      >
-        <LocateFixed size={15} aria-hidden="true" />
-      </button>
+      <ControlButton Icon={ZoomIn} disabled={atMaximum} label="Zoom in map" onClick={onZoomIn} title="Zoom in" />
+      <ControlButton Icon={ZoomOut} disabled={atMinimum} label="Zoom out map" onClick={onZoomOut} title="Zoom out" />
+      <ControlButton Icon={LocateFixed} label="Fit map to jobs" onClick={onFitJobs} title="Fit jobs" />
       <span className="job-map-zoom-readout">{Math.round(zoomLevel * 100)}%</span>
     </div>
   );
 }
 
-function JobMapMobileSheet({
-  onClose,
-  popup
+function ControlButton({
+  Icon,
+  label,
+  ...attributes
 }: {
-  onClose: () => void;
-  popup: ActivePopup;
+  Icon: LucideIcon;
+  disabled?: boolean;
+  label: string;
+  onClick: () => void;
+  title: string;
 }) {
   return (
+    <button aria-label={label} className="job-map-control-button" {...attributes} type="button">
+      <Icon size={15} aria-hidden="true" />
+    </button>
+  );
+}
+
+function JobMapMobileSheet({ onClose, popup }: { onClose: () => void; popup: ActivePopup }) {
+  return (
     <div className="job-map-mobile-sheet">
-      <button
-        aria-label="Close selected job"
-        className="job-map-sheet-close"
-        onClick={onClose}
-        type="button"
-      >
+      <button aria-label="Close selected job" className="job-map-sheet-close" onClick={onClose} type="button">
         <X size={15} aria-hidden="true" />
       </button>
       <JobMapPopupContent popup={popup} />

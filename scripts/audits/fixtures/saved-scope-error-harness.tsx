@@ -30,50 +30,40 @@ function Harness() {
     [savedOnly]
   );
   const board = useBoardPage(initialPage, initialFilterState, 1, initialFilterKey, saved);
+  const savedIds = new Set<string>();
+  const viewedIds = new Set<string>();
   const results = presentBoardResults({
+    ...board.page,
     hideViewed: false,
-    jobs: board.page.jobs,
-    loading: board.status === "loading",
-    page: board.page.page,
-    pageSize: board.page.pageSize,
-    pendingScope: board.pendingScope,
+    loading: board.status === "loading" || board.status === "switching",
+    pendingScope: board.status === "switching",
     requestedPage: 1,
-    savedIds: new Set<string>(),
-    savedOnly: savedOnly && board.scope === "saved",
-    total: board.page.total,
-    totalPages: board.page.totalPages,
-    viewedIds: new Set<string>()
+    savedIds,
+    savedOnly: savedOnly && board.showsSaved,
+    viewedIds
   });
 
   return (
     <OpenRolesSection
-      clearFilters={() => undefined}
-      currentPage={results.currentPage}
+      account={{
+        hideViewed: false,
+        savedIds,
+        savedOnly,
+        signedIn: true,
+        toggleHideViewed: () => undefined,
+        toggleSaved: async () => undefined,
+        viewedIds
+      }}
+      board={board}
+      dispatch={() => undefined}
       filters={initialFilterState}
       headingFilters={initialFilterState}
-      hideViewed={false}
-      listedJobs={results.listedJobs}
-      loading={board.status === "loading"}
       onPageChange={() => undefined}
-      onRetry={board.retry}
-      onSortChange={() => undefined}
-      onToggleHideViewed={() => undefined}
-      onToggleSaved={() => undefined}
       onToggleSavedOnly={() => setSavedOnly((current) => !current)}
-      pageEnd={results.pageEnd}
-      pageStart={results.pageStart}
-      pendingScope={board.pendingScope}
-      queryError={board.status === "error"}
+      results={results}
       resultsRef={resultsRef}
-      savedIds={new Set()}
-      savedOnly={savedOnly}
       selectedJobIds={new Set()}
-      signedIn
       toggleComparison={() => undefined}
-      totalJobs={results.totalJobs}
-      totalPages={results.totalPages}
-      viewedIds={new Set()}
-      viewingSaved={results.viewingSaved}
     />
   );
 }

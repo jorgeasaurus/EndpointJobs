@@ -1,4 +1,3 @@
-import { minimumSalaryFilterValues } from "@/lib/job-filters";
 import type {
   FreshnessFilter,
   JobFilters,
@@ -6,22 +5,20 @@ import type {
   MinimumSalaryFilter,
   SortKey
 } from "@/lib/job-filters";
-export { filterJobs } from "@/lib/job-filters";
-export type { FreshnessFilter, MetroAreaFilter, MinimumSalaryFilter, SortKey } from "@/lib/job-filters";
-import type {
-  EndpointTool,
-  Platform,
-  RoleFamily,
-  Seniority,
-  Workplace
-} from "@/types/job";
+import { getEndpointToolLabel } from "@/lib/job-taxonomy";
+import { platformOptions, roleFamilyOptions, seniorityOptions, toolOptions } from "@/lib/jobs";
+import { metroAreaOptions } from "@/lib/metro-areas";
+import { sponsorshipLabels, sponsorshipStatuses } from "@/lib/visa-sponsorship";
+import type { EndpointTool, Platform } from "@/types/job";
 
-export type SeniorityFilter = "All" | Seniority;
-export type RoleFamilyFilter = "All" | RoleFamily;
-export type WorkplaceFilter = "Any" | Exclude<Workplace, "Unknown">;
-export { metroAreaOptions, minimumSalaryFilterValues } from "@/lib/job-filters";
+export { filterJobs, metroAreaOptions } from "@/lib/job-filters";
+export type { FreshnessFilter, MinimumSalaryFilter } from "@/lib/job-filters";
 
 export type FilterState = JobFilters;
+export type FilterKey = keyof FilterState;
+export type SeniorityFilter = FilterState["seniority"];
+export type RoleFamilyFilter = FilterState["roleFamily"];
+export type WorkplaceFilter = FilterState["workplace"];
 
 export type FilterAction =
   | { type: "setSponsorship"; value: FilterState["sponsorship"] }
@@ -43,15 +40,6 @@ export type FilterAction =
 
 export type FilterDispatch = (action: FilterAction) => void;
 
-export function withInitialTools(tools: readonly EndpointTool[] = []): FilterState {
-  if (tools.length === 0) return initialFilterState;
-
-  return {
-    ...initialFilterState,
-    selectedTools: [...tools]
-  };
-}
-
 export const initialFilterState: FilterState = {
   query: "",
   locationQuery: "",
@@ -69,56 +57,11 @@ export const initialFilterState: FilterState = {
   sort: "newest"
 };
 
-export const freshnessFilterOptions: {
-  value: FreshnessFilter;
-  label: string;
-}[] = [
-  { value: "Any", label: "Any" },
-  { value: "1", label: "Last 1 day" },
-  { value: "7", label: "Last 7 days" },
-  { value: "14", label: "Last 14 days" },
-  { value: "30", label: "Last 30 days" }
-];
-
-export const workplaceFilterOptions: {
-  value: WorkplaceFilter;
-  label: string;
-}[] = [
-  { value: "Any", label: "Any" },
-  { value: "Remote", label: "Remote" },
-  { value: "Hybrid", label: "Hybrid" },
-  { value: "On-site", label: "On-site" }
-];
-
-export const sortOptions: { value: SortKey; label: string }[] = [
-  { value: "newest", label: "Newest" },
-  { value: "salary", label: "Compensation" },
-  { value: "company", label: "Company" }
-];
-
-export const minimumSalaryFilterOptions: {
-  value: MinimumSalaryFilter;
-  label: string;
-}[] = [
-  { value: "Any", label: "Any salary" },
-  { value: "80000", label: "$80k+" },
-  { value: "100000", label: "$100k+" },
-  { value: "120000", label: "$120k+" },
-  { value: "150000", label: "$150k+" },
-  { value: "180000", label: "$180k+" },
-  { value: "200000", label: "$200k+" }
-];
-
-export function isMinimumSalaryFilter(
-  value: string
-): value is MinimumSalaryFilter {
-  return minimumSalaryFilterValues.some((option) => option === value);
+export function withInitialTools(tools: readonly EndpointTool[] = []): FilterState {
+  return { ...initialFilterState, selectedTools: [...tools] };
 }
 
-export function filterReducer(
-  state: FilterState,
-  action: FilterAction
-): FilterState {
+export function filterReducer(state: FilterState, action: FilterAction): FilterState {
   switch (action.type) {
     case "setSponsorship":
       return { ...state, sponsorship: action.value };
@@ -127,20 +70,11 @@ export function filterReducer(
     case "setLocationQuery":
       return { ...state, locationQuery: action.value };
     case "togglePlatform":
-      return {
-        ...state,
-        selectedPlatforms: toggleValue(state.selectedPlatforms, action.value)
-      };
+      return { ...state, selectedPlatforms: toggleValue(state.selectedPlatforms, action.value) };
     case "toggleTool":
-      return {
-        ...state,
-        selectedTools: toggleValue(state.selectedTools, action.value)
-      };
+      return { ...state, selectedTools: toggleValue(state.selectedTools, action.value) };
     case "toggleMetroArea":
-      return {
-        ...state,
-        selectedMetroAreas: toggleValue(state.selectedMetroAreas, action.value)
-      };
+      return { ...state, selectedMetroAreas: toggleValue(state.selectedMetroAreas, action.value) };
     case "toggleSalaryOnly":
       return { ...state, salaryOnly: !state.salaryOnly };
     case "toggleLeadershipOnly":
@@ -164,8 +98,196 @@ export function filterReducer(
   }
 }
 
-function toggleValue<T>(values: T[], value: T) {
-  return values.includes(value)
-    ? values.filter((current) => current !== value)
-    : [...values, value];
+function toggleValue<Value>(values: Value[], value: Value) {
+  return values.includes(value) ? values.filter((current) => current !== value) : [...values, value];
+}
+
+export type FilterOption<Value> = { value: Value; label: string };
+
+export const workplaceFilterOptions: FilterOption<WorkplaceFilter>[] = [
+  { value: "Any", label: "Any" },
+  { value: "Remote", label: "Remote" },
+  { value: "Hybrid", label: "Hybrid" },
+  { value: "On-site", label: "On-site" }
+];
+
+export const sponsorshipFilterOptions: FilterOption<FilterState["sponsorship"]>[] = [
+  { value: "Any", label: "Any" },
+  ...sponsorshipStatuses.map((status) => ({ value: status, label: sponsorshipLabels[status] }))
+];
+
+export const minimumSalaryFilterOptions: FilterOption<MinimumSalaryFilter>[] = [
+  { value: "Any", label: "Any salary" },
+  { value: "80000", label: "$80k+" },
+  { value: "100000", label: "$100k+" },
+  { value: "120000", label: "$120k+" },
+  { value: "150000", label: "$150k+" },
+  { value: "180000", label: "$180k+" },
+  { value: "200000", label: "$200k+" }
+];
+
+export const seniorityFilterOptions: FilterOption<SeniorityFilter>[] = ["All" as const, ...seniorityOptions]
+  .map((value) => ({ value, label: value }));
+
+export const roleFamilyFilterOptions: FilterOption<RoleFamilyFilter>[] = ["All" as const, ...roleFamilyOptions]
+  .map((value) => ({ value, label: value }));
+
+export const freshnessFilterOptions: FilterOption<FreshnessFilter>[] = [
+  { value: "Any", label: "Any" },
+  { value: "1", label: "Last 1 day" },
+  { value: "7", label: "Last 7 days" },
+  { value: "14", label: "Last 14 days" },
+  { value: "30", label: "Last 30 days" }
+];
+
+export const sortOptions: FilterOption<SortKey>[] = [
+  { value: "newest", label: "Newest" },
+  { value: "salary", label: "Compensation" },
+  { value: "company", label: "Company" }
+];
+
+export type ActiveFilterItem = {
+  clearAction: FilterAction;
+  id: string;
+  label: string;
+  variant?: "salary";
+};
+
+type FilterSpec<Value> = {
+  /** Reads the URL text. Unknown text turns the filter off. */
+  parse: (text: string) => Value;
+  /** The URL text, "" while the filter is off. */
+  format: (value: Value) => string;
+  chips: (value: Value) => ActiveFilterItem[];
+  /** Names the filter in the "Nothing matches" message. */
+  reason: (value: Value) => string;
+};
+
+function text(noun: string, chip: ActiveFilterItem): FilterSpec<string> {
+  return {
+    parse: (value) => value,
+    format: (value) => (value.trim() ? value : ""),
+    chips: (value) => [{ ...chip, label: `${chip.label}${value.trim()}` }],
+    reason: (value) => `${noun} “${value.trim()}”`
+  };
+}
+
+function flag(reason: string, chip: ActiveFilterItem): FilterSpec<boolean> {
+  return {
+    parse: (value) => value === "1",
+    format: (value) => (value ? "1" : ""),
+    chips: () => [chip],
+    reason: () => reason
+  };
+}
+
+/** `chip.label` is the prefix of the option's own label. */
+function choice<Value extends string>(
+  options: readonly FilterOption<Value>[],
+  off: Value,
+  reason: (value: Value) => string,
+  chip: ActiveFilterItem
+): FilterSpec<Value> {
+  return {
+    parse: (value) => options.find((option) => option.value === value)?.value ?? off,
+    format: (value) => (value === off ? "" : value),
+    chips: (value) =>
+      options
+        .filter((option) => option.value === value)
+        .map((option) => ({ ...chip, label: `${chip.label}${option.label}` })),
+    reason
+  };
+}
+
+function list<Value extends string>(
+  options: readonly Value[],
+  separator: string,
+  reason: string,
+  chip: (value: Value) => ActiveFilterItem
+): FilterSpec<Value[]> {
+  return {
+    parse: (value) => {
+      const items = new Set(value.split(separator).map((item) => item.trim()));
+      return [...items].flatMap((item) => options.find((option) => option === item) ?? []);
+    },
+    format: (values) => values.join(separator),
+    chips: (values) => values.map(chip),
+    reason: () => reason
+  };
+}
+
+/** One row per filter: its URL text, its removable chips, and its name when nothing matches. */
+export const filterTable: { [Key in FilterKey]: FilterSpec<FilterState[Key]> } = {
+  query: text("search", { id: "query", label: "Search: ", clearAction: { type: "setQuery", value: "" } }),
+  locationQuery: text("location", {
+    id: "location-query",
+    label: "Location: ",
+    clearAction: { type: "setLocationQuery", value: "" }
+  }),
+  selectedPlatforms: list(platformOptions, ",", "platform filters", (value) => ({
+    id: `platform:${value}`,
+    label: value,
+    clearAction: { type: "togglePlatform", value }
+  })),
+  selectedTools: list(toolOptions, ",", "tool filters", (value) => ({
+    id: `tool:${value}`,
+    label: getEndpointToolLabel(value),
+    clearAction: { type: "toggleTool", value }
+  })),
+  selectedMetroAreas: list(metroAreaOptions, "|", "metro areas", (value) => ({
+    id: `metro-area:${value}`,
+    label: `Metro: ${value}`,
+    clearAction: { type: "toggleMetroArea", value }
+  })),
+  workplace: choice(workplaceFilterOptions, initialFilterState.workplace, (value) => `${value} workplace`, {
+    id: "workplace",
+    label: "",
+    clearAction: { type: "setWorkplace", value: "Any" }
+  }),
+  sponsorship: choice(sponsorshipFilterOptions, initialFilterState.sponsorship, () => "visa sponsorship", {
+    id: "sponsorship",
+    label: "Visa: ",
+    clearAction: { type: "setSponsorship", value: "Any" }
+  }),
+  salaryOnly: flag("salary shown", {
+    id: "salary",
+    label: "Salary shown",
+    clearAction: { type: "toggleSalaryOnly" },
+    variant: "salary"
+  }),
+  leadershipOnly: flag("leadership", {
+    id: "leadership",
+    label: "Leadership",
+    clearAction: { type: "toggleLeadershipOnly" }
+  }),
+  minimumSalary: choice(minimumSalaryFilterOptions, initialFilterState.minimumSalary, () => "a minimum salary", {
+    id: "minimum-salary",
+    label: "Minimum: ",
+    clearAction: { type: "setMinimumSalary", value: "Any" },
+    variant: "salary"
+  }),
+  seniority: choice(seniorityFilterOptions, initialFilterState.seniority, (value) => `${value} seniority`, {
+    id: "seniority",
+    label: "",
+    clearAction: { type: "setSeniority", value: "All" }
+  }),
+  roleFamily: choice(roleFamilyFilterOptions, initialFilterState.roleFamily, (value) => value, {
+    id: "family",
+    label: "",
+    clearAction: { type: "setRoleFamily", value: "All" }
+  }),
+  freshness: choice(freshnessFilterOptions, initialFilterState.freshness, () => "a freshness window", {
+    id: "freshness",
+    label: "",
+    clearAction: { type: "setFreshness", value: "Any" }
+  }),
+  sort: choice(sortOptions, initialFilterState.sort, () => "sorting", {
+    id: "sort",
+    label: "Sort: ",
+    clearAction: { type: "setSort", value: "newest" }
+  })
+};
+
+export function formatFilter<Key extends FilterKey>(filters: FilterState, key: Key) {
+  return filterTable[key].format(filters[key]);
 }

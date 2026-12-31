@@ -2,10 +2,8 @@ import type { StyleSpecification } from "maplibre-gl";
 import type { LayerProps } from "react-map-gl/maplibre";
 
 export const sourceId = "job-locations";
-export const clusterLayerId = "job-clusters";
-const clusterCountLayerId = "job-cluster-counts";
+const clusterLayerId = "job-clusters";
 export const unclusteredLayerId = "job-points";
-const selectedPointLayerId = "job-selected-points";
 export const minZoom = 0;
 export const maxZoom = 18;
 export const clusterMaxZoom = 15;
@@ -22,12 +20,9 @@ export const darkRasterStyle: StyleSpecification = {
     "carto-dark": {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      tiles: [
-        `https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png${cartoKeyQuery}`,
-        `https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png${cartoKeyQuery}`,
-        `https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png${cartoKeyQuery}`,
-        `https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png${cartoKeyQuery}`
-      ],
+      tiles: ["a", "b", "c", "d"].map(
+        (host) => `https://${host}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png${cartoKeyQuery}`
+      ),
       tileSize: 256,
       type: "raster"
     }
@@ -35,9 +30,7 @@ export const darkRasterStyle: StyleSpecification = {
   layers: [
     {
       id: "background",
-      paint: {
-        "background-color": "#050505"
-      },
+      paint: { "background-color": "#050505" },
       type: "background"
     },
     {
@@ -76,7 +69,7 @@ export const clusterLayer: LayerProps = {
 };
 
 export const clusterCountLayer: LayerProps = {
-  id: clusterCountLayerId,
+  id: "job-cluster-counts",
   filter: ["has", "point_count"],
   layout: {
     "text-field": ["get", "point_count_abbreviated"],
@@ -96,56 +89,24 @@ export const unclusteredPointLayer: LayerProps = {
   id: unclusteredLayerId,
   filter: ["!", ["has", "point_count"]],
   paint: {
-    "circle-color": [
-      "case",
-      ["boolean", ["get", "hasSalary"], false],
-      "#ccff00",
-      "#10b981"
-    ],
+    "circle-color": ["case", ["boolean", ["get", "hasSalary"], false], "#ccff00", "#10b981"],
     "circle-opacity": 0.94,
-    "circle-radius": [
-      "interpolate",
-      ["linear"],
-      ["zoom"],
-      3,
-      5,
-      8,
-      7,
-      14,
-      10
-    ],
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 5, 8, 7, 14, 10],
     "circle-stroke-color": "rgba(5, 5, 5, 0.92)",
-    "circle-stroke-width": [
-      "interpolate",
-      ["linear"],
-      ["zoom"],
-      3,
-      1.5,
-      10,
-      2.5
-    ]
+    "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 3, 1.5, 10, 2.5]
   },
   source: sourceId,
   type: "circle"
 };
 
-export function getSelectedPointLayer(selectedPointId: string): LayerProps {
+/** Rings the selected job. Without one the filter matches nothing. */
+export function getSelectedPointLayer(selectedPointId = "__none"): LayerProps {
   return {
-    id: selectedPointLayerId,
+    id: "job-selected-points",
     filter: ["==", ["get", "pointId"], selectedPointId],
     paint: {
       "circle-color": "rgba(0, 0, 0, 0)",
-      "circle-radius": [
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        3,
-        11,
-        8,
-        15,
-        14,
-        22
-      ],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 11, 8, 15, 14, 22],
       "circle-stroke-color": "#ccff00",
       "circle-stroke-opacity": 0.9,
       "circle-stroke-width": 2.5
