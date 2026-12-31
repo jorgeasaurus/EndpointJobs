@@ -4,7 +4,7 @@ import { z } from "zod";
 export type ProviderProbe = {
   provider: string;
   url: string;
-  payloads: { open: z.ZodType; closed: z.ZodType; missing: z.ZodType };
+  payloads: { open: z.ZodType; closed: z.ZodType; missing: (status: number) => z.ZodType };
 };
 export type ProviderResult = { status: "ok" | "dead" | "unverified"; reason: string };
 
@@ -17,7 +17,6 @@ type JobBoard = {
 };
 
 const workdayPosting = z.object({ title: z.string(), id: z.string() });
-const missingStatus = z.literal([404, 410]);
 
 const jobBoards: readonly JobBoard[] = [
   {
@@ -34,8 +33,8 @@ const jobBoards: readonly JobBoard[] = [
           workdayPosting.extend({ posted: z.literal(false) })
         ])
       }),
-      missing: z.object({
-        httpStatus: missingStatus,
+      missing: (status) => z.object({
+        httpStatus: z.literal(status),
         message: z.string().startsWith("not found: Job_Posting_Anchor_ID=")
       })
     })
@@ -47,7 +46,7 @@ const jobBoards: readonly JobBoard[] = [
     payloads: (_board, id) => ({
       open: z.object({ id: z.coerce.string().pipe(z.literal(id)), title: z.string() }),
       closed: z.never(),
-      missing: z.object({ status: missingStatus, error: z.literal("Job not found") })
+      missing: (status) => z.object({ status: z.literal(status), error: z.literal("Job not found") })
     })
   },
   {
@@ -57,7 +56,7 @@ const jobBoards: readonly JobBoard[] = [
     payloads: (_host, _company, id) => ({
       open: z.object({ id: z.literal(id), text: z.string() }),
       closed: z.never(),
-      missing: z.object({ ok: z.literal(false), error: z.literal("Document not found") })
+      missing: () => z.object({ ok: z.literal(false), error: z.literal("Document not found") })
     })
   },
   {
@@ -69,7 +68,7 @@ const jobBoards: readonly JobBoard[] = [
         offer: z.object({ slug: z.literal(slug), title: z.string(), status: z.literal("published") })
       }),
       closed: z.never(),
-      missing: z.object({ error: z.literal("Not Found") })
+      missing: () => z.object({ error: z.literal("Not Found") })
     })
   }
 ];
@@ -95,7 +94,7 @@ export function classifyProviderPayload(
   const isSuccess = status >= 200 && status < 300;
   const isMissing = status === 404 || status === 410;
 
-  if (isMissing && answers(payloads.missing)) {
+  if (isMissing && answers(payloads.missing(status))) {
     return { status: "dead", reason: `${provider} job API confirms posting not found (${status})` };
   }
   if (isSuccess && answers(payloads.closed)) {

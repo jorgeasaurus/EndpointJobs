@@ -201,3 +201,14 @@ test("a redirect that drops credentials or changes the port is not the same reso
   assert.equal(outcome(200, "https://a.test:8443/job/1", "https://a.test/job/1"), "unverified");
   assert.equal(outcome(404, "http://a.test:443/job/1", "https://a.test/job/1?trk=1"), "dead");
 });
+
+test("a not-found payload must repeat the HTTP status it came with", () => {
+  const probe = getProviderProbe("https://boards.greenhouse.io/acme/jobs/123");
+  assert.ok(probe);
+  const read = (status: number, reported: number) =>
+    classifyProviderPayload(probe, status, JSON.stringify({ status: reported, error: "Job not found" })).status;
+  assert.equal(read(404, 404), "dead");
+  assert.equal(read(410, 410), "dead");
+  assert.equal(read(404, 410), "unverified");
+  assert.equal(read(410, 404), "unverified");
+});
