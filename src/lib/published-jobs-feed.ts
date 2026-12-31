@@ -42,18 +42,23 @@ export type FeedEnv = {
   JOBS_FEED_URL?: string;
 };
 
-const liveSource: FeedSource = { transport: requestFeed, now: Date.now, sharedVersion: readTaggedSnapshotVersion };
-
-let source = liveSource;
+let source = feedSource(requestFeed);
 let state: FeedState = { status: "unread" };
 /** Separate from `state`: a read can be in flight in every status. */
 let flight: { key: string; promise: Promise<JobsFeed> } | undefined;
 
+function feedSource(
+  transport: FeedSource["transport"],
+  { now = () => Date.now(), sharedVersion = readTaggedSnapshotVersion }: Partial<Omit<FeedSource, "transport">> = {}
+): FeedSource {
+  return { transport, now, sharedVersion };
+}
+
 export function resetPublishedJobsFeedForTests(
-  transport = liveSource.transport,
+  transport = requestFeed,
   options?: Partial<Omit<FeedSource, "transport">>
 ) {
-  source = { ...liveSource, transport, ...options };
+  source = feedSource(transport, options);
   state = { status: "unread" };
   flight = undefined;
 }
@@ -121,7 +126,7 @@ async function refreshPublishedFeed({ url, env, now, version, etag }: FeedRead) 
     status: "failed",
     snapshot: state.snapshot,
     retryAt: now + jobsFeedRetryBackoffMs,
-    blockedVersion: version ?? (state.status === "failed" ? state.blockedVersion : undefined)
+    blockedVersion: version || (state.status === "failed" ? state.blockedVersion : undefined)
   };
   return currentFeed();
 }
@@ -136,26 +141,33 @@ export async function revalidatePublishedFeed(
   env: FeedEnv = currentFeedEnv(),
   retries?: { attempts?: number; delayMs?: number }
 ): Promise<{ revalidated: boolean; updatedAt?: string }> {
+  const { snapshot } = state;
+  state = { status: "unread" };
   const url = jobsFeedReadUrl(env);
   if (!url) {
     const revalidated = isSnapshotCurrent(bundledFeed, expectedUpdatedAt);
     if (revalidated) revalidate();
+    else restoreSnapshot(snapshot);
     return { revalidated, updatedAt: bundledFeed.updatedAt };
   }
 
-  const { snapshot } = state;
-  state = { status: "unread" };
   // The feed body is the readiness check. revalidateTag then refills the shared
   // version from the newer of the pointer and this timestamp, including custom
   // feed URLs, so warm instances bypass their in-memory snapshot.
   const loaded = await waitForSnapshot(url, expectedUpdatedAt, retries);
   if (!loaded) {
-    state = snapshot ? { status: "read", snapshot } : { status: "unread" };
+    restoreSnapshot(snapshot);
     return { revalidated: false, updatedAt: snapshot?.feed.updatedAt };
   }
   const feed = rememberFeed(loaded, source.now() + memoryTtlMs(env));
   revalidate();
   return { revalidated: true, updatedAt: feed.updatedAt };
+}
+
+/** Undoes a failed revalidation. A reader that failed meanwhile keeps its retry delay. */
+function restoreSnapshot(snapshot: Snapshot | undefined) {
+  if (state.status === "failed") state = { ...state, snapshot };
+  else state = snapshot ? { status: "read", snapshot } : { status: "unread" };
 }
 
 async function waitForSnapshot(url: string, updatedAt: string | undefined, { attempts = 4, delayMs = 200 } = {}) {
@@ -164,21 +176,19 @@ async function waitForSnapshot(url: string, updatedAt: string | undefined, { att
       readRemoteFeed(url, updatedAt)
     ));
     if (loaded && isSnapshotCurrent(loaded.remote, updatedAt)) return loaded;
-    if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (attempt < attempts && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   return undefined;
 }
 
-const feedShape = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
-
-function isJobsFeed(value: unknown): value is JobsFeed {
-  return feedShape.safeParse(value).success;
-}
+const feedEnvelope = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
 
 export function parsePublishedJobsFeed(body: string): JobsFeed | undefined {
   try {
     const value: unknown = JSON.parse(body);
-    return isJobsFeed(value) ? value : undefined;
+    // Our own refresh job writes the feed. Rejecting a whole snapshot over one field would leave the old
+    // one up, so only the envelope is checked: `source` and the listing fields are asserted, not proven.
+    return feedEnvelope.safeParse(value).success ? value as JobsFeed : undefined;
   } catch {
     return undefined;
   }
@@ -205,19 +215,22 @@ export function collectFeedResponse(
       destroyRequest(error);
       reject(error);
     };
-    response.on("data", (chunk: Buffer) => {
-      received += chunk.length;
+    response.on("data", (chunk: Buffer | string) => {
+      if (received > maximumFeedBytes) return;
+      const bytes = Buffer.from(chunk);
+      received += bytes.length;
       if (received > maximumFeedBytes) fail(new Error("Jobs feed is larger than 20MB"));
-      else chunks.push(chunk);
+      else chunks.push(bytes);
     });
     response.on("error", fail);
     response.on("aborted", () => fail(new Error("Jobs feed response aborted")));
     response.on("end", () => {
-      if (!response.complete) reject(new Error("Jobs feed response aborted"));
+      const { etag } = response.headers;
+      if (response.aborted || response.complete === false) reject(new Error("Jobs feed response aborted"));
       resolve({
         status: response.statusCode ?? 0,
         body: Buffer.concat(chunks).toString("utf8"),
-        etag: response.headers.etag ?? null
+        etag: typeof etag === "string" ? etag : null
       });
     });
   });
@@ -267,6 +280,7 @@ async function readTaggedSnapshotVersion(feedUrl: string): Promise<string | unde
 
 /** Prefer the feed timestamp when the version pointer is missing or older. */
 export function selectSharedSnapshotVersion(pointer: string | undefined, feedUpdatedAt: string | undefined) {
+  if (!pointer || !feedUpdatedAt) return pointer || feedUpdatedAt;
   return snapshotTime(feedUpdatedAt) >= snapshotTime(pointer) ? feedUpdatedAt : pointer;
 }
 
