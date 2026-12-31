@@ -4,19 +4,17 @@ import { writeFeed } from "./job-refresh/feed-safety";
 import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
 import { limitFeedJobs, selectFeedJobs } from "./job-refresh/job-selection";
 import { resolveJobMapLocation } from "./job-refresh/map-location";
-import type { ProviderAdapter } from "./job-refresh/provider";
-import { OracleHcmIncompleteSnapshotError } from "./job-refresh/providers/oracle-hcm";
-import { WorkdayIncompleteSnapshotError } from "./job-refresh/providers/workday";
+import { IncompleteSnapshotError, type ProviderAdapter } from "./job-refresh/provider";
 import { providerUrl, selectProviders, type ProviderId } from "./job-refresh/registry";
 import { mergeRetainedSerpApiJobs } from "./job-refresh/retained-jobs";
 import {
   readPreviousFeedJobs,
-  readPreviousFeedSourceJobs,
   resolveRetentionFeedPath
 } from "./job-refresh/retention-snapshot";
 import { extractSalaryFromText, formatProviderError, getPositiveInteger } from "./job-refresh/shared";
 
 import { isExcludedJobSourceUrl, isSourceFreshnessExpired, normalizeJobSourceUrl } from "../src/lib/job-exclusions";
+import { serpApiJobSourceName } from "../src/lib/job-sources";
 import { withResolvedWorkplace } from "../src/lib/workplace";
 import type { Job, JobsFeed } from "../src/types/job";
 
@@ -34,15 +32,16 @@ async function main() {
     .map(normalizeJobSourceUrl)
     .filter((url) => url !== undefined);
   const previousFeedPath = await resolveRetentionFeedPath(outputPath);
-  const isSelected = (id: ProviderId) => providers.some((provider) => provider.id === id);
-  const previousSerpApiJobs = isSelected("serpapi") ? await readPreviousFeedJobs(previousFeedPath) : [];
+  const previousSerpApiJobs = providers.some(({ id }) => id === "serpapi")
+    ? await readPreviousFeedJobs(previousFeedPath, serpApiJobSourceName)
+    : undefined;
 
   const runs = await runProviders(providers, fetchedAt, previousFeedPath);
   const reservedJobIds = new Set(
     runs.filter(({ provider }) => provider.reserveFeedSlots).flatMap(({ jobs }) => jobs.map((job) => job.id))
   );
   const fetchedJobs = runs.flatMap(({ jobs }) => jobs);
-  const candidates = mergeRetainedSerpApiJobs(fetchedJobs, previousSerpApiJobs, fetchedAt);
+  const candidates = mergeRetainedSerpApiJobs(fetchedJobs, previousSerpApiJobs ?? [], fetchedAt);
   const current = candidates.filter((job) =>
     !isExcludedJobSourceUrl(job.sourceUrl, excludedSourceUrls)
     && !isSourceFreshnessExpired(job, fetchedAt)
@@ -80,7 +79,7 @@ async function runProviders(providers: Provider[], fetchedAt: Date, previousFeed
   for (const provider of providers) {
     const url = providerUrl(provider, env, providers.length === 1);
     const previousJobs = provider.id === "workday"
-      ? await readPreviousFeedSourceJobs(previousFeedPath, "Workday")
+      ? await readPreviousFeedJobs(previousFeedPath, "Workday")
       : undefined;
 
     try {
@@ -88,10 +87,7 @@ async function runProviders(providers: Provider[], fetchedAt: Date, previousFeed
       runs.push({ provider, jobs: jobs.filter((job) => job !== null) });
       console.log(`Fetched ${jobs.length} raw jobs from ${provider.displayName}`);
     } catch (error) {
-      // Publishing without a strict company's jobs would look like the company closed them.
-      if (error instanceof WorkdayIncompleteSnapshotError || error instanceof OracleHcmIncompleteSnapshotError) {
-        throw error;
-      }
+      if (error instanceof IncompleteSnapshotError) throw error;
       console.warn(`Skipping ${provider.id}: ${formatProviderError(error)}`);
     }
   }

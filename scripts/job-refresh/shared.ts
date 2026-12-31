@@ -26,8 +26,6 @@ export * from "./posting-text";
 export * from "./posting-traits";
 export * from "./refresh-env";
 
-const staleDays = getJobStaleDays();
-
 // The published description is clipped, but sponsorship claims can sit past the cut.
 // JSON.stringify skips symbol keys, so the full text never reaches the feed.
 const sponsorshipDescription = Symbol("sponsorshipDescription");
@@ -39,10 +37,12 @@ export type Lifetime =
   | { kind: "posted" }
   /** The source only lists open roles, so each refresh renews it. */
   | { kind: "fetched" }
-  /** The source's closing date wins; without one this is `posted`. */
+  /** The closing date wins, and the source keeps it listed until then. Without one this is `posted`. */
+  | { kind: "listed"; at: string | undefined }
+  /** Like `listed`, but the source also returns closed roles, which are dropped. */
   | { kind: "closes"; at: string | undefined }
-  /** Whichever comes first: the closing date or the `posted` period. */
-  | { kind: "capped"; at: string | undefined };
+  /** Dropped at its closing date or a fixed period after `from`, whichever comes first. */
+  | { kind: "capped"; at: string | undefined; from: "posted" | "fetched" };
 
 export type JobCandidate = {
   id: string;
@@ -52,8 +52,8 @@ export type JobCandidate = {
   workplace?: Workplace;
   postedAt?: string;
   fetchedAt: Date;
+  /** `posted` unless set. */
   lifetime?: Lifetime;
-  staleAfter?: string;
   source: string;
   sourceUrl: string | undefined;
   applyUrl?: string;
@@ -82,8 +82,8 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
   const { location, sourceTags, description, haystack, relevanceHaystack } = readPosting(candidate);
   if (!isEndpointRelevant(relevanceHaystack, title, deriveTools(relevanceHaystack))) return null;
 
-  const { fetchedAt, postedAt, staleAfter, isClosed } = readDates(candidate);
-  if (isClosed) return null;
+  const { fetchedAt, postedAt, staleAfter, expiresAt, isOver } = readDates(candidate);
+  if (isOver) return null;
 
   const role = describeRole(candidate, haystack);
   const mapLocation = resolveJobMapLocation(location);
@@ -99,7 +99,7 @@ export function toEndpointJob(candidate: JobCandidate): Job | null {
     ...(postedAtEvidence ? { postedAtEvidence } : {}),
     fetchedAt,
     staleAfter,
-    expiresAt: staleAfter,
+    expiresAt,
     source: candidate.source,
     sourceUrl,
     applyUrl: cleanUrl(candidate.applyUrl) ?? sourceUrl,
@@ -163,18 +163,43 @@ function describeRole(candidate: JobCandidate, haystack: string) {
 function readDates({ lifetime = { kind: "posted" }, ...candidate }: JobCandidate) {
   const fetchedAt = candidate.fetchedAt.toISOString();
   const postedAt = parseDateLike(candidate.postedAt) ?? fetchedAt;
-  const staleAfter = candidate.staleAfter ?? endOfLifetime(lifetime, postedAt, candidate.fetchedAt);
-  return { fetchedAt, postedAt, staleAfter, isClosed: "at" in lifetime && staleAfter <= fetchedAt };
+  const { staleAfter, expiresAt = staleAfter, isOver } = readLifetime(lifetime, postedAt, fetchedAt);
+  return { fetchedAt, postedAt, staleAfter, expiresAt, isOver };
 }
 
-function endOfLifetime(lifetime: Lifetime, postedAt: string, fetchedAt: Date) {
-  const periodEnd = addDays(new Date(postedAt), staleDays).toISOString();
+type End = {
+  staleAfter: string;
+  /** The source's closing date, when it is later than that. */
+  expiresAt?: string;
+  isOver?: boolean;
+};
+
+function readLifetime(lifetime: Lifetime, postedAt: string, fetchedAt: string): End {
   switch (lifetime.kind) {
-    case "posted": return periodEnd;
-    case "fetched": return addDays(fetchedAt, staleDays).toISOString();
-    case "closes": return lifetime.at ?? periodEnd;
-    case "capped": return lifetime.at && lifetime.at < periodEnd ? lifetime.at : periodEnd;
+    case "posted": return { staleAfter: periodAfter(postedAt) };
+    case "fetched": return { staleAfter: periodAfter(fetchedAt) };
+    case "listed": return { staleAfter: lifetime.at ?? periodAfter(postedAt) };
+    case "closes": return lifetime.at === undefined
+      ? { staleAfter: periodAfter(postedAt) }
+      : { staleAfter: lifetime.at, isOver: !isBefore(fetchedAt, lifetime.at) };
+    case "capped": {
+      const end = capAt(lifetime.at, periodAfter(lifetime.from === "posted" ? postedAt : fetchedAt));
+      return { ...end, isOver: !isBefore(fetchedAt, end.staleAfter) };
+    }
   }
+}
+
+function capAt(expiresAt: string | undefined, periodEnd: string) {
+  return { staleAfter: expiresAt && isBefore(expiresAt, periodEnd) ? expiresAt : periodEnd, expiresAt };
+}
+
+function periodAfter(start: string) {
+  return addDays(new Date(start), getJobStaleDays()).toISOString();
+}
+
+/** Compares instants, because the ISO text of a year above 9999 sorts before this year's. */
+function isBefore(first: string, second: string) {
+  return new Date(first) < new Date(second);
 }
 
 export function getSponsorshipClassificationDescription(job: Job) {

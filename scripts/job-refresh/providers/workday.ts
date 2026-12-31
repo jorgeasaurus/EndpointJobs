@@ -1,7 +1,7 @@
 import { isPostedDateKnown } from "../../../src/lib/jobs";
 import type { Job, Workplace } from "../../../src/types/job";
-import { timeLeft, toEmployerJob } from "../employer-snapshot";
-import type { ProviderAdapter, ProviderFetchContext } from "../provider";
+import { timeLeft } from "../http";
+import { IncompleteSnapshotError, type ProviderAdapter, type ProviderFetchContext } from "../provider";
 import {
   buildProviderJobId,
   buildStableJobId,
@@ -9,7 +9,8 @@ import {
   inferWorkplace,
   normalizeEmploymentTypeLabel,
   normalizeSearchText,
-  parseRelativeAgeDate
+  parseRelativeAgeDate,
+  toEndpointJob
 } from "../shared";
 import {
   fetchOpenDetail,
@@ -34,20 +35,8 @@ export const workdayProvider = {
   fetchJobs: fetchWorkdayJobs
 } as const satisfies ProviderAdapter<"workday">;
 
-/** Stops the whole refresh: a partial Workday snapshot must never be published. */
-export class WorkdayIncompleteSnapshotError extends Error {
-  constructor(site: string, operation: string, cause: unknown) {
-    super(`Workday/${site} ${operation} failed: ${formatProviderError(cause)}`, { cause });
-    this.name = "WorkdayIncompleteSnapshotError";
-  }
-}
-
-export class WorkdayDetailError extends WorkdayIncompleteSnapshotError {
-  constructor(site: string, path: string, cause: unknown) {
-    super(site, `detail ${path}`, cause);
-    this.name = "WorkdayDetailError";
-  }
-}
+export class WorkdayIncompleteSnapshotError extends IncompleteSnapshotError {}
+export class WorkdayDetailError extends WorkdayIncompleteSnapshotError {}
 
 type SiteRun = { site: WorkdaySite; fetchedAt: Date };
 
@@ -71,7 +60,7 @@ function readSites() {
   try {
     return getWorkdaySites();
   } catch (error) {
-    throw new WorkdayIncompleteSnapshotError("configuration", "parsing", error);
+    throw new WorkdayIncompleteSnapshotError("Workday/configuration parsing failed", error);
   }
 }
 
@@ -108,7 +97,7 @@ async function fetchCompleteSite(run: SiteRun) {
       }
     } catch (error) {
       if (error instanceof WorkdayDetailError) throw error;
-      throw new WorkdayIncompleteSnapshotError(site.name, `query ${query}`, error);
+      throw new WorkdayIncompleteSnapshotError(`Workday/${site.name} query ${query} failed`, error);
     }
   }
   return jobs;
@@ -121,9 +110,9 @@ async function fetchRequiredJob(run: SiteRun, posting: Posting, deadline: number
     if (!detail || new Date(detail.startDate) > fetchedAt) return null;
     const candidate = describePosting(run, posting, detail);
     const id = buildProviderJobId("workday", site.name, posting.externalPath, candidate.sourceUrl);
-    return toEmployerJob({ ...candidate, id }, new Date(detail.startDate), detail.endDate);
+    return toEndpointJob({ ...candidate, id, lifetime: { kind: "capped", at: detail.endDate, from: "posted" } });
   } catch (error) {
-    throw new WorkdayDetailError(site.name, posting.externalPath, error);
+    throw new WorkdayDetailError(`Workday/${site.name} detail ${posting.externalPath} failed`, error);
   }
 }
 
@@ -192,7 +181,8 @@ function toTolerantJob(run: SiteRun, posting: Posting, query: string, detail?: D
   const candidate = describePosting(run, posting, detail);
   const id = buildStableJobId("workday", run.site.name, posting.title, candidate.sourceUrl);
   // The site still lists the job, so an old publication date must not retire it.
-  return toEmployerJob({ ...candidate, id, relevanceOnlyParts: [query] }, run.fetchedAt, detail?.endDate);
+  const lifetime = { kind: "capped", at: detail?.endDate, from: "fetched" } as const;
+  return toEndpointJob({ ...candidate, id, lifetime, relevanceOnlyParts: [query] });
 }
 
 function withPublishedDetails(site: WorkdaySite, job: Job, previousJobs: readonly Job[]): Job {

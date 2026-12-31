@@ -1,11 +1,9 @@
 import { z } from "zod";
 
 import type { Seniority, Workplace } from "../../../src/types/job";
-import { isTrue, present, requiredClean } from "../board-wire";
-import type { SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { collectSearchPages } from "../search-pages";
 import {
   buildStableJobId,
   cleanText,
@@ -16,7 +14,7 @@ import {
   normalizeSalary,
   parseDateLike
 } from "../shared";
-import { amount, required, rows, text, texts } from "../wire";
+import { amount, date, isTrue, present, rawDate, required, requiredClean, rows, text, texts } from "../wire";
 
 const defaultQueries = [
   "client platform",
@@ -52,7 +50,7 @@ const listedRow = z.looseObject({ id: present, title: present, company_name: pre
 const aiDevBoardJob = z.object({
   id: required, title: requiredClean, company_name: requiredClean, description: text, requirements: text,
   location: text, workplace: text, job_type: text, experience_level: text, salary_min: amount, salary_max: amount,
-  tags: texts, apply_url: text, url: text, created_at: text, published_at: text, expires_at: text
+  tags: texts, apply_url: text, url: text, created_at: rawDate, published_at: rawDate, expires_at: date
 });
 
 function toCandidate(raw: z.output<typeof aiDevBoardJob>, query: string): SourceCandidate {
@@ -64,7 +62,7 @@ function toCandidate(raw: z.output<typeof aiDevBoardJob>, query: string): Source
     location: raw.location,
     workplace: workplaces.get(raw.workplace),
     postedAt: parseDateLike(raw.published_at ?? raw.created_at),
-    staleAfter: parseDateLike(raw.expires_at),
+    lifetime: { kind: "listed", at: raw.expires_at },
     source: "AI Dev Board",
     sourceUrl,
     applyUrl: raw.apply_url,
@@ -106,13 +104,14 @@ export const aiDevBoardProvider: ProviderAdapter<"aidevboard"> = {
   fetchJobs: async ({ url, fetchedAt }) => {
     const headers = getHeaders();
     const filters = getFilters();
+    const maxPages = getPositiveInteger(process.env.JOB_AIDEVBOARD_MAX_PAGES, 1);
     const limit = Math.min(50, getPositiveInteger(process.env.JOB_AIDEVBOARD_LIMIT, 20));
-    return collectSearchPages({
+    return collectPages({
       label: "AI Dev Board",
       fetchedAt,
       queries: getCsvConfig("JOB_AIDEVBOARD_QUERIES", defaultQueries),
-      maxPages: getPositiveInteger(process.env.JOB_AIDEVBOARD_MAX_PAGES, 1),
-      onFailure: { kind: "abort" },
+      describe: (query) => `query ${query}`,
+      onFailure: "abort",
       load: async ({ query, page }) => {
         const { jobs, has_next: more } = await fetchJson(
           "AI Dev Board",
@@ -121,7 +120,7 @@ export const aiDevBoardProvider: ProviderAdapter<"aidevboard"> = {
           { headers }
         );
         const candidates = rows(aiDevBoardJob).parse(jobs).map((raw) => toCandidate(raw, query));
-        return { candidates, hasMore: more && jobs.length >= limit };
+        return { candidates, hasMore: more && page < maxPages && jobs.length >= limit };
       }
     });
   }

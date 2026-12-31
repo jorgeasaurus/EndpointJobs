@@ -222,7 +222,7 @@ export async function auditJobCards({ feed, jobCardMarkup, run, sources }: Audit
     assertEqual((markup.match(/<output\b/g) ?? []).length, 1);
     assertEqual((markup.match(/role="status"/g) ?? []).length, 0);
     assertIncludes(
-      renderToStaticMarkup(<JobMap expanded jobs={[]} onExpandedChange={() => undefined} />),
+      renderToStaticMarkup(<JobMap map={{ status: "ready", jobs: [] }} onExpandedChange={() => undefined} />),
       markup,
       "expanded map before its canvas loads"
     );

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  getRapidApiLinkedInLocationFilters,
-  rapidApiLinkedInProvider
-} from "../job-refresh/providers/rapidapi-linkedin";
+import { getRapidApiLinkedInLocationFilters } from "../job-refresh/high-volume-countries";
+import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   for (const key of Object.keys(process.env)) {

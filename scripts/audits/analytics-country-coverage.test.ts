@@ -8,10 +8,12 @@ import {
   formatQualifiedCountry,
   qualifyLocationForCountry
 } from "../job-refresh/country-location";
-import { partitionJobCountryCodes } from "../job-refresh/high-volume-countries";
+import {
+  getRapidApiLinkedInLocationFilters,
+  partitionJobCountryCodes,
+  prioritizeRapidApiCountryCodes
+} from "../job-refresh/high-volume-countries";
 import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
-import { prioritizeRapidApiCountryCodes } from "../job-refresh/providers/rapidapi-daily-jobs";
-import { getRapidApiLinkedInLocationFilters } from "../job-refresh/providers/rapidapi-linkedin";
 import { serpApiProvider } from "../job-refresh/providers/serpapi";
 import { makeJob } from "./shared";
 

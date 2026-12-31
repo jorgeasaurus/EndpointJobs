@@ -3,9 +3,11 @@ import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import type { Job, JobsFeed } from "../../src/types/job";
 import { validateFeed } from "./feed-safety";
 
-export function getValidatedPreviousSourceJobs(feed: JobsFeed, source: string) {
-  // A feed read from disk is only checked as far as its job list, so an entry can still be null.
-  const jobs = feed.jobs.filter((job) => job?.source === source);
+/** A feed read from disk is only checked as far as its job list, so an entry can still be null. */
+type StoredFeed = Omit<JobsFeed, "jobs"> & { jobs: ReadonlyArray<Job | null> };
+
+export function getValidatedPreviousSourceJobs(feed: StoredFeed, source: string) {
+  const jobs = feed.jobs.filter((job) => job !== null).filter((job) => job.source === source);
   validateFeed({ ...feed, jobs });
   // validateFeed only checks that a URL is present. Workday matches its text.
   for (const { id, sourceUrl } of jobs) {

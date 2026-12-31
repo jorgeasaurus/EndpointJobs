@@ -13,18 +13,14 @@ export type WorkdaySite = {
     | "never";
 };
 
-type DefaultSite = Omit<WorkdaySite, "details"> & {
-  /** Read by the audits. It means `details: "required"`. */
-  fetchDetails?: true;
-};
-
 /** The tenant name in the API path is always the first part of the host name. */
-function workdaySite(name: string, host: string, path: string, queries: readonly string[]): DefaultSite {
+function workdaySite(name: string, host: string, path: string, queries: readonly string[]): WorkdaySite {
   const [tenant] = host.split(".");
-  return { name, url: `https://${host}.myworkdayjobs.com/wday/cxs/${tenant}/${path}/jobs`, queries };
+  const url = `https://${host}.myworkdayjobs.com/wday/cxs/${tenant}/${path}/jobs`;
+  return { name, url, queries, details: "preferred" };
 }
 
-export const defaultWorkdaySites: readonly DefaultSite[] = [
+const defaultSites: readonly WorkdaySite[] = [
   workdaySite("Accenture", "accenture.wd103", "AccentureCareers", [
     "Intune Engineer", "Endpoint Engineer", "Client Engineering", "End User Computer", "Workplace Engineer"
   ]),
@@ -116,12 +112,8 @@ export const defaultWorkdaySites: readonly DefaultSite[] = [
       "Technical Operations", "Endpoint", "Intune"
     ]),
     workdaySite("Tempus AI", "tempus.wd5", "Tempus_Careers", ["Endpoint"])
-  ].map((site) => ({ ...site, fetchDetails: true as const }))
+  ].map((site) => ({ ...site, details: "required" as const }))
 ];
-
-const defaultSites = defaultWorkdaySites.map(({ fetchDetails, ...site }): WorkdaySite => (
-  { ...site, details: fetchDetails ? "required" : "preferred" }
-));
 
 /** The sites in JOB_WORKDAY_SITES ("Name|url|query;query|details", separated by ";;"), or the defaults. */
 export function getWorkdaySites(): readonly WorkdaySite[] {

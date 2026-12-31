@@ -121,7 +121,7 @@ export function extractLinks(html: string, base: string) {
   const links = Array.from(html.matchAll(markup), ({ groups }) => {
     // HTML uses the first occurrence of a duplicate attribute.
     const href = groups?.anchor?.matchAll(attribute).find(([, name = ""]) => name.toLowerCase() === "href");
-    const value = href?.slice(2).find((quoted) => quoted !== undefined) ?? "";
+    const value = href?.slice(2).find(Boolean) ?? "";
     return href && normalizeLink(decodeHTMLAttribute(value), base);
   });
   return [...new Set(links.filter((link) => link !== undefined))];

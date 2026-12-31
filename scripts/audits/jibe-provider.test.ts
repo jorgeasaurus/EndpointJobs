@@ -60,6 +60,16 @@ test("Jibe still publishes genuine listing evidence", async () => {
   assert.match(job.description ?? "", /Intune/);
 });
 
+test("A Jibe listing keeps the ID it was first published with, whether its requisition is a number or text", async () => {
+  const idOf = async (data: object) => {
+    const [job] = await fetchJibeJobs("Intune", { data: { title: "Intune Engineer", ...data } });
+    return job?.id;
+  };
+  assert.equal(await idOf({ slug: "role", req_id: 4711 }), "jibe-example--d3b299e142");
+  assert.equal(await idOf({ slug: "role", req_id: "4711" }), "jibe-example--886c0837b2");
+  assert.equal(await idOf({ slug: 4711, req_id: 0 }), "jibe-example--d3b299e142", "a zero requisition falls back to the slug");
+});
+
 test("The Jibe API URL override reaches the default site", async (t) => {
   assert.ok(jibeProvider);
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {

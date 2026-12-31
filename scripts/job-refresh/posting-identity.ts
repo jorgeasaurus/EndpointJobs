@@ -6,10 +6,11 @@ export function buildStableJobId(source: string, account: string, title: string,
   return `${slug(source, account, title)}-${shortHash(sourceUrl)}`;
 }
 
+/** A numeric native ID hashes as a number, so 4711 and "4711" are different listings. */
 export function buildProviderJobId(
   source: string,
   account: string,
-  nativeId: string | undefined,
+  nativeId: string | number | undefined,
   sourceUrl: string
 ) {
   const identity = cleanText(nativeId);

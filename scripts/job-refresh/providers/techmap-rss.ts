@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { oneOrMany, section } from "../board-wire";
 import { collectJobs, type SourceCandidate } from "../collect";
 import type { ProviderAdapter } from "../provider";
 import { buildProviderJobId, cleanText, cleanUrl, getCsvConfig, parseDateLike } from "../shared";
+import { nested, oneOrMany } from "../wire";
 import { fetchXml, xmlTextOrAddress as field } from "../xml";
 
 const placeholderHost = "techmap.example";
@@ -16,10 +16,10 @@ const entry = z.object({
 });
 
 /** RSS 2.0, Atom, or a bare channel. */
-const entries = section({
-  rss: section({ channel: section({ item: anything }) }),
-  feed: section({ entry: anything }),
-  channel: section({ item: anything })
+const entries = nested({
+  rss: nested({ channel: nested({ item: anything }) }),
+  feed: nested({ entry: anything }),
+  channel: nested({ item: anything })
 }).transform(({ rss, feed, channel }) => rss.channel.item ?? feed.entry ?? channel.item).pipe(oneOrMany(entry));
 
 type Feed = { name: string; url: string };
@@ -70,7 +70,7 @@ export const techmapRssProvider: ProviderAdapter<"techmaprss"> = {
       fetchedAt,
       targets: feeds,
       describe: ({ name }) => name,
-      onFailure: { kind: "skip" },
+      onFailure: "skip",
       load: async (feed) => (await fetchXml("Techmap RSS", feed.url, entries, {
         accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
         ...getAuthHeaders()

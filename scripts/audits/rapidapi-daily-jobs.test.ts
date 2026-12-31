@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { Job } from "../../src/types/job";
-import {
-  isRapidApiDailyJobsRateLimitError,
-  prioritizeRapidApiCountryCodes,
-  rapidApiDailyJobsProvider
-} from "../job-refresh/providers/rapidapi-daily-jobs";
+import { isThrottled } from "../job-refresh/collect";
+import { prioritizeRapidApiCountryCodes } from "../job-refresh/high-volume-countries";
+import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 
 const defaultTitle = "intune,jamf,mdm,uem,endpoint";
 
@@ -202,8 +200,8 @@ test("RapidAPI Daily budget leaves Pro headroom and derives a per-run cap", asyn
     prioritizeRapidApiCountryCodes(["us", "ch", "es", "ar", "mx"]),
     ["es", "ar", "mx", "us", "ch"]
   );
-  assert.equal(isRapidApiDailyJobsRateLimitError(new Error("429 Too Many Requests")), true);
-  assert.equal(isRapidApiDailyJobsRateLimitError(new Error("500 Internal Server Error")), false);
+  assert.equal(isThrottled(new Error("429 Too Many Requests")), true);
+  assert.equal(isThrottled(new Error("500 Internal Server Error")), false);
 });
 
 test("RapidAPI Daily waits 650 ms between requests and 1500 ms before a retry unless configured", async (t) => {

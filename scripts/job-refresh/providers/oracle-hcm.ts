@@ -1,15 +1,15 @@
 import { z } from "zod";
 
 import type { Job, Workplace } from "../../../src/types/job";
-import { closingDate, parseResponse, publicationDate, timeLeft, toEmployerJob } from "../employer-snapshot";
-import { buildUrl, HttpError } from "../http";
-import type { ProviderAdapter } from "../provider";
+import { buildUrl, HttpError, parseResponse, timeLeft } from "../http";
+import { IncompleteSnapshotError, type ProviderAdapter } from "../provider";
 import {
   buildStableJobId,
-  formatProviderError,
   normalizeEmploymentTypeLabel,
-  stripHtml
+  stripHtml,
+  toEndpointJob
 } from "../shared";
+import { strictClosingDate, strictDate } from "../wire";
 
 const publicOrigin = "https://fa-etum-saasfaprod1.fa.ocs.oraclecloud.com";
 const site = { number: "floridablue", company: "Florida Blue" };
@@ -18,13 +18,7 @@ const pageSize = 25;
 const maxDetails = 50;
 const workplaces: Workplace[] = ["Remote", "Hybrid", "On-site"];
 
-/** Stops the whole refresh: a partial Oracle HCM snapshot must never be published. */
-export class OracleHcmIncompleteSnapshotError extends Error {
-  constructor(cause: unknown) {
-    super(`Oracle HCM incomplete snapshot: ${formatProviderError(cause)}`, { cause });
-    this.name = "OracleHcmIncompleteSnapshotError";
-  }
-}
+export class OracleHcmIncompleteSnapshotError extends IncompleteSnapshotError {}
 
 export const oracleHcmProvider: ProviderAdapter<"oraclehcm"> = {
   id: "oraclehcm",
@@ -41,7 +35,7 @@ export const oracleHcmProvider: ProviderAdapter<"oraclehcm"> = {
       }
       return jobs;
     } catch (error) {
-      throw new OracleHcmIncompleteSnapshotError(error);
+      throw new OracleHcmIncompleteSnapshotError("Oracle HCM incomplete snapshot", error);
     }
   }
 };
@@ -61,8 +55,8 @@ const searchResponse = z.object({
 
 const optionalText = z.string().nullish();
 const openRequisition = listedRequisition.extend({
-  ExternalPostedStartDate: publicationDate,
-  ExternalPostedEndDate: closingDate,
+  ExternalPostedStartDate: strictDate,
+  ExternalPostedEndDate: strictClosingDate,
   ExternalDescriptionStr: optionalText,
   ExternalResponsibilitiesStr: optionalText,
   ExternalQualificationsStr: optionalText,
@@ -149,7 +143,7 @@ function toOracleJob(raw: Requisition, fetchedAt: Date) {
   const postedAt = raw.ExternalPostedStartDate;
   if (new Date(postedAt) > fetchedAt) return null;
   const sourceUrl = `${publicOrigin}/hcmUI/CandidateExperience/en/sites/${site.number}/job/${raw.Id}`;
-  return toEmployerJob({
+  return toEndpointJob({
     id: buildStableJobId("oraclehcm", site.number, raw.Id, sourceUrl),
     title: raw.Title,
     company: site.company,
@@ -157,6 +151,7 @@ function toOracleJob(raw: Requisition, fetchedAt: Date) {
     workplace: workplaces.find((workplace) => workplace === raw.WorkplaceType),
     postedAt,
     fetchedAt,
+    lifetime: { kind: "capped", at: raw.ExternalPostedEndDate, from: "posted" },
     source: "Oracle HCM",
     sourceUrl,
     attributionLabel: site.company,
@@ -164,5 +159,5 @@ function toOracleJob(raw: Requisition, fetchedAt: Date) {
     description,
     descriptionFormat: "text",
     employmentType: normalizeEmploymentTypeLabel(raw.JobSchedule)
-  }, new Date(postedAt), raw.ExternalPostedEndDate);
+  });
 }

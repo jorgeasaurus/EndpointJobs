@@ -1,12 +1,11 @@
 import type { Job, Workplace } from "../../../src/types/job";
-import { toEmployerJob } from "../employer-snapshot";
 import type { ProviderAdapter } from "../provider";
-import { buildStableJobId, formatProviderError, normalizeSearchText, stripHtml, toEndpointJob } from "../shared";
+import { buildStableJobId, formatProviderError, normalizeSearchText, stripHtml, toEndpointJob, type Lifetime } from "../shared";
 import { linkedinCuratedListings, type LinkedInCuratedListing } from "./curated-linkedin-jobs";
 
-export type CuratedAvailabilityCheck = { requiredText: readonly [string, ...string[]] };
-
-type CuratedJob = CuratedAvailabilityCheck & {
+type CuratedJob = {
+  /** What the source page says while the role is open. */
+  requiredText: readonly [string, ...string[]];
   title: string;
   company: string;
   location: string;
@@ -227,15 +226,12 @@ async function checkCuratedJobAvailability(job: CuratedJob): Promise<Availabilit
   }
 }
 
-export function classifyCuratedHttpStatus(status: number, ok: boolean): AvailabilityResult | undefined {
+function classifyCuratedHttpStatus(status: number, ok: boolean): AvailabilityResult | undefined {
   if (status === 404 || status === 410) return { status: "unavailable", reason: `source returned ${status}` };
   return ok ? undefined : { status: "unknown", reason: `availability check returned ${status}` };
 }
 
-export function evaluateCuratedAvailability(
-  { requiredText }: CuratedAvailabilityCheck,
-  body: string
-): AvailabilityResult {
+function evaluateCuratedAvailability({ requiredText }: CuratedJob, body: string): AvailabilityResult {
   const text = normalizeSearchText(stripHtml(body));
   const closed = unavailableText.find((phrase) => text.includes(phrase));
   if (closed) return { status: "unavailable", reason: `source contained "${closed}"` };
@@ -246,7 +242,10 @@ export function evaluateCuratedAvailability(
 
 function normalizeCuratedJob(job: CuratedJob, fetchedAt: Date) {
   const { title, company, location, workplace, postedAt, sourceUrl, description, salary } = job;
-  const candidate = {
+  const lifetime: Lifetime = job.kind === "live"
+    ? { kind: "capped", at: job.expiresAt, from: "fetched" }
+    : { kind: "posted" };
+  return toEndpointJob({
     id: buildStableJobId("curated", company, title, sourceUrl),
     title,
     company,
@@ -254,17 +253,14 @@ function normalizeCuratedJob(job: CuratedJob, fetchedAt: Date) {
     workplace,
     postedAt,
     fetchedAt,
+    lifetime,
     source: "Curated Jobs",
     sourceUrl,
     attributionLabel: company,
-    termsProfile: "seed" as const,
+    termsProfile: "seed",
     description,
-    salary: salary && { ...salary, currencySource: "source" as const },
+    salary: salary && { ...salary, currencySource: "source" },
     sourceTags: ["Curated", ...job.tags],
     employmentType: "Full-time"
-  };
-  switch (job.kind) {
-    case "live": return toEmployerJob(candidate, fetchedAt, job.expiresAt);
-    case "reviewed": return toEndpointJob(candidate);
-  }
+  });
 }

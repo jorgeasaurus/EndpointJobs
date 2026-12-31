@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { oneOrMany, section } from "../board-wire";
 import { collectJobs, type SourceCandidate } from "../collect";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -11,6 +10,7 @@ import {
   parseDateLike,
   stripHtml
 } from "../shared";
+import { nested, oneOrMany } from "../wire";
 import { fetchXml, xmlText } from "../xml";
 
 const xmlLabel = xmlText.transform(cleanText);
@@ -22,7 +22,7 @@ const schoolJob = z.object({
   "joblisting:jobId": xmlLabel, "joblisting:jobType": xmlLabel, "joblisting:location": xmlLabel,
   "joblisting:advertiseFromDateUTC": utcDate, "joblisting:advertiseToDateTimeUTC": utcDate,
   "joblisting:department": xmlLabel, "joblisting:division": xmlLabel,
-  "joblisting:categories": section({ "joblisting:category": oneOrMany(z.object({ Category: xmlLabel })) }),
+  "joblisting:categories": nested({ "joblisting:category": oneOrMany(z.object({ Category: xmlLabel })) }),
   "joblisting:examplesofduties": xmlText, "joblisting:qualifications": xmlText,
   "joblisting:supplementalinformation": xmlText
 });
@@ -42,7 +42,7 @@ function toCandidate(raw: z.output<typeof schoolJob>, company: string): SourceCa
     company,
     location: raw["joblisting:location"],
     postedAt: raw["joblisting:advertiseFromDateUTC"] ?? raw.pubDate,
-    staleAfter: closesAt,
+    lifetime: { kind: "listed", at: closesAt },
     source: "SchoolJobs",
     sourceUrl,
     attributionLabel: `SchoolJobs / ${company}`,
@@ -82,7 +82,7 @@ export const schoolJobsProvider: ProviderAdapter<"schooljobs"> = {
     fetchedAt,
     targets: [url],
     describe: () => "feed",
-    onFailure: { kind: "abort" },
+    onFailure: "abort",
     load: (target) => fetchXml("SchoolJobs", target, feed, {
       accept: "application/rss+xml, application/xml, text/xml"
     })

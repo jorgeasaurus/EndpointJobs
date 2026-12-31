@@ -15,8 +15,7 @@ const stateCodes = new Map(Object.entries({
 /** Reads the location slug in "/job/US-TX-Fort-Worth/Title_R1" as "Fort Worth, TX". */
 export function parseWorkdayLocationFromExternalPath(externalPath: string) {
   const [, slug = ""] = decodeURIComponent(externalPath).split("/").map(cleanText).filter(Boolean);
-  const parts = slug.split(/[_-]/).map(cleanText).filter(Boolean);
-  if (parts.length > 1 && /^usa?$/i.test(parts[0] ?? "")) parts.shift();
+  const parts = withoutCountry(slug.split(/[_-]/).map(cleanText).filter(Boolean));
 
   const [first = "", ...rest] = parts;
   const leadingState = getStateCode(first);
@@ -28,6 +27,11 @@ export function parseWorkdayLocationFromExternalPath(externalPath: string) {
     if (state) return parts.length > length ? `${toTitleCase(parts.slice(0, -length))}, ${state}` : toTitleCase(parts);
   }
   return toTitleCase(parts);
+}
+
+function withoutCountry(parts: string[]) {
+  const [first = "", ...rest] = parts;
+  return rest.length > 0 && /^usa?$/i.test(first) ? rest : parts;
 }
 
 function getStateCode(name: string) {

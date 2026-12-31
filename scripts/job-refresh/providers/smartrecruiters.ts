@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { eachBoard, requiredList, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
@@ -9,16 +9,15 @@ import {
   cleanText,
   cleanUrl,
   deriveTools,
+  flaggedWorkplace,
   formatProviderError,
   getJobStaleDays,
   getPositiveInteger,
   isEndpointRelevant,
   normalizeEmploymentTypeLabel,
-  normalizeSearchText,
-  parseDateLike
+  normalizeSearchText
 } from "../shared";
-import { flag, nested, required, rows, text } from "../wire";
-import { eachBoard, requiredList } from "./ats-boards";
+import { date, flag, nested, required, rows, text } from "../wire";
 
 const defaultCompanies = ["Continental", "BoschGroup"];
 const defaultQueries = [
@@ -37,9 +36,7 @@ const defaultQueries = [
   "digital workplace"
 ];
 const pageSize = 100;
-const staleDays = getJobStaleDays();
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 const label = z.object({ label: text }).optional().catch(undefined);
 
 // Fields stay optional so that a sparse detail never blanks what the listing said.
@@ -59,11 +56,6 @@ function labelsOf({ department, function: role, typeOfEmployment, experienceLeve
   return [department, role, typeOfEmployment, experienceLevel].map((entry) => entry?.label);
 }
 
-function fetchPublic<Schema extends z.ZodType>(source: string, url: string, schema: Schema) {
-  const apiKey = process.env.SMARTRECRUITERS_API_KEY ?? process.env.JOB_SMARTRECRUITERS_API_KEY;
-  return fetchJson(source, url, schema, { headers: apiKey ? { "x-smarttoken": apiKey } : {} });
-}
-
 const postingPage = z.object({ content: z.array(z.unknown()), offset: z.number(), totalFound: z.number() });
 
 async function searchPostings(postingsUrl: string, company: string, query: string) {
@@ -72,7 +64,7 @@ async function searchPostings(postingsUrl: string, company: string, query: strin
 
   for (let page = 0; page < maxPages; page += 1) {
     const url = buildUrl(postingsUrl, { q: query, limit: pageSize, offset: page * pageSize, destination: "PUBLIC" });
-    const { content, offset, totalFound } = await fetchPublic(`SmartRecruiters ${company}`, url, postingPage);
+    const { content, offset, totalFound } = await fetchJson(`SmartRecruiters ${company}`, url, postingPage);
     postings.push(...rows(smartPosting).parse(content));
     if (content.length === 0 || offset + content.length >= totalFound) break;
   }
@@ -81,7 +73,7 @@ async function searchPostings(postingsUrl: string, company: string, query: strin
 }
 
 function isStale({ releasedDate }: SmartPosting, fetchedAt: Date) {
-  return releasedDate !== undefined && addDays(new Date(releasedDate), staleDays) < fetchedAt;
+  return releasedDate !== undefined && addDays(new Date(releasedDate), getJobStaleDays()) < fetchedAt;
 }
 
 /** Details cost one request each, so only listings that could be published get one. */
@@ -99,7 +91,7 @@ function deservesDetail(posting: SmartPosting, fetchedAt: Date) {
 async function withDetail(posting: SmartPosting, postingsUrl: string, company: string) {
   try {
     const url = buildUrl(postingsUrl, {}, encodeURIComponent(posting.id));
-    return { ...posting, ...await fetchPublic("SmartRecruiters detail", url, smartPosting) };
+    return { ...posting, ...await fetchJson("SmartRecruiters detail", url, smartPosting) };
   } catch (error) {
     console.warn(`Skipping SmartRecruiters/${company}/${posting.id} detail: ${formatProviderError(error)}`);
     return posting;
@@ -143,7 +135,7 @@ function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
     title,
     company,
     location,
-    workplace: postedWorkplace(raw.location, location),
+    workplace: flaggedWorkplace(raw.location) ?? (location ? "On-site" : "Unknown"),
     postedAt: raw.releasedDate,
     source: "SmartRecruiters",
     sourceUrl,
@@ -170,12 +162,6 @@ function postingUrl({ id, applyUrl, company }: SmartPosting, companyId: string, 
 function formatPlace(place: SmartPosting["location"]) {
   return cleanText(place?.fullLocation).replace(/,\s*,/g, ",")
     || [place?.city, place?.region, place?.country].map(cleanText).filter(Boolean).join(", ");
-}
-
-function postedWorkplace(place: SmartPosting["location"], location: string) {
-  if (place?.remote) return "Remote";
-  if (place?.hybrid) return "Hybrid";
-  return location ? "On-site" : "Unknown";
 }
 
 type Sections = NonNullable<SmartPosting["jobAd"]>["sections"];

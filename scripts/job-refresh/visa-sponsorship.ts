@@ -2,7 +2,7 @@ import type { VisaSponsorship } from "../../src/lib/visa-sponsorship";
 import { classifySponsorshipStatement, type StatedStatus } from "./sponsorship-rules";
 import { sponsorshipMatchText, sponsorshipStatementGroups } from "./sponsorship-statements";
 
-export type SponsorshipReading =
+type SponsorshipReading =
   | { kind: "stated"; sponsorship: VisaSponsorship }
   /** No rule matched, but the description may still state a policy in other words. */
   | { kind: "silent" }

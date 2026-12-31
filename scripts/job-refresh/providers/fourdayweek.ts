@@ -1,23 +1,22 @@
 import { z } from "zod";
 
 import type { Workplace } from "../../../src/types/job";
-import { clean, isTrue, positive, present, requiredClean } from "../board-wire";
-import type { SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
-import { clampDigits, collectSearchPages, openAfter, remoteBoardQueries } from "../search-pages";
+import { remoteBoardQueries } from "../search-config";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
   formatSlugLabel,
   fullAmountSalary,
+  getClampedInteger,
   getCsvConfig,
   normalizeEmploymentTypeLabel,
-  normalizeSalary,
-  parseDateLike
+  normalizeSalary
 } from "../shared";
-import { lenientList, required, rows, text } from "../wire";
+import { clean, date, isTrue, lenientList, positive, present, required, requiredClean, rows, text } from "../wire";
 
 const workplaces = new Map<string, Workplace>([
   ["remote", "Remote"],
@@ -40,7 +39,7 @@ const fourDayWeekJob = z.object({
   id: text, title: requiredClean, url: required, company: z.object({ name: requiredClean }), description: text,
   category: text, role: text, level: text, contract_type: text, schedule_type: text, work_arrangement: text,
   locations: lenientList(place), skills: names, stack: names, tools: names, salary_min: cents, salary_max: cents,
-  salary_currency: clean, salary_period: clean, posted_at: text, expires_at: text
+  salary_currency: clean, salary_period: clean, posted_at: date, expires_at: date
 }).transform((raw): SourceCandidate => {
   const sourceUrl = cleanUrl(raw.url) ?? "";
   const places = [...new Set(raw.locations.filter(Boolean))].slice(0, 3);
@@ -51,8 +50,8 @@ const fourDayWeekJob = z.object({
     company: raw.company.name,
     location,
     workplace: workplaces.get(cleanText(raw.work_arrangement).toLowerCase()),
-    postedAt: parseDateLike(raw.posted_at),
-    staleAfter: parseDateLike(raw.expires_at),
+    postedAt: raw.posted_at,
+    lifetime: { kind: "closes", at: raw.expires_at },
     source: "4 Day Week",
     sourceUrl,
     attributionLabel: "4dayweek.io",
@@ -103,21 +102,22 @@ export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
   displayName: "4 Day Week",
   defaultUrl: "https://4dayweek.io/api/v2/jobs",
   fetchJobs: ({ url, fetchedAt }) => {
-    const limit = clampDigits(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
-    return collectSearchPages({
+    const maxPages = getClampedInteger(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2);
+    const limit = getClampedInteger(process.env.JOB_FOURDAYWEEK_LIMIT, 25, 1, 100);
+    return collectPages({
       label: "4 Day Week",
       fetchedAt,
       queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
-      maxPages: clampDigits(process.env.JOB_FOURDAYWEEK_MAX_PAGES, 1, 1, 2),
-      onFailure: { kind: "skip-until-throttled" },
+      describe: (query) => `query ${query}`,
+      onFailure: "skip-until-throttled",
       load: async ({ query, page }) => {
         const { data, has_more: more } = await fetchJson(
           "4 Day Week",
           buildUrl(url, { q: query, limit, page }),
           z.object({ data: rows(listedRow), has_more: isTrue })
         );
-        const candidates = openAfter(rows(fourDayWeekJob).parse(data), fetchedAt);
-        return { candidates, hasMore: more && data.length >= limit };
+        const hasMore = more && page < maxPages && data.length >= limit;
+        return { candidates: rows(fourDayWeekJob).parse(data), hasMore };
       }
     });
   }

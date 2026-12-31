@@ -1,7 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import { jobsFeedReadUrl } from "../../src/lib/jobs-feed-config";
 import { parsePublishedJobsFeed } from "../../src/lib/published-jobs-feed";
 import type { Job } from "../../src/types/job";
@@ -41,16 +40,12 @@ async function readFeed(path: string) {
   }
 }
 
-export async function readPreviousFeedJobs(path: string): Promise<Job[]> {
-  return await readPreviousFeedSourceJobs(path, serpApiJobSourceName) ?? [];
-}
-
 /**
  * Jobs from one source in the previous feed, or undefined when that feed is
  * missing or invalid. Callers that fall back to these jobs must treat
  * undefined as "nothing to fall back on", not as "the source had no jobs".
  */
-export async function readPreviousFeedSourceJobs(path: string, source: string): Promise<Job[] | undefined> {
+export async function readPreviousFeedJobs(path: string, source: string): Promise<Job[] | undefined> {
   try {
     const feed = await readFeed(path);
     if (feed) return getValidatedPreviousSourceJobs(feed, source);

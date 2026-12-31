@@ -28,8 +28,9 @@ for (const mode of ["legacy", "auto"] as const) {
     assert.deepEqual(collection.data.map((job) => job.id), rest.data.map((job: { id: string }) => job.id));
     assert.deepEqual(collection.filters, rest.filters);
     assert.deepEqual(collection.meta, rest.meta);
-    assert.ok(collection.data.length, "Smoke test needs at least one active listing");
-    const id = collection.data[0].id;
+    const [first] = collection.data;
+    assert.ok(first, "Smoke test needs at least one active listing");
+    const { id } = first;
     const detail = await client.callTool({ name: "get_job", arguments: { id } });
     const restDetail = await fetch(new URL(`/api/jobs/${encodeURIComponent(id)}`, base), { headers });
     assert.equal(restDetail.status, 200);

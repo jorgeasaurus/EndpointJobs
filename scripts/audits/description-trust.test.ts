@@ -6,10 +6,10 @@ import { repairJobDescription, toDescriptionBlocks } from "../../src/lib/job-des
 import { filterJobs } from "../../src/lib/job-filters";
 import { canonicalPostingUrl, dedupeJobs, dedupeWorkplaceJobs, dedupedWorkplaceCounts, inferLocationCurrency, listingLanguage, prepareBoardFeed, presentSalary, withPresentedSalary } from "../../src/lib/job-trust";
 import { getJobDescriptionBlocks, getJobFreshnessLabel, isPostedDateKnown } from "../../src/lib/jobs";
-import { normalizeSerpApiGoogleJob } from "../job-refresh/providers/serpapi";
 import { toEndpointJob } from "../job-refresh/shared";
 import { getEmptyResultsMessage } from "../../src/components/job-board/empty-results-message";
 import { initialFilterState } from "../../src/components/job-board/filter-model";
+import { publishSerpApiJob } from "./serpapi-job";
 import { makeJob } from "./shared";
 
 function distinctPosting(id: string) {
@@ -343,7 +343,7 @@ test("tab indentation is expanded without eating the line", () => {
   assert.equal(repairJobDescription("\tManage Intune endpoints"), "    Manage Intune endpoints");
 });
 
-test("explicit source currency survives a foreign location", () => {
+test("explicit source currency survives a foreign location", async () => {
   const authoritative = presentSalary({
     location: "Toronto, Ontario",
     salary: { min: 120000, currency: "USD", currencySource: "source", label: "US$120k" }
@@ -366,14 +366,14 @@ test("explicit source currency survives a foreign location", () => {
   assert.equal(labeledUsd?.label, "USD 80k");
 
   const fetchedAt = new Date("2026-10-25T11:24:56.320Z");
-  const serp = normalizeSerpApiGoogleJob({
+  const serp = await publishSerpApiJob({
     title: "Endpoint Engineer",
     company_name: "Example Co",
     location: "Toronto, Ontario",
     description: "Manage Intune and Windows endpoints for the enterprise fleet.",
     detected_extensions: { salary: "US$120,000-US$160,000 a year" },
     apply_options: [{ title: "Apply", link: "https://example.com/jobs/toronto-usd" }]
-  }, "endpoint engineer", fetchedAt, "CAD");
+  }, "endpoint engineer", fetchedAt, "ca");
   assert.ok(serp?.salary);
   assert.equal(serp.salary.currencySource, "source");
   assert.equal(serp.salary.currency, "USD");
@@ -383,7 +383,7 @@ test("explicit source currency survives a foreign location", () => {
   assert.equal(filterJobs([presented], { ...initialFilterState, minimumSalary: "100000" }).length, 1);
 });
 
-test("source posted-at evidence is kept when display tags are capped", (t) => {
+test("source posted-at evidence is kept when display tags are capped", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-25T11:24:56.320Z") });
   const fetchedAt = new Date("2026-10-25T11:24:56.320Z");
   const capped = toEndpointJob({
@@ -405,7 +405,7 @@ test("source posted-at evidence is kept when display tags are capped", (t) => {
   assert.equal(capped.postedAtEvidence, "3 days ago");
   assert.equal(isPostedDateKnown(capped), true);
 
-  const today = normalizeSerpApiGoogleJob({
+  const today = await publishSerpApiJob({
     title: "Endpoint Engineer",
     company_name: "Example Co",
     location: "Austin, TX",

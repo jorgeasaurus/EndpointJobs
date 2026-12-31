@@ -1,9 +1,8 @@
 import { z } from "zod";
 
-import type { Job } from "../../../src/types/job";
-import { publish, type SourceCandidate } from "../collect";
+import { collectPages, isThrottled, type SourceCandidate } from "../collect";
 import { formatQualifiedCountry, joinUniqueLocationParts, qualifyLocationForCountry } from "../country-location";
-import { marketOf } from "../high-volume-countries";
+import { marketOf, prioritizeRapidApiCountryCodes } from "../high-volume-countries";
 import { buildUrl, HttpError } from "../http";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
 import {
@@ -11,7 +10,6 @@ import {
   buildStableJobId,
   cleanText,
   cleanUrl,
-  formatProviderError,
   formatSlugLabel,
   getCsvConfig,
   getNonNegativeInteger,
@@ -22,33 +20,31 @@ import {
   summarize,
   toArray
 } from "../shared";
-import { flag, lenientList, required, rows, text } from "../wire";
-import { dateText, nestedOrList } from "../paid-wire";
+import { flag, lenientList, nested, oneOrMany, rawDate, required, text } from "../wire";
 import { rapidApiHeaders, workplaceMentionedIn } from "./rapidapi";
 
 const maxPageSize = 10;
 const refreshesPerMonth = 31;
 
-const oneOrMany = z.unknown().optional().transform((value) => toArray(value));
-const labels = oneOrMany.pipe(rows(required));
+const labels = oneOrMany(required);
 const money = z.union([z.number(), z.string().transform((value) => Number(value.replace(/[$,]/g, "")))])
   .pipe(z.number()).optional().catch(undefined);
 
-const firstPosting = oneOrMany.transform((postings) => postings.find(Boolean));
+const firstPosting = z.unknown().optional().transform((value) => toArray(value).find(Boolean));
 
-const structuredPosting = nestedOrList({
-  title: text, url: text, description: text, datePosted: dateText, validThrough: dateText, salaryCurrency: text,
+const structuredPosting = nested({
+  title: text, url: text, description: text, datePosted: rawDate, validThrough: rawDate, salaryCurrency: text,
   employmentType: labels,
-  baseSalary: nestedOrList({ currency: text, value: nestedOrList({ minValue: money, maxValue: money }) }),
-  hiringOrganization: nestedOrList({ name: text }),
-  jobLocation: oneOrMany.pipe(rows(z.object({
+  baseSalary: nested({ currency: text, value: nested({ minValue: money, maxValue: money }) }),
+  hiringOrganization: nested({ name: text }),
+  jobLocation: oneOrMany(z.object({
     name: text,
-    address: nestedOrList({ addressLocality: text, addressRegion: text, addressCountry: text })
-  })))
+    address: nested({ addressLocality: text, addressRegion: text, addressCountry: text })
+  }))
 });
 
 const dailyJob = z.object({
-  portal: text, source: text, dateCreated: dateText, dateExpired: dateText, dateActive: dateText, isDirect: flag,
+  portal: text, source: text, dateCreated: rawDate, dateExpired: rawDate, dateActive: rawDate, isDirect: flag,
   minSalary: money, maxSalary: money, title: text, company: text, countryCode: text, state: text, city: text,
   industry: text, department: text, occupation: text, skills: labels, careerLevel: labels,
   workPlace: labels, workType: labels, contractType: labels,
@@ -64,7 +60,7 @@ type DailyJob = z.output<typeof dailyJob>;
  */
 const namesJob = z.object({
   title: flag, company: flag, url: flag, applyUrl: flag, externalApplyUrl: flag, jobUrl: flag,
-  jsonLD: firstPosting.pipe(nestedOrList({ title: flag, url: flag, hiringOrganization: nestedOrList({ name: flag }) }))
+  jsonLD: firstPosting.pipe(nested({ title: flag, url: flag, hiringOrganization: nested({ name: flag }) }))
 }).refine(({ jsonLD, ...raw }) =>
   [raw.title, jsonLD.title].some(Boolean)
   && [raw.company, jsonLD.hiringOrganization.name].some(Boolean)
@@ -88,7 +84,7 @@ function toCandidate(raw: DailyJob): SourceCandidate {
     location,
     workplace: workplaceMentionedIn([...raw.workPlace, location, jsonLD.description]),
     postedAt: [jsonLD.datePosted, raw.dateActive, raw.dateCreated].map(parseDateLike).find(Boolean),
-    staleAfter: parseDateLike(raw.dateExpired ?? jsonLD.validThrough),
+    lifetime: { kind: "closes", at: parseDateLike(raw.dateExpired ?? jsonLD.validThrough) },
     source: "RapidAPI Daily International Jobs",
     sourceUrl,
     attributionLabel: "Daily International Jobs via RapidAPI",
@@ -108,11 +104,6 @@ function toCandidate(raw: DailyJob): SourceCandidate {
   };
 }
 
-/** Compares instants, because the ISO text of a year above 9999 sorts before this year's. */
-function isOpen({ staleAfter }: SourceCandidate, fetchedAt: Date) {
-  return !staleAfter || new Date(staleAfter) > fetchedAt;
-}
-
 function jobLocation({ city, state, countryCode, jsonLD }: DailyJob) {
   const structured = jsonLD.jobLocation.map(({ name, address }) => {
     const country = address.addressCountry ?? countryCode;
@@ -130,15 +121,7 @@ function jobSalary({ minSalary, maxSalary, jsonLD: { baseSalary, salaryCurrency 
   return salary && currency ? { ...salary, currency } : salary;
 }
 
-export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
-  return countryCodes.toSorted((a, b) => marketOf(a).daily.rank - marketOf(b).daily.rank);
-}
-
-export function isRapidApiDailyJobsRateLimitError(error: unknown) {
-  return /(?:^|\D)429(?:\D|$)/.test(formatProviderError(error));
-}
-
-function firstSearch(country: string) {
+function searchFor(country: string) {
   const { daily } = marketOf(country);
   // Techmap reads commas as OR, so extra terms do not cost extra requests.
   const titles = daily.titleEnvs.reduceRight((fallback, env) => getCsvConfig(env, fallback), daily.defaultTitles);
@@ -147,8 +130,7 @@ function firstSearch(country: string) {
     country,
     hasSalary: process.env[daily.salaryEnv] || daily.requiresSalary,
     titles: (everywhere.length > 0 ? everywhere : titles).join(","),
-    maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1),
-    page: 1
+    maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1)
   };
 }
 
@@ -162,13 +144,13 @@ function dateWindow(fetchedAt: Date) {
   };
 }
 
-function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof firstSearch>) {
+function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof searchFor>, page: number) {
   const { JOB_RAPIDAPI_PAGE_SIZE: pageSize, JOB_RAPIDAPI_QUERY_PARAM: queryParam } = process.env;
   return buildUrl(url, {
     format: "json",
     countryCode: search.country,
     hasSalary: search.hasSalary,
-    page: search.page,
+    page,
     ...dateWindow(fetchedAt),
     pageSize: pageSize && Math.min(maxPageSize, getPositiveInteger(pageSize, maxPageSize)),
     ...(search.titles ? { [queryParam?.trim() || "title"]: search.titles } : {})
@@ -222,7 +204,7 @@ function budgetedClient(apiKey: string) {
       try {
         return await attempt(url);
       } catch (error) {
-        if (!isRapidApiDailyJobsRateLimitError(error) || requests >= maxRequests) throw error;
+        if (!isThrottled(error) || requests >= maxRequests) throw error;
         await delay(retryDelay);
         return attempt(url);
       }
@@ -230,36 +212,33 @@ function budgetedClient(apiKey: string) {
   };
 }
 
+/** Paid requests are capped, so no search starts once the budget is spent. */
+function* affordableSearches(client: ReturnType<typeof budgetedClient>) {
+  for (const country of prioritizeRapidApiCountryCodes(getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", ["us"]))) {
+    if (!client.hasBudget()) return;
+    yield searchFor(country);
+  }
+}
+
 async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
   const apiKey = process.env.RAPIDAPI_DAILY_JOBS_KEY;
   if (!apiKey) throw new Error("RAPIDAPI_DAILY_JOBS_KEY is required");
 
   const client = budgetedClient(apiKey);
-  const jobs: Array<Job | null> = [];
-  const failures: string[] = [];
-  let succeeded = 0;
-
-  const queue = prioritizeRapidApiCountryCodes(getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", ["us"])).map(firstSearch);
-  for (let search = queue.shift(); search && client.hasBudget(); search = queue.shift()) {
-    const label = `RapidAPI Daily Jobs/${search.country} [${search.titles}] page ${search.page}`;
-    try {
-      const found = await client.fetch(pageUrl(url, fetchedAt, search));
-      succeeded += 1;
-      const open = found.map(toCandidate).filter((candidate) => isOpen(candidate, fetchedAt));
-      jobs.push(...open.map((candidate) => publish(candidate, fetchedAt)));
-      console.log(`Fetched ${found.length} raw jobs from ${label}`);
-      if (found.length > 0 && search.page < search.maxPages) queue.unshift({ ...search, page: search.page + 1 });
-    } catch (error) {
-      failures.push(`${label}: ${formatProviderError(error)}`);
-      console.warn(`Skipping ${failures.at(-1)}`);
-      if (isRapidApiDailyJobsRateLimitError(error)) break;
+  return collectPages({
+    label: "RapidAPI Daily Jobs",
+    fetchedAt,
+    queries: affordableSearches(client),
+    describe: ({ country, titles }) => `${country} [${titles}]`,
+    onFailure: "skip-until-throttled",
+    load: async ({ query: search, page }) => {
+      const found = await client.fetch(pageUrl(url, fetchedAt, search, page));
+      return {
+        candidates: found.map(toCandidate),
+        hasMore: found.length > 0 && page < search.maxPages && client.hasBudget()
+      };
     }
-  }
-
-  if (succeeded === 0 && failures.length > 0) {
-    throw new Error(`All RapidAPI Daily Jobs requests failed: ${failures.join("; ")}`);
-  }
-  return jobs;
+  });
 }
 
 export const rapidApiDailyJobsProvider: ProviderAdapter<"rapidapi"> = {

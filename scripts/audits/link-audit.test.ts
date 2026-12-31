@@ -5,6 +5,7 @@ import { classify, extractLinks, mapBounded, request } from "../link-audit/check
 import { collectDestinations, checkDestination, auditExternal } from "../link-audit/external";
 import { classifyProviderPayload, getProviderProbe } from "../link-audit/providers";
 import { fixedAuditNow, makeJob } from "./shared";
+import { itemAt } from "./item-at";
 
 // HTTP fixtures use a public DNS answer; network guard behavior has separate tests.
 beforeEach((context) => {
@@ -28,7 +29,7 @@ test("crawl preserves distinct query destinations but deduplicates fragments", (
 test("source and application destinations retain all affected job IDs", () => {
   const results = collectDestinations([makeJob({ id: "a", sourceUrl: url, applyUrl: `${url}#apply` }), makeJob({ id: "b", sourceUrl: url, applyUrl: `${url}/apply` })]);
   assert.equal(results.length, 2);
-  assert.deepEqual(results[0].jobIds, ["a", "b"]);
+  assert.deepEqual(itemAt(results, 0).jobIds, ["a", "b"]);
 });
 test("bounded workers preserve results without exceeding concurrency", async () => {
   let running = 0;
@@ -175,7 +176,7 @@ test("original-ID ATS evidence can confirm removal behind a generic HTML redirec
     return response;
   });
   const result = await checkDestination({ url: destination, jobIds: ["job"], sources: ["Greenhouse"] });
-  assert.equal(result.observations[0].outcome, "unverified");
+  assert.equal(itemAt(result.observations, 0).outcome, "unverified");
   assert.equal(apiCalls, 2);
   assert.equal(result.outcome, "dead");
 });

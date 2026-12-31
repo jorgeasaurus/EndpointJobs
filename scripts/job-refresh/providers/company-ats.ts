@@ -7,10 +7,9 @@ import {
   buildProviderJobId,
   cleanText,
   getCsvConfig,
-  parseDateLike,
   stripHtml
 } from "../shared";
-import { names, required, rows, text, texts } from "../wire";
+import { date, names, nativeId, required, rows, text, texts } from "../wire";
 import { workdayProvider } from "./workday";
 
 const defaultAmazonQueries = [
@@ -22,7 +21,6 @@ const defaultAmazonQueries = [
   "end user computer"
 ];
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 
 const amazonJob = z.object({
   id: required, title: required, job_path: required, company_name: text, location: text, normalized_location: text,
@@ -69,7 +67,7 @@ const describeSearch = ({ name, query }: SiteSearch) => `${name} query ${query}`
 
 const jibeJob = z.object({
   data: z.object({
-    slug: required, title: required, req_id: required.optional().catch(undefined), description: text,
+    slug: nativeId, title: required, req_id: nativeId.optional().catch(undefined), description: text,
     location_name: text, full_location: text, short_location: text, location_type: text, categories: names,
     tags2: texts, tags4: texts, employment_type: text, hiring_organization: text, source: text, posted_date: date,
     update_date: date, create_date: date, apply_url: text
@@ -153,7 +151,7 @@ export const companyAtsProviders = [
       fetchedAt,
       targets: getCsvConfig("JOB_AMAZON_QUERIES", defaultAmazonQueries),
       describe: (query) => `query ${query}`,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (query) => (await fetchJson(
         "Amazon Jobs",
         buildUrl(url, { base_query: query, offset: 0, result_limit: 25 }),
@@ -175,7 +173,7 @@ export const companyAtsProviders = [
         queries: ["Endpoint Engineering Lead", "Endpoint Engineer", "Jamf", "Intune"]
       }),
       describe: describeSearch,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (search) => (await fetchJson(
         `Jibe ${search.name}`, buildUrl(search.url, { keywords: search.query }), z.object({ jobs: rows(jibeJob) })
       )).jobs.map((raw) => jibeCandidate(raw, search))
@@ -194,7 +192,7 @@ export const companyAtsProviders = [
         queries: ["Senior Engineer, IT Client Services", "IT Client Services", "Endpoint"]
       }),
       describe: describeSearch,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: searchActivate
     })
   }

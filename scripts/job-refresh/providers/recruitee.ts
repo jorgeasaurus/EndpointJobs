@@ -1,19 +1,18 @@
 import { z } from "zod";
 
-import type { SourceCandidate } from "../collect";
+import { eachBoard, type SourceCandidate } from "../collect";
 import { fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
+  flaggedWorkplace,
   formatSlugLabel,
   fullAmountSalary,
-  normalizeEmploymentTypeLabel,
-  parseDateLike
+  normalizeEmploymentTypeLabel
 } from "../shared";
-import { flag, lenientList, nested, required, rows, text, texts } from "../wire";
-import { eachBoard } from "./ats-boards";
+import { date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
 
 const defaultRecruiteeAccounts = [
   "callista",
@@ -25,7 +24,6 @@ const defaultRecruiteeAccounts = [
   "entyre"
 ];
 
-const date = z.string().transform(parseDateLike).optional().catch(undefined);
 const prose = text.transform((value) => value?.trim() ? value : undefined);
 const numeric = z.coerce.number().positive().optional().catch(undefined);
 
@@ -63,9 +61,9 @@ function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandida
     title,
     company,
     location: places.length > 1 ? [...new Set(places)].join("; ") : cleanText(raw.location) || places[0],
-    workplace: offeredWorkplace(raw),
+    workplace: flaggedWorkplace(raw),
     postedAt: raw.published_at ?? raw.created_at ?? raw.updated_at,
-    lifetime: { kind: "capped", at: raw.close_at },
+    lifetime: { kind: "capped", at: raw.close_at, from: "posted" },
     source: "Recruitee",
     sourceUrl,
     applyUrl: raw.careers_apply_url,
@@ -77,7 +75,8 @@ function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandida
     ],
     haystackParts: [raw.country_code, ...places],
     salary: raw.salary,
-    employmentType: normalizeEmploymentTypeLabel(raw.employment_type_code)
+    employmentType: normalizeEmploymentTypeLabel(raw.employment_type_code),
+    finish: (job) => ({ ...job, expiresAt: job.staleAfter })
   }];
 }
 
@@ -87,13 +86,6 @@ function describeOffer({ description, requirements, translations }: RecruiteeOff
   return [description ?? translated?.description, requirements ?? translated?.requirements]
     .filter(Boolean)
     .join("\n\n");
-}
-
-/** An offer may allow several arrangements; the most flexible one wins. */
-function offeredWorkplace({ remote, hybrid, on_site: onSite }: RecruiteeOffer) {
-  if (remote) return "Remote";
-  if (hybrid) return "Hybrid";
-  return onSite ? "On-site" : undefined;
 }
 
 export const recruiteeProvider: ProviderAdapter<"recruitee"> = {

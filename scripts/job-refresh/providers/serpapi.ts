@@ -2,25 +2,23 @@ import { z } from "zod";
 
 import { serpApiJobSourceName } from "../../../src/lib/job-sources";
 import type { Job } from "../../../src/types/job";
-import { publish, type SourceCandidate } from "../collect";
-import { buildUrl, fetchJson, HttpError } from "../http";
+import { collectJobs, type SourceCandidate } from "../collect";
+import { buildUrl, fetchJson } from "../http";
 import { correctVerifiedJobLocation } from "../location-corrections";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
-import { nestedOrList } from "../paid-wire";
 import { defaultCompanyJobQueries, defaultEndpointSearchQueries } from "../search-config";
 import {
   buildStableJobId,
   cleanText,
   cleanUrl,
   extractSalaryFromText,
-  formatProviderError,
   getCsvConfig,
   getNonNegativeInteger,
   getPositiveInteger,
   normalizeEmploymentTypeLabel,
   parseRelativeAgeDate
 } from "../shared";
-import { flag, lenientList, required, text, texts } from "../wire";
+import { flag, lenientList, nested, required, text, texts } from "../wire";
 
 type GoogleMarket = {
   code: string;
@@ -32,8 +30,7 @@ type GoogleMarket = {
   location?: string;
 };
 type MarketQuery = GoogleMarket & { query: string };
-/** Every search of a round, with its follow-up pages, runs before the next round. */
-type Search = MarketQuery & { round: number; page: number; pageToken?: string };
+type Search = MarketQuery & { page: number; pageToken?: string };
 
 const googleMarkets: readonly GoogleMarket[] = [
   { code: "us", currency: "USD", gl: "us", googleDomain: "google.com", location: "United States" },
@@ -56,14 +53,14 @@ const googleJob = z.object({
   title: required, company_name: required, location: text, via: text, share_link: text, description: text,
   job_highlights: z.array(z.object({ items: z.array(z.string()) })).optional().catch(undefined),
   extensions: texts,
-  detected_extensions: nestedOrList({ posted_at: text, schedule_type: text, salary: text, work_from_home: flag }),
+  detected_extensions: nested({ posted_at: text, schedule_type: text, salary: text, work_from_home: flag }),
   apply_options: lenientList(z.object({ link: text }))
 });
 
 const searchResponse = z.object({
   error: z.unknown().optional().transform((error) => error ? cleanText(error) : undefined),
   jobs_results: lenientList(googleJob.extend({ job_id: required })),
-  serpapi_pagination: nestedOrList({ next_page_token: text })
+  serpapi_pagination: nested({ next_page_token: text })
 });
 
 const count = z.number().nonnegative();
@@ -149,11 +146,6 @@ function toCandidate(
   };
 }
 
-export function normalizeSerpApiGoogleJob(raw: unknown, query: string, fetchedAt: Date, marketCurrency = "USD") {
-  const parsed = googleJob.safeParse(raw);
-  return parsed.success ? publish(toCandidate(parsed.data, query, fetchedAt, marketCurrency), fetchedAt) : null;
-}
-
 function configuredMarkets(): GoogleMarket[] {
   const codes = getCsvConfig("JOB_SERPAPI_COUNTRIES", []).map((code) => code.toLowerCase());
   if (codes.length === 0) return [singleMarket()];
@@ -222,72 +214,47 @@ async function fetchPage(url: string, apiKey: string, search: Search) {
   throw new Error(`SerpAPI returned an error: ${page.error}`);
 }
 
-function isQuotaError(error: unknown) {
-  return error instanceof HttpError && error.status === 429
-    || /run out of searches|quota exhausted/i.test(formatProviderError(error));
-}
-
-const byRound = (a: Search, b: Search) => a.round - b.round;
-
 /** Round one is every market's first query, round two every market's second, and so on. */
-function plannedSearches(fetchedAt: Date): Search[] {
+function plannedRounds(fetchedAt: Date): Search[][] {
   const defaultQueries = [...new Set([...defaultEndpointSearchQueries, ...defaultCompanyJobQueries])];
   const sharedQueries = getCsvConfig("JOB_SERPAPI_QUERIES", defaultQueries);
   const daysSinceEpoch = Math.floor(fetchedAt.getTime() / 86_400_000);
   const rotation = getNonNegativeInteger(process.env.JOB_SERPAPI_ROTATION_INDEX, daysSinceEpoch);
-  return configuredMarkets()
-    .map((market) => marketQueries(market, sharedQueries, rotation))
-    .flatMap((queries) => queries.map((query, round) => ({ ...query, round, page: 0 })))
-    .sort(byRound);
+  const markets = configuredMarkets().map((market) => marketQueries(market, sharedQueries, rotation));
+  const longest = Math.max(...markets.map((queries) => queries.length));
+  return Array.from({ length: longest }, (_, round) =>
+    markets.flatMap((queries) => queries.slice(round, round + 1)).map((query) => ({ ...query, page: 0 })));
 }
 
 async function fetchGoogleJobs({ url, fetchedAt }: ProviderFetchContext) {
   const apiKey = process.env.SERPAPI_API_KEY;
   if (!apiKey) throw new Error("SERPAPI_API_KEY is required");
 
-  const queue = plannedSearches(fetchedAt);
+  const rounds = plannedRounds(fetchedAt);
   const maxPages = getPositiveInteger(process.env.JOB_SERPAPI_MAX_PAGES, 1);
   const maxSearches = await searchBudget(apiKey);
-  const jobs: Array<Job | null> = [];
-  const failures: unknown[] = [];
-  let requests = 0;
 
-  for (let search = queue.shift(); search; search = queue.shift()) {
-    if (requests >= maxSearches) return jobs;
-    requests += 1;
-    const label = `${serpApiJobSourceName} market ${search.code} query ${search.query} page ${search.page}`;
-    try {
+  return collectJobs({
+    label: serpApiJobSourceName,
+    fetchedAt,
+    // A round is read as it grows, so its follow-up pages run after its searches and before the next round.
+    targets: rounds.values()
+      .flatMap((round) => round.values().map((search) => ({ round, search })))
+      .take(maxSearches),
+    describe: ({ search }) => `market ${search.code} query ${search.query} page ${search.page}`,
+    onFailure: "skip-until-throttled",
+    load: async ({ round, search }) => {
       const { found, pageToken } = await fetchPage(url, apiKey, search);
-      const candidates = found.map((job) => toCandidate(job, search.query, fetchedAt, search.currency));
-      jobs.push(...candidates.map((candidate) => publish(candidate, fetchedAt)));
-      console.log(`Fetched ${found.length} raw jobs from ${label}`);
       const page = search.page + 1;
-      if (pageToken && page < maxPages) {
-        queue.push({ ...search, page, pageToken });
-        // Equal rounds keep their order, so this page runs after the rest of its round.
-        queue.sort(byRound);
-      }
-    } catch (error) {
-      console.warn(`${label} failed: ${formatProviderError(error)}`);
-      if (isQuotaError(error)) return partialJobs(jobs, error);
-      failures.push(error);
+      if (pageToken && page < maxPages) round.push({ ...search, page, pageToken });
+      return found.map((job) => toCandidate(job, search.query, fetchedAt, search.currency));
     }
-  }
-
-  if (failures.length > 0 && failures.length === requests) throw failures[0];
-  return jobs;
-}
-
-/** Keeps what an exhausted quota already paid for. */
-function partialJobs(jobs: Array<Job | null>, error: unknown) {
-  const usable = jobs.filter((job) => job !== null);
-  if (usable.length === 0) throw error;
-  return usable;
+  });
 }
 
 export const serpApiProvider: ProviderAdapter<"serpapi"> = {
   id: "serpapi",
   displayName: serpApiJobSourceName,
   defaultUrl: "https://serpapi.com/search.json",
-  fetchJobs: fetchGoogleJobs
+  fetchJobs: async (context) => (await fetchGoogleJobs(context)).filter((job) => job !== null)
 };

@@ -13,9 +13,10 @@ import {
   inferWorkplace,
   normalizeSalary,
   normalizeSearchText,
+  parseDateLike,
   stripHtml
 } from "../shared";
-import { amount, flag, names, nested, required, rows, text, texts } from "../wire";
+import { amount, date, flag, names, nested, positive, required, rows, text, texts } from "../wire";
 
 /** A board that publishes everything in one response. */
 function singleRequestBoard<const Id extends string>(
@@ -33,18 +34,17 @@ function singleRequestBoard<const Id extends string>(
       fetchedAt,
       targets: [url],
       describe: () => "feed",
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: (target) => fetchJson(displayName, target, schema)
     })
   } satisfies ProviderAdapter<Id>;
 }
 
-const fromSeconds = (seconds: number | undefined) =>
-  seconds && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+const epochSeconds = positive.transform((seconds) => parseDateLike(seconds && seconds * 1000));
 
 const remoteOkJob = z.object({
   id: required, position: required, company: required, url: text, apply_url: text, location: text,
-  date: text, epoch: amount, tags: texts, description: text, salary_min: amount, salary_max: amount
+  date, epoch: epochSeconds, tags: texts, description: text, salary_min: amount, salary_max: amount
 }).transform((raw): SourceCandidate => ({
   id: `remoteok-${raw.id}`,
   title: raw.position,
@@ -53,7 +53,7 @@ const remoteOkJob = z.object({
   workplace: inferWorkplace(raw.location, normalizeSearchText(
     [raw.position, raw.company, raw.location, raw.tags.join(" "), stripHtml(raw.description ?? "")].join(" ")
   )),
-  postedAt: raw.date ?? fromSeconds(raw.epoch),
+  postedAt: raw.date ?? raw.epoch,
   source: "Remote OK",
   sourceUrl: raw.url,
   applyUrl: raw.apply_url,
@@ -66,7 +66,7 @@ const remoteOkJob = z.object({
 
 const remotiveJob = z.object({
   id: required, title: required, company_name: required, url: required, category: text, job_type: text,
-  publication_date: text, candidate_required_location: text, salary: text, description: text
+  publication_date: date, candidate_required_location: text, salary: text, description: text
 }).transform((raw): SourceCandidate => ({
   id: `remotive-${raw.id}`,
   title: raw.title,
@@ -92,14 +92,14 @@ function remotiveEmploymentType(jobType = "") {
 
 const arbeitnowJob = z.object({
   slug: required, title: required, company_name: required, url: required, description: text, remote: flag,
-  tags: texts, job_types: texts, location: text, created_at: amount
+  tags: texts, job_types: texts, location: text, created_at: epochSeconds
 }).transform((raw): SourceCandidate => ({
   id: `arbeitnow-${raw.slug}`,
   title: raw.title,
   company: raw.company_name,
   location: cleanText(raw.location) || (raw.remote ? "Remote" : undefined),
   workplace: raw.remote ? "Remote" : undefined,
-  postedAt: fromSeconds(raw.created_at),
+  postedAt: raw.created_at,
   source: "Arbeitnow",
   sourceUrl: raw.url,
   attributionLabel: "Arbeitnow",
@@ -110,7 +110,7 @@ const arbeitnowJob = z.object({
 
 const jobicyJob = z.object({
   id: required, jobTitle: required, companyName: required, url: required, jobIndustry: texts, jobType: texts,
-  jobGeo: text, jobLevel: text, jobExcerpt: text, jobDescription: text, pubDate: text
+  jobGeo: text, jobLevel: text, jobExcerpt: text, jobDescription: text, pubDate: date
 }).transform((raw): SourceCandidate => ({
   id: `jobicy-${raw.id}`,
   title: raw.jobTitle,
@@ -129,7 +129,7 @@ const jobicyJob = z.object({
 }));
 
 const museJob = z.object({
-  id: required, name: required, publication_date: text, contents: text, type: text,
+  id: required, name: required, publication_date: date, contents: text, type: text,
   refs: z.object({ landing_page: required }), company: z.object({ name: required }),
   locations: names, categories: names, levels: names
 }).transform((raw): SourceCandidate => ({
@@ -178,7 +178,7 @@ const adzunaMarkets: Record<string, AdzunaMarket | undefined> = {
 };
 
 const adzunaJob = z.object({
-  id: required, title: required, description: text, created: text, redirect_url: required,
+  id: required, title: required, description: text, created: date, redirect_url: required,
   company: z.object({ display_name: required }), location: nested({ display_name: text, area: texts }),
   category: nested({ label: text, tag: text }), contract_type: text, contract_time: text,
   salary_min: amount, salary_max: amount
@@ -279,7 +279,7 @@ export const publicJobBoardProviders = [
       fetchedAt,
       targets: Array.from({ length: getPositiveInteger(process.env.JOB_MUSE_PAGES, 5) }, (_, index) => index + 1),
       describe: (page) => `page ${page}`,
-      onFailure: { kind: "abort" },
+      onFailure: "abort",
       load: async (page) => (await fetchJson(
         "The Muse", url.replace("{page}", String(page)), z.object({ results: rows(museJob) })
       )).results
@@ -294,7 +294,7 @@ export const publicJobBoardProviders = [
       fetchedAt,
       targets: adzunaSearches(url),
       describe: ({ country, query }) => `${country} query ${query}`,
-      onFailure: { kind: "skip" },
+      onFailure: "skip",
       load: async (search) => (await fetchJson("Adzuna", search.url, z.object({ results: rows(adzunaJob) })))
         .results.map((raw) => adzunaCandidate(raw, search.country))
     })
