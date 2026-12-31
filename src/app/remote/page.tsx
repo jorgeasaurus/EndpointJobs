@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { JobBoard } from "@/components/job-board";
-import { initialFilterState } from "@/components/job-board/filter-model";
+import { initialFilterState, type FilterState } from "@/components/job-board/filter-model";
 import { getActiveBoardFeed, queryBoardPage } from "@/lib/board-page";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 
@@ -14,6 +14,7 @@ const title = "Remote Endpoint Engineering Jobs";
 const description =
   "Find remote endpoint engineering jobs, refreshed daily: Intune, Jamf, SCCM, macOS, Windows, MDM, and endpoint security roles.";
 const url = absoluteUrl(getRemoteJobsPath());
+const remoteFilters: FilterState = { ...initialFilterState, workplace: "Remote" };
 
 export const metadata: Metadata = {
   title,
@@ -31,7 +32,6 @@ export const metadata: Metadata = {
 
 export default async function RemoteJobsPage() {
   const activeFeed = getActiveBoardFeed(await getPublishedJobsFeed());
-  const initialPage = queryBoardPage(activeFeed, { ...initialFilterState, workplace: "Remote" }, 1);
 
-  return <JobBoard initialPage={initialPage} initialWorkplace="Remote" />;
+  return <JobBoard initialFilters={remoteFilters} initialPage={queryBoardPage(activeFeed, remoteFilters, 1)} />;
 }

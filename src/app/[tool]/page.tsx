@@ -72,7 +72,7 @@ export default async function EndpointToolPage({ params }: ToolPageProps) {
   if (!tool) notFound();
 
   const activeFeed = getActiveBoardFeed(await getPublishedJobsFeed());
-  const initialPage = queryBoardPage(activeFeed, withInitialTools([tool]), 1);
+  const filters = withInitialTools([tool]);
 
-  return <JobBoard initialPage={initialPage} initialSelectedTools={[tool]} />;
+  return <JobBoard initialFilters={filters} initialPage={queryBoardPage(activeFeed, filters, 1)} />;
 }

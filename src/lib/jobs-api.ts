@@ -10,7 +10,7 @@ import type { Job, JobsFeed } from "@/types/job";
 
 export type JobsApiAppliedFilters = ReturnType<typeof toAppliedFilters>;
 
-export type JobsApiError = {
+type JobsApiError = {
   error: {
     code: "INVALID_QUERY" | "JOB_NOT_FOUND";
     details?: string[];
@@ -28,7 +28,7 @@ export type JobsApiQueryResult =
   | { ok: true; body: JobsApiCollection; query: JobFilters }
   | { ok: false; body: JobsApiError; status: 400 };
 
-export type JobsQuerySurface = { defaultLimit: number; unknownParams: "reject" | "ignore" };
+type JobsQuerySurface = { defaultLimit: number; unknownParams: "reject" | "ignore" };
 
 export function queryJobs(feed: JobsFeed, searchParams: URLSearchParams, now = new Date()): JobsApiQueryResult {
   const surface: JobsQuerySurface = { defaultLimit: contract.limit.default, unknownParams: "reject" };

@@ -11,7 +11,7 @@ import { filterStateToBoardSearchParams } from "./filter-url";
 
 const boardFilterDebounceMs = 200;
 
-export type BoardSavedQuery =
+type BoardSavedQuery =
   | { kind: "off" }
   | { kind: "session"; token: string }
   | { kind: "fixture"; ids: readonly string[] };

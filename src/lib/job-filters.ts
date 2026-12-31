@@ -1,7 +1,7 @@
 import type { SponsorshipStatus } from "./visa-sponsorship";
 import { getSalarySortValue, getSearchText, isPostedDateKnown, isPostedWithinDays } from "@/lib/jobs";
 import { isLeadershipTitle } from "@/lib/job-taxonomy";
-import { metroAreaMatcher, type MetroAreaFilter } from "@/lib/metro-areas";
+import { metroMatcher, type MetroAreaFilter } from "@/lib/metro-areas";
 import { foldTokens } from "@/lib/text";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { EndpointTool, Job, Platform, RoleFamily, Seniority, Workplace } from "@/types/job";
@@ -78,7 +78,7 @@ function matchesChoices(job: Job, filters: JobFilters) {
     && accepts(filters.roleFamily, job.roleFamily, "All")
     && overlaps(filters.selectedPlatforms, job.platforms)
     && overlaps(filters.selectedTools, job.tools)
-    && (metros.length === 0 || metros.some((metro) => metroAreaMatcher.matches(job, metro)));
+    && (metros.length === 0 || metros.some(metroMatcher(job)));
 }
 
 function matchesPay({ salary }: Job, { minimumSalary, salaryOnly }: JobFilters) {

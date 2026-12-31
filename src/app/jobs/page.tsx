@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { getCanonicalSeoIndex } from "@/lib/job-seo";
+import { getCanonicalSeoJobs } from "@/lib/job-seo";
 import { formatPostedDate, isActiveJob } from "@/lib/jobs";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 
@@ -26,9 +26,7 @@ async function resolveDirectoryPage(value: string | string[] | undefined) {
   const feed = await getPublishedJobsFeed();
   const page = parsePage(value);
   const now = new Date();
-  const unexpiredJobs = feed.jobs.filter((job) => isActiveJob(job, now));
-  const canonicalJobIds = new Set(getCanonicalSeoIndex(unexpiredJobs).values());
-  const activeJobs = unexpiredJobs.filter((job) => canonicalJobIds.has(job.id));
+  const activeJobs = getCanonicalSeoJobs(feed.jobs.filter((job) => isActiveJob(job, now)));
   const totalPages = Math.ceil(activeJobs.length / jobsPerPage);
 
   // Page 1 remains valid when the directory is empty.

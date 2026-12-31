@@ -142,17 +142,11 @@ export function metroPinKeywords(label: string) {
 }
 
 export function matchingMetroAreas(job: Job) {
-  const isNear = metroMatcher(job);
-  return metroAreaOptions.filter(isNear);
+  return metroAreaOptions.filter(metroMatcher(job));
 }
 
-export const metroAreaMatcher = {
-  matches(job: Job, value: MetroAreaFilter) {
-    return metroMatcher(job)(value);
-  }
-};
-
-function metroMatcher(job: Job) {
+/** Reads the job's place once, then answers for any metro area. */
+export function metroMatcher(job: Job) {
   const location = `${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`;
   const words = ` ${foldTokens(location)} `;
   const includesAny = (keywords: readonly string[] = []) => keywords.some((keyword) => words.includes(` ${keyword} `));

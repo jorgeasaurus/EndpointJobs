@@ -67,7 +67,7 @@ export const initialFilterState: FilterState = {
   sort: "newest"
 };
 
-export function withInitialTools(tools: readonly EndpointTool[] = []): FilterState {
+export function withInitialTools(tools: readonly EndpointTool[]): FilterState {
   return { ...initialFilterState, selectedTools: [...tools] };
 }
 

@@ -8,7 +8,7 @@ import { interactiveLayerIds } from "./job-map-config";
 
 const previewFields = ["applyUrl", "company", "location", "salary", "title"] as const;
 
-export type JobPreview = Record<(typeof previewFields)[number], string> & { id: string };
+type JobPreview = Record<(typeof previewFields)[number], string> & { id: string };
 
 type JobFeatureProperties = Omit<JobPreview, "id"> & {
   hasSalary: boolean;

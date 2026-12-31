@@ -4,19 +4,19 @@ import { notFound, permanentRedirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { memoizeHourly } from "@/lib/active-board-feed";
+import { getActiveSourceFeed } from "@/lib/board-page";
 import { salaryLabelWithCurrency } from "@/lib/currency";
 import { getCanonicalSeoIndex } from "@/lib/job-seo";
 import {
   getJobDescriptionBlocks,
   getJobFreshnessLabel,
   getJobPostedDateLabel,
-  isActiveJob,
   isPostedDateKnown
 } from "@/lib/jobs";
 import { getJobWorkplace } from "@/lib/workplace";
 import { presentSummary } from "@/lib/listing-copy";
 import { listingLanguage, presentSalary } from "@/lib/job-trust";
-import { platformChipFixtureId, seedPlatformChipFixture } from "@/lib/platform-chip-fixture";
+import { platformChipFixtureId } from "@/lib/platform-chip-fixture";
 import { getPublishedJobsFeed } from "@/lib/published-jobs-feed";
 import { getMemoizedSimilarJobs } from "@/lib/similar-jobs";
 import type { Job } from "@/types/job";
@@ -48,7 +48,7 @@ export const revalidate = 86400;
 const similarJobOptions = { limit: 4, excludeIds: new Set([platformChipFixtureId]) };
 
 const getActiveJobs = memoizeHourly((feed, now) => {
-  const jobs = seedPlatformChipFixture(feed.jobs.filter((job) => isActiveJob(job, now)), now);
+  const { jobs } = getActiveSourceFeed(feed, now);
   return { byId: new Map(jobs.map((job) => [job.id, job])), canonicalIds: getCanonicalSeoIndex(jobs) };
 });
 

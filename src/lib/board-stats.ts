@@ -7,8 +7,8 @@ import type { EndpointTool, Job, Seniority } from "@/types/job";
 
 const topLocationLimit = 5;
 
-export type BoardLocationStat = { metroArea: MetroAreaFilter; count: number };
-export type BoardToolStat = { tool: EndpointTool; count: number };
+type BoardLocationStat = { metroArea: MetroAreaFilter; count: number };
+type BoardToolStat = { tool: EndpointTool; count: number };
 
 export type BoardStats = {
   mappedJobsCount: number;

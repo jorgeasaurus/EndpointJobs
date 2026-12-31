@@ -11,7 +11,7 @@ export function normalizeHost(hostHeader: string | null): string | null {
 }
 
 /** Resolves the effective request host, preferring X-Forwarded-Host over Host. */
-export function resolveRequestHost(request: Request): string | null {
+function resolveRequestHost(request: Request): string | null {
   return normalizeHost(request.headers.get("x-forwarded-host") ?? request.headers.get("host"));
 }
 
@@ -40,7 +40,7 @@ export function isJsonContentType(contentType: string | null): boolean {
   return firstEntry(contentType, ";") === "application/json";
 }
 
-export type SameOriginCheckResult =
+type SameOriginCheckResult =
   | { ok: true }
   | { ok: false; status: 403 | 415; error: string };
 

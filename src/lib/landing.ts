@@ -2,22 +2,14 @@ import { initialFilterState, withInitialTools } from "@/components/job-board/fil
 import { selectVisibleJobs } from "@/lib/board-page";
 import { managementTools } from "@/lib/job-taxonomy";
 import { hasShownSalary } from "@/lib/shown-salary";
-import type { EndpointTool, Job } from "@/types/job";
+import type { Job } from "@/types/job";
 
 /** Enough rows for a tall desktop. Shorter viewports keep the first four visible. */
 export const landingPreviewSize = 8;
 const toolCountSize = 4;
 
-export type LandingRole = { job: Job; managementTools: EndpointTool[] };
-
-export type Landing = {
-  total: number;
-  preview: LandingRole[];
-  toolCounts: { tool: EndpointTool; count: number }[];
-};
-
 /** Everything the home page shows, from the same selection the board uses. */
-export function selectLanding(jobs: readonly Job[]): Landing {
+export function selectLanding(jobs: readonly Job[]) {
   const { visibleJobs } = selectVisibleJobs(jobs, initialFilterState);
   // Management platforms by open roles, most first; ties keep taxonomy order.
   // Each count is the `/[tool]` page's own selection, so the number matches the page it links to.

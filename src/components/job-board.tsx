@@ -1,15 +1,14 @@
 "use client";
 
 import { BarChart3, ChevronDown } from "lucide-react";
-import { useMemo, useRef, useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 
 import { presentBoardResults } from "@/lib/account/records";
 import type { BoardPage } from "@/lib/board-page";
-import type { EndpointTool } from "@/types/job";
 
 import { getActiveFilterItems } from "./job-board/active-filters";
 import { CommandPanel, StickyActiveFilters } from "./job-board/controls";
-import { withInitialTools, type FilterAction, type WorkplaceFilter } from "./job-board/filter-model";
+import { initialFilterState, type FilterAction, type FilterState } from "./job-board/filter-model";
 import { JobComparison } from "./job-board/job-comparison";
 import { JobMap } from "./job-board/job-map";
 import { OpenRolesSection } from "./job-board/open-roles";
@@ -26,9 +25,9 @@ import { useUrlSyncedFilters } from "./job-board/use-url-synced-filters";
 const firstPage = { filterKey: "", page: 1 };
 
 type JobBoardProps = {
+  /** The filters that the page's URL stands for, and the results for them. */
+  initialFilters?: FilterState;
   initialPage: BoardPage;
-  initialSelectedTools?: readonly EndpointTool[];
-  initialWorkplace?: WorkplaceFilter;
 };
 
 export function JobBoard(props: JobBoardProps) {
@@ -95,11 +94,7 @@ export function JobBoard(props: JobBoardProps) {
 }
 
 /** Everything the board shows, and the actions that change it. */
-function useBoard({ initialPage, initialSelectedTools, initialWorkplace = "Any" }: JobBoardProps) {
-  const initialFilters = useMemo(
-    () => ({ ...withInitialTools(initialSelectedTools), workplace: initialWorkplace }),
-    [initialSelectedTools, initialWorkplace]
-  );
+function useBoard({ initialFilters = initialFilterState, initialPage }: JobBoardProps) {
   const [filters, dispatchFilters] = useUrlSyncedFilters(initialFilters);
   const [pagination, setPagination] = useState(firstPage);
   const [mapExpanded, setMapExpanded] = useState(false);
