@@ -459,6 +459,16 @@ export function inferWorkplace(location: string | undefined, haystack: string): 
   return "Unknown";
 }
 
+/** Reads a source's own workplace label, such as "on_site" or "Remote". */
+export function parseWorkplace(value: unknown): Workplace | undefined {
+  switch (cleanText(value).toLowerCase().replace(/[\s_-]/g, "")) {
+    case "onsite": return "On-site";
+    case "hybrid": return "Hybrid";
+    case "remote": return "Remote";
+    default: return undefined;
+  }
+}
+
 function normalizeTags(
   sourceTags: string[],
   tools: EndpointTool[],
@@ -509,6 +519,19 @@ export function normalizeSalary(
     currency: code,
     currencySource,
     label
+  };
+}
+
+/** An annual range in any currency, labelled with full amounts ("CHF 120,000-CHF 140,000"). */
+export function fullAmountSalary(min: number | undefined, max: number | undefined, currency: string) {
+  const amounts = [min, max].filter((value): value is number => value !== undefined && value > 0);
+  if (amounts.length === 0 || !/^[A-Z]{3}$/.test(currency)) return undefined;
+  const format = new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 });
+  return {
+    ...(min ? { min } : {}),
+    ...(max ? { max } : {}),
+    currency,
+    label: amounts.map((value) => format.format(value)).join("-")
   };
 }
 
@@ -923,6 +946,10 @@ export function getPositiveInteger(value: string | undefined, fallback: number) 
 
   const parsed = Number.parseInt(value, 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function getBoundedInteger(value: string | undefined, fallback: number, minimum: number, maximum: number) {
+  return Math.min(maximum, Math.max(minimum, getNonNegativeInteger(value, fallback)));
 }
 
 export function getOptionalPositiveInteger(value: string | undefined) {
