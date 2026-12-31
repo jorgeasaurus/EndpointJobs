@@ -2,6 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { initialFilterState, filterJobs } from "../../src/components/job-board/filter-model";
+import { JobMap } from "../../src/components/job-board/job-map";
+import { JobMapCanvas } from "../../src/components/job-board/job-map-canvas";
+import { darkRasterStyle } from "../../src/components/job-board/job-map-config";
 import { JobMapPopupContent } from "../../src/components/job-board/job-map-popup";
 import { buildJobMapPoints } from "../../src/lib/job-map";
 import { isActiveJob } from "../../src/lib/jobs";
@@ -14,16 +17,16 @@ import { hasGermanLocationEvidence, resolveJobMapLocation } from "../../src/lib/
 import {
   assertEqual,
   assertIncludes,
-  assertNoStaticImport,
   assertNotIncludes,
   assertTruthy,
   fixedAuditNow,
   makeJob,
   type AuditContext
 } from "./shared";
+import { runRefresh } from "./refresh-run";
 
 export async function auditMaps({ feed, run, sources }: AuditContext) {
-  await run("FEAT-061", "Mapped count and ratio come from active job map points", () => {
+  await run("FEAT-061", "Mapped count and ratio come from active job map points", async () => {
     const activeJobs = feed.jobs.filter((job) => isActiveJob(job, fixedAuditNow));
     const activeJobsWithMapLocation = activeJobs.filter((job) => job.mapLocation);
     const fallbackResolvedJobs = activeJobs.filter(
@@ -48,14 +51,34 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(fallbackResolvedJobs.length, 0, "active feed relies on client map-location fallback");
     assertTruthy(mappedLocationJobs.length > 0, "mapped location filter returned no jobs");
     assertTruthy(mappedLocationPoints.length > 0, "mapped location filter returned no mapped jobs");
-    assertNoStaticImport(sources.jobMap, "./job-map-canvas", "map canvas should not be a static import");
-    assertIncludes(sources.jobMap, "Show map");
-    assertNotIncludes(sources.jobMap, "Job geography");
-    assertNotIncludes(sources.jobMap, "{mappedJobCount} of {totalJobs}");
-    assertIncludes(sources.jobMapFeatures, "buildFeatureCollection");
-    assertIncludes(sources.refresh, "addResolvedMapLocation");
-    assertNoStaticImport(sources.jobMapLib, "./map-location", "client map should not import resolver table");
-    assertIncludes(sources.workday, "parseWorkdayLocationFromExternalPath");
+    const renderMap = (expanded: boolean) =>
+      renderToStaticMarkup(createElement(JobMap, { expanded, jobs: activeJobs, onExpandedChange: () => undefined }));
+    assertIncludes(renderMap(false), "Show map");
+    assertNotIncludes(renderMap(false), "Job geography");
+    // The canvas pulls in MapLibre, so it loads separately and only in the browser.
+    assertIncludes(renderMap(true), "Loading map", "expanded map should load its canvas lazily");
+    assertNotIncludes(renderMap(true), "job-map-attribution", "map canvas should not render on the server");
+
+    const unresolved = makeJob({ location: "Seattle, WA", mapLocation: undefined });
+    assertEqual(buildJobMapPoints([unresolved]).length, 0, "client map should not resolve locations");
+    const { feed: refreshed } = await runRefresh({
+      env: {
+        JOB_PROVIDERS: "workday",
+        JOB_WORKDAY_SITES: "Example|https://example.wd1.myworkdayjobs.com/wday/cxs/example/Careers/jobs|Endpoint"
+      },
+      responses: {
+        "https://example.wd1.myworkdayjobs.com/wday/cxs/example/Careers/jobs": {
+          total: 1,
+          jobPostings: [{
+            title: "Endpoint Engineer",
+            externalPath: "/job/Chicago-IL/Endpoint-Engineer_R1",
+            locationsText: "2 Locations",
+            postedOn: "Posted Today"
+          }]
+        }
+      }
+    });
+    assertEqual(refreshed.jobs[0]?.mapLocation?.label, "Chicago, IL", "refresh should persist Workday path locations");
   });
 
   await run("FEAT-062", "Per-job map points preserve duplicate-coordinate jobs", () => {
@@ -74,7 +97,7 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(points.length, 2);
     assertEqual(new Set(points.map((point) => point.id)).size, 2);
     assertEqual(points.every((point) => point.latitude === 47.6062), true);
-    assertIncludes(sources.jobMapFeatures, "buildFeatureCollection");
+    assertEqual(buildFeatureCollection(points).features.length, 2);
   });
 
   await run("FEAT-064", "Map popup content includes job details and safe apply links", () => {
@@ -121,7 +144,6 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
   });
 
   await run("FEAT-065", "Mobile map detail sheet is wired for selected jobs", () => {
-    assertIncludes(sources.jobMapCanvas, "JobMapMobileSheet");
     assertIncludes(sources.jobMapCanvas, "Close selected job");
     assertIncludes(sources.jobMapCss, ".job-map-mobile-sheet");
     assertIncludes(sources.jobMapCss, ".job-map-popup");
@@ -153,9 +175,10 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
       "zoom controls stack above map canvas"
     );
     assertNotIncludes(sources.layout, "maplibre-gl/dist/maplibre-gl.css", "layout should not import global MapLibre CSS");
-    assertIncludes(sources.jobMapConfig, "carto-dark");
-    assertIncludes(sources.jobMapCanvas, "OpenStreetMap");
-    assertIncludes(sources.jobMapCanvas, "CARTO");
+    assertTruthy("carto-dark" in darkRasterStyle.sources, "map uses the dark CARTO tiles");
+    const canvas = renderToStaticMarkup(createElement(JobMapCanvas, { points: [] }));
+    assertIncludes(canvas, "OpenStreetMap");
+    assertIncludes(canvas, "CARTO");
   });
 
   await run("FEAT-069", "Map location resolver maps known places and skips ambiguous rows", () => {
@@ -417,9 +440,5 @@ export async function auditMaps({ feed, run, sources }: AuditContext) {
     assertEqual(resolveJobMapLocation("Berlin, Delaware"), undefined);
     assertEqual(resolveJobMapLocation("Berlin, DE, U.S."), undefined);
     assertEqual(resolveJobMapLocation("12 locations"), undefined);
-    assertIncludes(sources.mapLocation, "locationCoordinates");
-    assertIncludes(sources.mapLocation, "searchableLocationCoordinates");
-    assertIncludes(sources.mapLocation, "normalizedKeys");
-    assertIncludes(sources.shared, "resolveJobMapLocation(location)");
   });
 }

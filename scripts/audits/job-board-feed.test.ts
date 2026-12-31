@@ -1,7 +1,5 @@
 import { mock } from "node:test";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
 import { JobBoard } from "../../src/components/job-board";
 import { initialFilterState } from "../../src/components/job-board/filter-model";
@@ -9,17 +7,8 @@ import { getActiveBoardFeed, queryBoardPage } from "../../src/lib/board-page";
 import { isActiveJob } from "../../src/lib/jobs";
 import type { JobsFeed } from "../../src/types/job";
 
+import { renderPage } from "./pages";
 import { assertIncludes, assertTruthy, makeJob, type AuditContext } from "./shared";
-
-const auditAppRouter = {
-  bfcacheId: "audit",
-  back() {},
-  forward() {},
-  refresh() {},
-  push() {},
-  replace() {},
-  prefetch() {}
-};
 
 export async function auditJobBoardFeed(run: AuditContext["run"]) {
   await run("REG-001", "Server-approved job count remains stable through client hydration", () => {
@@ -39,13 +28,7 @@ export async function auditJobBoardFeed(run: AuditContext["run"]) {
     mock.timers.setTime(clientNow.getTime());
 
     try {
-      const markup = renderToStaticMarkup(
-        createElement(
-          AppRouterContext.Provider,
-          { value: auditAppRouter },
-          createElement(JobBoard, { initialPage })
-        )
-      );
+      const markup = renderPage(createElement(JobBoard, { initialPage }));
 
       assertIncludes(markup, 'aria-label="1 tracked roles"');
     } finally {

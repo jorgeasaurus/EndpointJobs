@@ -1,6 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { shouldWriteFeed, validateFeed } from "../job-refresh/feed-safety";
+import { validateFeed, writeFeed } from "../job-refresh/feed-safety";
 import type { Job, JobsFeed } from "../../src/types/job";
 
 type RunAudit = (
@@ -54,31 +56,44 @@ export async function auditFeedSafetyData(run: RunAudit) {
       "is still present in feed"
     );
 
-    assertEqual(shouldWriteFeed(0, false), false, "empty feed should be preserved by default");
-    assertEqual(shouldWriteFeed(0, true), true, "explicit empty-feed override should write");
-    assertEqual(shouldWriteFeed(1, false), true, "non-empty feed should write");
-
-    const refreshSource = await readFile("scripts/refresh-jobs.ts", "utf8");
-    assertOrdered(refreshSource, [
-      "validateFeed(feed, excludedSourceUrls)",
-      "shouldWriteFeed(normalizedJobs.length",
-      "writeFile(outputPath"
-    ]);
+    await auditFeedWrites(validJob);
   });
 }
 
-function assertOrdered(value: string, expected: string[]) {
-  let previousIndex = -1;
+async function auditFeedWrites(validJob: Job) {
+  const directory = await mkdtemp(join(tmpdir(), "feed-safety-"));
+  const path = join(directory, "nested", "jobs.json");
+  const options = { path, allowEmpty: false, excludedSourceUrls: [] };
 
-  for (const text of expected) {
-    const index = value.indexOf(text);
-    if (index === -1) {
-      throw new Error(`missing refresh safety step: ${text}`);
-    }
-    if (index <= previousIndex) {
-      throw new Error(`expected ${text} after the prior refresh safety step`);
-    }
-    previousIndex = index;
+  try {
+    assertEqual(await writeFeed(makeFeed([validJob]), options), true, "non-empty feed should write");
+    const written = await readFile(path, "utf8");
+    assertEqual(written, `${JSON.stringify(makeFeed([validJob]), null, 2)}\n`, "feed file should hold the feed");
+
+    assertEqual(await writeFeed(makeFeed([]), options), false, "empty feed should be preserved by default");
+    const invalidWrite = writeFeed(makeFeed([validJob, validJob]), options);
+    assertEqual(
+      await invalidWrite.catch((error: Error) => error.message),
+      "Duplicate job id in feed: safe-job",
+      "invalid feed should be rejected"
+    );
+    const adzunaJob = makeValidJob({ source: "Adzuna" });
+    const excludedWrite = writeFeed(makeFeed([adzunaJob]), { ...options, excludedSourceUrls: [adzunaJob.sourceUrl] });
+    assertEqual(
+      await excludedWrite.catch((error: Error) => error.message),
+      "Excluded job safe-job is still present in feed",
+      "configured exclusions should be rejected"
+    );
+    assertEqual(await readFile(path, "utf8"), written, "a refused write should leave the previous feed");
+
+    assertEqual(
+      await writeFeed(makeFeed([]), { ...options, allowEmpty: true }),
+      true,
+      "explicit empty-feed override should write"
+    );
+    assertEqual(await readFile(path, "utf8"), `${JSON.stringify(makeFeed([]), null, 2)}\n`, "override should clear the feed");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
