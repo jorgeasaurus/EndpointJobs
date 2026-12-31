@@ -82,6 +82,35 @@ test("saved jobs only paginates the intersection with the other filters", () => 
   );
 });
 
+test("every saved job is listed, even one the public board folds into a duplicate", () => {
+  const mapLocation = { label: "Austin, TX", latitude: 30.2672, longitude: -97.7431 };
+  const copies = ["copy-a", "copy-b"].map((id) => makeJob({
+    id,
+    title: "Endpoint Engineer",
+    company: "Delta",
+    location: "Austin, TX",
+    workplace: "On-site",
+    mapLocation,
+    sourceUrl: `https://example.com/${id}`,
+    applyUrl: `https://example.com/${id}/apply`
+  }));
+  const copiesFeed = { ...feed, jobs: copies };
+  const idsOf = (jobs: readonly { id: string }[]) => jobs.map((job) => job.id).sort();
+  assert.equal(queryBoardPage(copiesFeed, initialFilterState, 1).total, 1);
+
+  for (const saved of [["copy-a"], ["copy-b"], ["copy-a", "copy-b"]]) {
+    const page = queryBoardPage(copiesFeed, initialFilterState, 1, 20, new Set(saved));
+    assert.deepEqual(idsOf(page.jobs), saved);
+    assert.equal(page.total, saved.length);
+    assert.deepEqual(page.workplaceCounts, { Any: saved.length, Remote: 0, Hybrid: 0, "On-site": saved.length });
+    assert.deepEqual(idsOf(queryBoardMap(copiesFeed, initialFilterState, new Set(saved))), saved);
+  }
+
+  const remoteOnly = queryBoardPage(copiesFeed, { ...initialFilterState, workplace: "Remote" }, 1, 20, new Set(["copy-a"]));
+  assert.equal(remoteOnly.total, 0);
+  assert.equal(remoteOnly.workplaceCounts["On-site"], 1);
+});
+
 test("a saved job stays visible when hide viewed is also on", () => {
   const jobs = [{ id: "saved-viewed" }, { id: "saved-new" }, { id: "other-viewed" }];
   const savedIds = new Set(["saved-viewed", "saved-new"]);

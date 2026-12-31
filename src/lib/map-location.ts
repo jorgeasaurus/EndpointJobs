@@ -628,6 +628,8 @@ const locationCoordinates: Coordinate[] = [
   { label: "Japan", latitude: 36.2048, longitude: 138.2529, keys: ["japan remote"] }
 ];
 
+export const mapLocationLabels = locationCoordinates.map(({ label }) => label);
+
 const searchableLocationCoordinates: Array<Coordinate & { normalizedKeys: string[] }> = [];
 const germanLocationKeys: string[] = [];
 

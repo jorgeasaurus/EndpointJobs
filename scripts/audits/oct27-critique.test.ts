@@ -153,6 +153,13 @@ test("names that start with capitals stay whole, including ones stored with a br
   assert.equal(repairJobDescription("TOOLSIntune SKILLSPython SCCMWindows"), "TOOLS\nIntune SKILLS\nPython SCCM\nWindows");
 });
 
+test("names that start in lowercase stay whole, including ones stored with a break", () => {
+  const names = "Tune osQuery, pfSense and swiftDialog daily.";
+  assert.equal(repairJobDescription(names), names);
+  assert.equal(repairJobDescription("Tune os\nQuery, pf\nSense and swift\nDialog daily."), names);
+  assert.equal(repairJobDescription("Own the fleetExperience with Intune"), "Own the fleet\nExperience with Intune");
+});
+
 test("wrapped lines, lone markers, and a repeated opening do not become list items", () => {
   const opening = "The engineer leads the workplace platform for the whole company.";
   assert.deepEqual(toDescriptionBlocks([
