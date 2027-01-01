@@ -16,9 +16,13 @@ export function getValidatedPreviousSourceJobs(feed: StoredFeed, source: string)
   return jobs;
 }
 
+/** Longer than a refresh takes, so no retained job expires before the feed is published. */
+const minRemainingMs = 60 * 60 * 1000;
+
 export function mergeRetainedSerpApiJobs(currentJobs: Job[], previousJobs: Job[], now: Date) {
+  const publishedBy = new Date(now.getTime() + minRemainingMs);
   const currentJobIds = new Set(currentJobs.map(({ id }) => id));
   return [...currentJobs, ...previousJobs.filter((job) => (
-    job.source === serpApiJobSourceName && !currentJobIds.has(job.id) && !isSourceFreshnessExpired(job, now)
+    job.source === serpApiJobSourceName && !currentJobIds.has(job.id) && !isSourceFreshnessExpired(job, publishedBy)
   ))];
 }

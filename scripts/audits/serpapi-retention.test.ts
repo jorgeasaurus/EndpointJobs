@@ -8,7 +8,7 @@ import {
 import { serpApiJobSourceName } from "../../src/lib/job-sources";
 import type { Job, JobsFeed } from "../../src/types/job";
 
-test("refresh retains only recent SerpAPI jobs without changing their timestamps", () => {
+test("refresh retains SerpAPI jobs with at least an hour left, without changing their timestamps", () => {
   const now = new Date("2026-07-16T12:00:00.000Z");
   const current = makeJob({
     id: "rediscovered",
@@ -25,13 +25,13 @@ test("refresh retains only recent SerpAPI jobs without changing their timestamps
     }),
     makeJob({
       id: "carried",
-      fetchedAt: "2026-07-09T12:00:00.000Z",
+      fetchedAt: "2026-07-09T13:00:00.000Z",
       sourceUrl: "https://example.com/jobs/carried"
     }),
     makeJob({
-      id: "too-old",
-      fetchedAt: "2026-07-09T11:59:59.999Z",
-      sourceUrl: "https://example.com/jobs/too-old"
+      id: "expires-during-refresh",
+      fetchedAt: "2026-07-09T12:59:59.999Z",
+      sourceUrl: "https://example.com/jobs/expires-during-refresh"
     }),
     makeJob({
       id: "invalid-date",
@@ -48,7 +48,7 @@ test("refresh retains only recent SerpAPI jobs without changing their timestamps
 
   assert.deepEqual(jobs.map((job) => job.id), ["rediscovered", "carried"]);
   assert.equal(jobs[0], current);
-  assert.equal(jobs[1]?.fetchedAt, "2026-07-09T12:00:00.000Z");
+  assert.equal(jobs[1]?.fetchedAt, "2026-07-09T13:00:00.000Z");
 });
 
 test("retention validation ignores invalid jobs from unrelated providers", () => {
