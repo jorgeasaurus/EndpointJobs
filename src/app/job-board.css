@@ -316,10 +316,9 @@
   min-width: 0;
 }
 
-.status-breakdown h2 {
-  margin: 0 0 8px;
+.status-breakdown-title {
+  margin-bottom: 8px;
   color: var(--lime);
-  font: inherit;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -395,6 +394,12 @@ a.status-row:focus-visible,
 .status-more:focus-visible {
   outline: 2px solid var(--lime);
   outline-offset: -2px;
+}
+
+/* An applied filter already has a lime edge. */
+a.status-tile[aria-current]:focus-visible,
+a.status-row[aria-current]:focus-visible {
+  outline-color: var(--white);
 }
 
 .eyebrow {

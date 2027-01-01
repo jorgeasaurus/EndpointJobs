@@ -1,11 +1,11 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useReducer, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { initialFilterState } from "@/components/job-board/filter-model";
+import { filterReducer, initialFilterState } from "@/components/job-board/filter-model";
 import { CommandStatusRail } from "@/components/job-board/status-rail";
 
-const filters = { ...initialFilterState, query: "intune" };
-const tools = ["Intune", "PowerShell", "SCCM", "Autopilot", "Jamf", "Okta", "Tanium"] as const;
+const startFilters = { ...initialFilterState, query: "intune" };
+const tools = ["Intune", "PowerShell", "SCCM", "Autopilot", "Jamf", "Okta", "Kandji", "Tanium"] as const;
 const metrics = {
   mappedJobsCount: 1,
   remoteJobsCount: 1,
@@ -19,6 +19,7 @@ const metrics = {
 /** Like the Next router, rewrites the address bar after the new page has rendered and tells nobody. */
 function Harness() {
   const [url, setUrl] = useState("");
+  const [filters, dispatch] = useReducer(filterReducer, startFilters);
   useLayoutEffect(() => {
     if (url) window.history.replaceState(null, "", url);
   }, [url]);
@@ -29,7 +30,7 @@ function Harness() {
         activeJobsCount={1}
         filters={filters}
         metrics={metrics}
-        onFilter={() => {}}
+        onFilter={dispatch}
         visibleJobsCount={1}
       />
     </>

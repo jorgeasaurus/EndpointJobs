@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-// The bundled jobs expire, so these tests only count on the E2E_FIXTURES listing: Mid, Seattle, WA, and Intune.
+// The bundled jobs expire, so these tests only count on the E2E_FIXTURES listing: Mid, Intune, and one metro.
 
 async function openInsights(page: Page, path = "/board") {
   await page.goto(path);
@@ -32,9 +32,10 @@ test("[STAT-01] totals sit above breakdowns that are all in view", async ({ page
   expect(distinct(columns.map(({ left }) => left))).toBe(isMobile ? 1 : 3);
   expect(Math.min(...columns.map(({ top }) => top))).toBeGreaterThan(Math.max(...tiles.map(({ top }) => top)));
 
-  for (const name of [/^Filter by Leadership,/, /^Filter by Mid,/, /^Filter by Seattle, WA,/, /^Filter by Intune,/]) {
+  for (const name of [/^Filter by Leadership,/, /^Filter by Mid,/, /^Filter by Intune,/]) {
     await expect(rail.getByRole("link", { name })).toBeVisible();
   }
+  await expect(rail.getByRole("region", { name: "Top metros" }).getByRole("link").first()).toBeVisible();
   const row = await rail.getByRole("link", { name: /^Filter by Mid,/ }).boundingBox();
   expect(row?.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
 });

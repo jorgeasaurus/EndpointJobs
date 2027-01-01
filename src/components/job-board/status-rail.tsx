@@ -117,21 +117,37 @@ function breakdowns(metrics: BoardMetrics): { figures: Figure[]; title: string }
 }
 
 function Breakdown({ figures, title, ...context }: FigureContext & { figures: Figure[]; title: string }) {
+  const { filters, onFilter } = context;
   const [expanded, setExpanded] = useState(false);
+  const [lastToggled, setLastToggled] = useState<string>();
   const id = useId();
   const [largest] = figures;
   if (!largest) return null;
 
+  // An applied filter stays in view, and so does the row just cleared, because it has the keyboard focus.
+  const leadingFigures = figures.filter(({ label, stat }, index) => (
+    index < shownRowLimit || label === lastToggled || (stat && readBoardStat(filters, stat).active)
+  ));
+  const extraCount = figures.length - leadingFigures.length;
   // A button that would reveal one row takes the place of that row.
-  const canExpand = figures.length > shownRowLimit + 1;
-  const shownFigures = canExpand && !expanded ? figures.slice(0, shownRowLimit) : figures;
+  const canExpand = extraCount > 1;
+  const shownFigures = canExpand && !expanded ? leadingFigures : figures;
 
   return (
     <section className="status-breakdown" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      <div className="status-breakdown-title" id={id}>{title}</div>
       <div className="status-rows" id={`${id}-rows`}>
         {shownFigures.map((figure) => (
-          <FigureBox key={figure.label} {...context} className="status-row" figure={figure}>
+          <FigureBox
+            key={figure.label}
+            {...context}
+            className="status-row"
+            figure={figure}
+            onFilter={(action) => {
+              setLastToggled(figure.label);
+              onFilter(action);
+            }}
+          >
             <span
               aria-hidden="true"
               className="status-row-fill"
@@ -150,7 +166,7 @@ function Breakdown({ figures, title, ...context }: FigureContext & { figures: Fi
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "Show fewer tools" : `Show ${figures.length - shownRowLimit} more tools`}
+          {expanded ? "Show fewer tools" : `Show ${extraCount} more tools`}
         </button>
       ) : null}
     </section>

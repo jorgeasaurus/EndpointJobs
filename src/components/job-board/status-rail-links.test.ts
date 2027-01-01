@@ -173,7 +173,7 @@ test("the four totals come before the breakdowns, which are all in view", () => 
 
   assert.equal(summary?.match(/class="status-tile"/g)?.length, 4);
   assert.deepEqual(
-    sections.map((section) => section.match(/<h2[^>]*>([^<]+)<\/h2>/)?.[1]),
+    sections.map((section) => section.match(/class="status-breakdown-title"[^>]*>([^<]+)</)?.[1]),
     ["Seniority", "Top metros", "Jobs per tool"]
   );
   assert.equal(html.includes(' hidden=""'), false);
@@ -187,14 +187,14 @@ test("breakdown rows run from the largest count, which fills its row", () => {
 
 test("a breakdown without rows is left out", () => {
   const html = renderRail(initialFilterState, { ...metrics, topLocations: [], toolCounts: [] });
-  assert.match(html, />Seniority<\/h2>/);
+  assert.match(html, />Seniority<\/div>/);
   assert.equal(html.includes("Top metros"), false);
   assert.equal(html.includes("Jobs per tool"), false);
 });
 
 test("a long tool list is shortened to five rows and a button that counts the rest", () => {
   const tools = ["Intune", "PowerShell", "SCCM", "Autopilot", "Jamf", "Okta", "Tanium"] as const;
-  const withTools = (count: number) => renderRail(initialFilterState, {
+  const withTools = (count: number, filters = initialFilterState) => renderRail(filters, {
     ...metrics,
     seniorityCounts: { Associate: 0, Mid: 0, Senior: 0, Staff: 0, Lead: 0, Manager: 0 },
     topLocations: [],
@@ -212,6 +212,9 @@ test("a long tool list is shortened to five rows and a button that counts the re
   const six = withTools(6);
   assert.equal(rowsOf(six).length, 6);
   assert.equal(six.includes("<button"), false);
+
+  const oktaApplied = withTools(7, { ...initialFilterState, selectedTools: ["Okta"] });
+  assert.ok(rowsOf(oktaApplied).some(([label]) => label === "Okta"), "an applied filter stays in view");
 });
 
 test("stat links and the tool button expose a visible focus style", () => {
@@ -265,14 +268,28 @@ test("the tool button shows every tool, then shortens the list again", { timeout
   const tools = page.getByRole("region", { name: "Jobs per tool" });
   assert.equal(await tools.getByRole("link").count(), 5);
 
-  await tools.getByRole("button", { name: "Show 2 more tools", expanded: false }).press("Enter");
+  await tools.getByRole("button", { name: "Show 3 more tools", expanded: false }).press("Enter");
   const fewer = tools.getByRole("button", { name: "Show fewer tools", expanded: true });
   await fewer.waitFor();
-  assert.equal(await tools.getByRole("link").count(), 7);
+  assert.equal(await tools.getByRole("link").count(), 8);
 
   await fewer.press("Enter");
-  await tools.getByRole("button", { name: "Show 2 more tools", expanded: false }).waitFor();
+  await tools.getByRole("button", { name: "Show 3 more tools", expanded: false }).waitFor();
   assert.equal(await tools.getByRole("link").count(), 5);
+});
+
+test("a tool from the end of the list stays in view while applied, and keeps the focus when cleared", { timeout: 60_000 }, async (t) => {
+  const page = await openHarness(t);
+  const tools = page.getByRole("region", { name: "Jobs per tool" });
+  await tools.getByRole("button", { name: "Show 3 more tools" }).click();
+  await tools.getByRole("link", { name: /^Filter by Tanium,/ }).click();
+  await tools.getByRole("button", { name: "Show fewer tools" }).click();
+  await tools.getByRole("button", { name: "Show 2 more tools", expanded: false }).waitFor();
+
+  await tools.getByRole("link", { name: /^Remove Tanium filter,/ }).press("Enter");
+  const cleared = tools.getByRole("link", { name: /^Filter by Tanium,/ });
+  await cleared.waitFor();
+  assert.equal(await cleared.evaluate((link) => link === document.activeElement), true);
 });
 
 async function openHarness(t: TestContext) {
