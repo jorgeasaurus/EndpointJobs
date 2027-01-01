@@ -5,6 +5,7 @@ import { initialFilterState } from "@/components/job-board/filter-model";
 import { CommandStatusRail } from "@/components/job-board/status-rail";
 
 const filters = { ...initialFilterState, query: "intune" };
+const tools = ["Intune", "PowerShell", "SCCM", "Autopilot", "Jamf", "Okta", "Tanium"] as const;
 const metrics = {
   mappedJobsCount: 1,
   remoteJobsCount: 1,
@@ -12,7 +13,7 @@ const metrics = {
   leadershipJobsCount: 0,
   seniorityCounts: { Associate: 0, Mid: 1, Senior: 0, Staff: 0, Lead: 0, Manager: 0 },
   topLocations: [],
-  toolCounts: []
+  toolCounts: tools.map((tool) => ({ tool, count: 1 }))
 };
 
 /** Like the Next router, rewrites the address bar after the new page has rendered and tells nobody. */

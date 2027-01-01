@@ -171,41 +171,25 @@ await run("FEAT-015", "Mobile advanced filters expand from Advanced filters", as
 
 await run("FEAT-072", "Current-view coverage metrics update with filters", async () => {
   const page = await newPage(browser, desktopViewport);
+  await page.locator(".board-insights > summary").click();
   const status = page.getByRole("complementary", { name: "Search coverage status" });
-  const trackedBefore = await readNumericText(status.locator(".status-total .slot-number"));
-  const currentBefore = await readNumericText(status.locator(".status-card-heading strong"));
+  const currentCount = page.getByRole("region", { name: "Job listings" }).locator("h1 .sr-only");
+  const currentBefore = await readNumericText(currentCount);
+  const trackedBefore = await status.locator(".status-total").getAttribute("aria-label");
 
   await page.getByPlaceholder("City, state, or country").fill("Switzerland");
-  await expect(status.locator(".status-card-heading strong")).not.toHaveText(currentBefore.text);
+  await expect(currentCount).not.toHaveText(currentBefore.text);
 
-  const metrics = await status.evaluate((element) => {
-    const readMeter = (label) => {
-      const meter = [...element.querySelectorAll(".status-meter")].find((item) =>
-        item.querySelector("span")?.textContent?.includes(label)
-      );
-      return {
-        count: Number(meter?.querySelector("strong")?.textContent ?? 0),
-        width: meter?.querySelector(".status-meter-track span")?.style.width ?? ""
-      };
-    };
-
-    return {
-      current: Number(element.querySelector(".status-card-heading strong")?.textContent ?? 0),
-      mapped: readMeter("Mapped"),
-      remote: readMeter("Remote / hybrid"),
-      salary: readMeter("Salary shown")
-    };
-  });
-
-  expect(metrics.current).toBeGreaterThan(0);
-  expect(metrics.current).toBeLessThan(currentBefore.value);
-  expect(metrics.mapped.count).toBeLessThanOrEqual(metrics.current);
-  expect(metrics.remote.count).toBeLessThanOrEqual(metrics.current);
-  expect(metrics.salary.count).toBeLessThanOrEqual(metrics.current);
-  for (const metric of [metrics.mapped, metrics.remote, metrics.salary]) {
-    expect(metric.width).toMatch(/^\d+%$/);
+  const current = await readNumericText(currentCount);
+  expect(current.value).toBeGreaterThan(0);
+  expect(current.value).toBeLessThan(currentBefore.value);
+  for (const label of ["Mapped", "Remote / hybrid", "Salary shown", "Leadership"]) {
+    const tile = status.locator(".status-tile").filter({ hasText: label });
+    const count = Number(await tile.locator("strong").textContent());
+    expect(count).toBeLessThanOrEqual(current.value);
+    await expect(tile).toContainText(`${Math.round((count / current.value) * 100)}%`);
   }
-  await expect(status.locator(".status-total .slot-number")).toHaveText(trackedBefore.text);
+  await expect(status.locator(".status-total")).toHaveAttribute("aria-label", trackedBefore);
   await page.close();
 });
 

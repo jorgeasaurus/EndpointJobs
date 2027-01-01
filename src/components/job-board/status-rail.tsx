@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { BoardMetrics } from "@/lib/board-page";
 import { boardStatPercent } from "@/lib/board-stat-percent";
@@ -19,16 +18,17 @@ type Figure = { label: string; stat?: BoardStatFilter; value: number };
 
 type FigureContext = { filters: FilterState; onFilter: FilterDispatch; search: string; total: number };
 
+/** Only the tool list can be longer: there are six seniority levels, and the top metros are five. */
+const shownRowLimit = 5;
+
 export function CommandStatusRail({
   activeJobsCount,
-  breakdownsOpen = false,
   filters,
   metrics,
   onFilter,
   visibleJobsCount
 }: {
   activeJobsCount: number;
-  breakdownsOpen?: boolean;
   filters: FilterState;
   metrics: BoardMetrics;
   onFilter: FilterDispatch;
@@ -46,26 +46,26 @@ export function CommandStatusRail({
       >
         {catalogDiffers ? (
           <>
-            <span className="section-kicker">Open roles</span>
-            <AnimatedNumber className="slot-number slot-number--hero" value={activeJobsCount} />
-            <small>on the board</small>
+            <AnimatedNumber className="slot-number" value={activeJobsCount} />
+            <span>open roles on the board</span>
           </>
         ) : (
           <span>{activeJobsCount} tracked roles</span>
         )}
       </div>
 
-      <div className="status-card">
-        <StatusMeters
-          {...context}
-          figures={[
-            { label: "Mapped", value: metrics.mappedJobsCount },
-            { label: "Remote / hybrid", value: metrics.remoteJobsCount },
-            { label: "Salary shown", value: metrics.salaryJobsCount, stat: { type: "salary" } }
-          ]}
-        />
-        {statusSections(metrics).map(({ figures, title }) => (
-          <StatusSection {...context} defaultOpen={breakdownsOpen} figures={figures} key={title} title={title} />
+      <div className="status-summary">
+        {summaryFigures(metrics).map((figure) => (
+          <FigureBox key={figure.label} {...context} className="status-tile" figure={figure}>
+            <strong>{figure.value}</strong>
+            <span>{figure.label} · {boardStatPercent(figure.value, visibleJobsCount)}%</span>
+          </FigureBox>
+        ))}
+      </div>
+
+      <div className="status-breakdowns">
+        {breakdowns(metrics).map((breakdown) => (
+          <Breakdown key={breakdown.title} {...context} {...breakdown} />
         ))}
       </div>
     </aside>
@@ -74,12 +74,18 @@ export function CommandStatusRail({
 
 const readSearch = () => window.location.search;
 
-function statusSections(metrics: BoardMetrics): { figures: Figure[]; title: string }[] {
+function summaryFigures(metrics: BoardMetrics): Figure[] {
   return [
-    {
-      title: "Leadership",
-      figures: [{ label: "Leadership", value: metrics.leadershipJobsCount, stat: { type: "leadership" } }]
-    },
+    { label: "Mapped", value: metrics.mappedJobsCount },
+    { label: "Remote / hybrid", value: metrics.remoteJobsCount },
+    { label: "Salary shown", value: metrics.salaryJobsCount, stat: { type: "salary" } },
+    { label: "Leadership", value: metrics.leadershipJobsCount, stat: { type: "leadership" } }
+  ];
+}
+
+/** Each list runs from the largest count to the smallest. */
+function breakdowns(metrics: BoardMetrics): { figures: Figure[]; title: string }[] {
+  return [
     {
       title: "Seniority",
       figures: seniorityOptions
@@ -89,6 +95,7 @@ function statusSections(metrics: BoardMetrics): { figures: Figure[]; title: stri
           stat: { type: "seniority", seniority }
         }))
         .filter(({ value }) => value > 0)
+        .sort((left, right) => right.value - left.value)
     },
     {
       title: "Top metros",
@@ -109,70 +116,69 @@ function statusSections(metrics: BoardMetrics): { figures: Figure[]; title: stri
   ];
 }
 
-function StatusSection({
-  defaultOpen,
-  title,
-  ...meters
-}: FigureContext & { defaultOpen: boolean; figures: Figure[]; title: string }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const panelId = useId();
+function Breakdown({ figures, title, ...context }: FigureContext & { figures: Figure[]; title: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const [largest] = figures;
+  if (!largest) return null;
 
-  if (meters.figures.length === 0) return null;
+  // A button that would reveal one row takes the place of that row.
+  const canExpand = figures.length > shownRowLimit + 1;
+  const shownFigures = canExpand && !expanded ? figures.slice(0, shownRowLimit) : figures;
 
   return (
-    <section className="status-section">
-      <div className="status-section-title">
+    <section className="status-breakdown" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <div className="status-rows" id={`${id}-rows`}>
+        {shownFigures.map((figure) => (
+          <FigureBox key={figure.label} {...context} className="status-row" figure={figure}>
+            <span
+              aria-hidden="true"
+              className="status-row-fill"
+              style={{ width: `${boardStatPercent(figure.value, largest.value)}%` }}
+            />
+            <span>{figure.label}</span>
+            <strong>{figure.value}</strong>
+          </FigureBox>
+        ))}
+      </div>
+      {canExpand ? (
         <button
           type="button"
-          className="status-section-toggle"
-          aria-controls={panelId}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          className="status-more"
+          aria-controls={`${id}-rows`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
         >
-          <span>{title}</span>
-          <span className="sr-only"> breakdown</span>
-          <ChevronDown
-            aria-hidden="true"
-            className={open ? "status-section-chevron is-open" : "status-section-chevron"}
-            size={16}
-          />
+          {expanded ? "Show fewer tools" : `Show ${figures.length - shownRowLimit} more tools`}
         </button>
-      </div>
-      <div className="status-section-panel" hidden={!open} id={panelId}>
-        <StatusMeters {...meters} />
-      </div>
+      ) : null}
     </section>
   );
 }
 
-function StatusMeters({ figures, filters, onFilter, search, total }: FigureContext & { figures: Figure[] }) {
-  return figures.map(({ label, stat, value }) => {
-    const body = (
-      <>
-        <div>
-          <span>{label}</span>
-          <strong>{value}</strong>
-        </div>
-        <span className="status-meter-track" aria-hidden="true">
-          <span style={{ width: `${boardStatPercent(value, total)}%` }} />
-        </span>
-      </>
-    );
-    if (!stat) return <div className="status-meter" key={label}>{body}</div>;
+function FigureBox({
+  children,
+  className,
+  figure: { label, stat, value },
+  filters,
+  onFilter,
+  search,
+  total
+}: FigureContext & { children: ReactNode; className: string; figure: Figure }) {
+  if (!stat) return <div className={className}>{children}</div>;
 
-    const { action, active } = readBoardStat(filters, stat);
-    return (
-      <Link
-        aria-current={active ? "true" : undefined}
-        aria-label={`${active ? `Remove ${label} filter` : `Filter by ${label}`}, ${value} of ${total} jobs`}
-        className="status-meter"
-        href={boardStatFilterHref(filters, stat, search)}
-        key={label}
-        prefetch={false}
-        onClick={onPlainClick(() => onFilter(action))}
-      >
-        {body}
-      </Link>
-    );
-  });
+  const { action, active } = readBoardStat(filters, stat);
+  return (
+    <Link
+      aria-current={active ? "true" : undefined}
+      aria-label={`${active ? `Remove ${label} filter` : `Filter by ${label}`}, ${value} of ${total} jobs`}
+      className={className}
+      href={boardStatFilterHref(filters, stat, search)}
+      prefetch={false}
+      onClick={onPlainClick(() => onFilter(action))}
+    >
+      {children}
+    </Link>
+  );
 }
