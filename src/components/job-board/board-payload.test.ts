@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import feedData from "@/data/jobs.json";
@@ -13,6 +13,7 @@ import { fixedAuditNow, makeJob } from "../../../scripts/audits/shared";
 import { readBoardMap, readBoardPage } from "./board-payload";
 import { initialFilterState } from "./filter-model";
 import { JobCard } from "./job-card";
+import { CommandStatusRail } from "./status-rail";
 
 const feed = feedData as JobsFeed;
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -81,10 +82,28 @@ test("a map pin with an odd salary is kept", () => {
   assert.deepEqual(readBoardMap(map), map);
 });
 
+test("the status rail shows a tool and a metro that only a newer deploy knows", () => {
+  const { metrics } = readBoardPage({
+    ...firstPage,
+    metrics: {
+      ...readBoardPage(firstPage).metrics,
+      toolCounts: [{ tool: "Tool of 2030", count: 2 }],
+      topLocations: [{ metroArea: "Atlantis, Sea", count: 2 }]
+    }
+  });
+  const rail = { activeJobsCount: 2, filters: initialFilterState, metrics, onFilter() {}, visibleJobsCount: 2 };
+  const markup = routedMarkup(createElement(CommandStatusRail, rail));
+  assert.match(markup, /Filter by Tool of 2030, 2 of 2 jobs/);
+  assert.match(markup, /Filter by Atlantis, Sea, 2 of 2 jobs/);
+});
+
 function cardMarkup(jobs: BoardListing[]) {
-  const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
-  const cards = jobs.map((job) => createElement(JobCard, {
+  return routedMarkup(jobs.map((job) => createElement(JobCard, {
     key: job.id, compareDisabled: false, isCompared: false, job, onToggleComparison() {}, query: ""
-  }));
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, cards));
+  })));
+}
+
+function routedMarkup(content: ReactNode) {
+  const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, content));
 }

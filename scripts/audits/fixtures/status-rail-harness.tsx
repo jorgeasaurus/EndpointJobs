@@ -24,7 +24,13 @@ function Harness() {
   return (
     <>
       <button type="button" onClick={() => setUrl("/board")}>Navigate to /board</button>
-      <CommandStatusRail activeJobsCount={1} filters={filters} metrics={metrics} onFilter={() => {}} visibleJobsCount={1} />
+      <CommandStatusRail
+        activeJobsCount={1}
+        filters={filters}
+        metrics={metrics}
+        onFilter={() => {}}
+        visibleJobsCount={1}
+      />
     </>
   );
 }
