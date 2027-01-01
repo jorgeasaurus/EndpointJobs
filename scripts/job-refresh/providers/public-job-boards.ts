@@ -9,14 +9,13 @@ import {
   cleanText,
   cleanUrl,
   getCsvConfig,
-  getPositiveInteger,
   inferWorkplace,
   normalizeSalary,
   normalizeSearchText,
   parseDateLike,
   stripHtml
 } from "../shared";
-import { amount, date, flag, names, nested, positive, required, rows, text, texts } from "../wire";
+import { amount, date, flag, nested, positive, required, rows, text, texts } from "../wire";
 
 /** A board that publishes everything in one response. */
 function singleRequestBoard<const Id extends string>(
@@ -126,31 +125,6 @@ const jobicyJob = z.object({
   sourceTags: [...raw.jobIndustry, ...raw.jobType],
   haystackParts: [raw.jobLevel],
   employmentType: raw.jobType[0]
-}));
-
-function musePageUrl(baseUrl: string, page: number) {
-  const url = new URL(baseUrl.replace("{page}", String(page)));
-  if (!url.searchParams.has("page")) url.searchParams.set("page", String(page));
-  return url.toString();
-}
-
-const museJob = z.object({
-  id: required, name: required, publication_date: date, contents: text, type: text,
-  refs: z.object({ landing_page: required }), company: z.object({ name: required }),
-  locations: names, categories: names, levels: names
-}).transform((raw): SourceCandidate => ({
-  id: `muse-${raw.id}`,
-  title: raw.name,
-  company: raw.company.name,
-  location: raw.locations.join("; "),
-  postedAt: raw.publication_date,
-  source: "The Muse",
-  sourceUrl: raw.refs.landing_page,
-  attributionLabel: "The Muse",
-  termsProfile: "public-api",
-  description: raw.contents,
-  sourceTags: [...raw.categories, ...raw.levels, raw.type],
-  employmentType: raw.type
 }));
 
 type AdzunaMarket = { currency: string; qualifier?: { label: string; pattern: RegExp } };
@@ -276,21 +250,6 @@ export const publicJobBoardProviders = [
     z.object({ data: rows(arbeitnowJob) }).transform(({ data }) => data)),
   singleRequestBoard("jobicy", "Jobicy", "https://jobicy.com/api/v2/remote-jobs?count=50&industry=engineering",
     z.object({ jobs: rows(jobicyJob) }).transform(({ jobs }) => jobs)),
-  {
-    id: "muse",
-    displayName: "The Muse",
-    defaultUrl: "https://www.themuse.com/api/public/jobs?category=Computer%20and%20IT&page={page}",
-    fetchJobs: ({ url, fetchedAt }) => collectJobs({
-      label: "The Muse",
-      fetchedAt,
-      targets: Array.from({ length: getPositiveInteger(process.env.JOB_MUSE_PAGES, 5) }, (_, index) => index + 1),
-      describe: (page) => `page ${page}`,
-      onFailure: "abort",
-      load: async (page) => (await fetchJson(
-        "The Muse", musePageUrl(url, page), z.object({ results: rows(museJob) })
-      )).results
-    })
-  },
   {
     id: "adzuna",
     displayName: "Adzuna",

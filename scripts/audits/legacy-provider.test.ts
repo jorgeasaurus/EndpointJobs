@@ -18,7 +18,6 @@ const fixtures = [
   { id: "remotive", payload: { jobs: [{ id: 123, title, company_name: "Example", url: sourceUrl, publication_date: postedAt, description: onsiteDescription }] } },
   { id: "arbeitnow", payload: { data: [{ slug: "123", title, company_name: "Example", url: sourceUrl, remote: true, created_at: Date.parse(postedAt) / 1000, description }] } },
   { id: "jobicy", payload: { jobs: [{ id: 123, jobTitle: title, companyName: "Example", url: sourceUrl, pubDate: postedAt, jobDescription: description }] } },
-  { id: "muse", env: { JOB_MUSE_PAGES: "1" }, payload: { results: [{ id: 123, name: title, company: { name: "Example" }, refs: { landing_page: sourceUrl }, publication_date: postedAt, contents: description }] } },
   { id: "adzuna", env: { ADZUNA_APP_ID: "fixture", ADZUNA_APP_KEY: "fixture", JOB_ADZUNA_QUERIES: "endpoint" }, payload: { results: [{ id: 123, title, company: { display_name: "Example" }, redirect_url: sourceUrl, created: postedAt, description }] } },
   { id: "greenhouse", env: { JOB_GREENHOUSE_BOARDS: "example" }, payload: { jobs: [{ id: 123, title, absolute_url: sourceUrl, updated_at: postedAt, content: description }] } },
   { id: "lever", env: { JOB_LEVER_COMPANIES: "example" }, payload: [{ id: 123, text: title, hostedUrl: sourceUrl, createdAt: Date.parse(postedAt), descriptionPlain: description }] },
@@ -74,23 +73,47 @@ test("missing publication dates use the refresh clock instead of pretending to b
   }
 });
 
+test("a zero or empty native ID is a placeholder, so its row is dropped", async (t) => {
+  const row = { title, company_name: "Example", url: sourceUrl, publication_date: postedAt, description };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ jobs: [0, "", 7].map((id) => ({ ...row, id })) }));
+  const provider = publicJobBoardProviders.find(({ id }) => id === "remotive")!;
+  const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
+  assert.deepEqual(jobs.map((job) => job?.id), ["remotive-7"]);
+});
+
 test("invalid pagination options fall back to the provider default instead of skipping ingestion", async () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...process.env };
-  process.env.JOB_MUSE_PAGES = "not-a-number";
+  Object.assign(process.env, { JOB_WORKABLE_ACCOUNTS: "Example|example", JOB_WORKABLE_MAX_PAGES: "not-a-number" });
   let requests = 0;
   globalThis.fetch = async () => {
     requests += 1;
-    return Response.json({ results: [] });
+    return Response.json({ results: [], nextPage: `page-${requests}` });
   };
   try {
-    const provider = publicJobBoardProviders.find((candidate) => candidate.id === "muse")!;
-    assert.deepEqual(await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), []);
-    assert.equal(requests, 5);
+    const provider = atsBoardProviders.find((candidate) => candidate.id === "workable")!;
+    await assert.rejects(() => provider.fetchJobs({ url: provider.defaultUrl, fetchedAt }), /incomplete after 25 pages/);
+    assert.equal(requests, 25);
   } finally {
     globalThis.fetch = originalFetch;
     process.env = originalEnv;
   }
+});
+
+test("Separators in an API URL override stay part of the default site's URL", async (t) => {
+  const requested: URL[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    requested.push(new URL(String(input)));
+    return Response.json({ jobsHtml: "" });
+  });
+  const provider = companyAtsProviders.find((candidate) => candidate.id === "activate")!;
+  await provider.fetchJobs({ url: "https://staging.example.com/v;;2/jobs?tags=a|b", fetchedAt });
+  assert.deepEqual(
+    requested.map((url) => url.searchParams.get("Keyword")),
+    ["Senior Engineer, IT Client Services", "IT Client Services", "Endpoint"]
+  );
+  assert.ok(requested.every((url) => url.pathname === "/v;;2/jobs" && url.searchParams.get("tags") === "a|b"));
 });
 
 test("Activate search terms do not qualify or classify unrelated listings", async () => {

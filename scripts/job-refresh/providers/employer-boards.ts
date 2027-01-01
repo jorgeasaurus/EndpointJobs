@@ -45,7 +45,6 @@ export const defaultGreenhouseBoards = [
   "keepersecurity",
   "truveta",
   "intercom",
-  "amplitude",
   "ubiquiti",
   "archer56",
   "drweng",
@@ -83,7 +82,6 @@ export const defaultLeverCompanies = [
 export const defaultAshbyBoards = [
   "1password",
   "docker",
-  "cursor",
   "perplexity",
   "openai",
   "cohere",
@@ -144,7 +142,7 @@ const accountNames = new Map([
 
 // Title-casing gets these right, but only from lower case, and an operator may write "OKTA".
 const titleCasedAccounts = new Set([
-  "anthropic", "automox", "cohere", "commvault", "cursor", "databricks", "datadog", "elastic", "instacart", "jamf",
+  "anthropic", "automox", "cohere", "commvault", "databricks", "datadog", "elastic", "instacart", "jamf",
   "kaseya", "life360", "lyft", "okta", "perplexity", "robinhood", "samsara", "stripe", "tanium", "verkada",
   "watershed", "zscaler"
 ]);

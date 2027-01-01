@@ -56,9 +56,9 @@ The refresh script keeps the site cheap to host: there is no database or queue. 
 
 Broader aggregator scanning includes Endpoint/UEM/security vendors and enterprise employers such as Kandji, Fleet, NinjaOne, Addigy, Mosyle, CrowdStrike, SentinelOne, Palo Alto Networks, 1Password, Bitwarden, BeyondTrust, Apple, Microsoft, Adobe, Salesforce, ServiceNow, Block, Capital One, Bloomberg, and Netflix. Search defaults also include client platform, client infrastructure, employee experience, digital workplace, corporate engineering, enterprise engineering, device trust, zero-touch, IT systems engineer, and tech operations language.
 
-Current default public providers: Remotive, Arbeitnow, Jobicy, Remote OK, Greenhouse, Lever, The Muse, Ashby, Workable, Amazon Jobs, Workday, Oracle HCM, Jibe, Activate, SmartRecruiters, Recruitee, SchoolJobs, Curated Jobs, Himalayas, and 4 Day Week.
+Current default public providers: Remotive, Arbeitnow, Jobicy, Remote OK, Greenhouse, Lever, Ashby, Workable, Amazon Jobs, Workday, Oracle HCM, Activate, SmartRecruiters, Recruitee, SchoolJobs, Curated Jobs, Himalayas, and 4 Day Week.
 
-Optional configured providers: Techmap RSS, Adzuna, TheirStack, SerpAPI Google Jobs, RapidAPI Daily International Jobs, RapidAPI LinkedIn Job Search, USAJOBS, and AI Dev Board.
+Optional configured providers: Adzuna, TheirStack, SerpAPI Google Jobs, RapidAPI Daily International Jobs, RapidAPI LinkedIn Job Search, USAJOBS, and AI Dev Board.
 
 The official `linkedin-api-client` package was evaluated but is intentionally not used. It is a beta Node.js Rest.li/OAuth helper for approved LinkedIn APIs, not a public LinkedIn job-search feed. LinkedIn's documented Job Posting API is restricted to approved Talent Solutions partners and is for publishing jobs to LinkedIn. For discovery, this repo uses the separate optional RapidAPI LinkedIn Job Search provider when configured.
 
@@ -87,7 +87,7 @@ Browser checks run with `npx playwright test`. Playwright starts that dev server
 npm run jobs:refresh
 ```
 
-Use `JOB_PROVIDERS=remotive,arbeitnow,jobicy,remoteok,greenhouse,lever,muse,ashby,workable,amazon,workday,oraclehcm,jibe,activate,smartrecruiters,recruitee,schooljobs,curated,techmaprss,adzuna,theirstack,serpapi,rapidapi,rapidapilinkedin,usajobs,aidevboard,himalayas,fourdayweek` to choose sources.
+Use `JOB_PROVIDERS=remotive,arbeitnow,jobicy,remoteok,greenhouse,lever,ashby,workable,amazon,workday,oraclehcm,activate,smartrecruiters,recruitee,schooljobs,curated,adzuna,theirstack,serpapi,rapidapi,rapidapilinkedin,usajobs,aidevboard,himalayas,fourdayweek` to choose sources.
 
 Single-provider legacy mode still works with `JOB_PROVIDER=remoteok` and `JOB_API_URL=https://remoteok.com/api`.
 
@@ -100,11 +100,11 @@ Run settings:
 - `JOB_ALLOW_EMPTY=true`: allow a run that found nothing to replace the feed.
 - `JOB_FEED_SOURCE_URL`: the source URL in a feed built from more than one source.
 
-Override individual URLs with `JOB_REMOTIVE_API_URL`, `JOB_ARBEITNOW_API_URL`, `JOB_JOBICY_API_URL`, `JOB_REMOTEOK_API_URL`, `JOB_GREENHOUSE_API_URL`, `JOB_LEVER_API_URL`, `JOB_MUSE_API_URL`, `JOB_ASHBY_API_URL`, `JOB_WORKABLE_API_URL`, `JOB_AMAZON_API_URL`, `JOB_ORACLEHCM_API_URL`, `JOB_JIBE_API_URL`, `JOB_ACTIVATE_API_URL`, `JOB_SMARTRECRUITERS_API_URL`, `JOB_RECRUITEE_API_URL`, `JOB_SCHOOLJOBS_API_URL`, `JOB_TECHMAP_RSS_API_URL`, `JOB_ADZUNA_API_URL`, `JOB_THEIRSTACK_API_URL`, `JOB_SERPAPI_API_URL`, `JOB_RAPIDAPI_API_URL`, `JOB_RAPIDAPILINKEDIN_API_URL`, `JOB_USAJOBS_API_URL`, `JOB_AIDEVBOARD_API_URL`, `JOB_HIMALAYAS_API_URL`, or `JOB_FOURDAYWEEK_API_URL`. Workday reads its URLs from `JOB_WORKDAY_SITES`.
+Override individual URLs with `JOB_REMOTIVE_API_URL`, `JOB_ARBEITNOW_API_URL`, `JOB_JOBICY_API_URL`, `JOB_REMOTEOK_API_URL`, `JOB_GREENHOUSE_API_URL`, `JOB_LEVER_API_URL`, `JOB_ASHBY_API_URL`, `JOB_WORKABLE_API_URL`, `JOB_AMAZON_API_URL`, `JOB_ORACLEHCM_API_URL`, `JOB_ACTIVATE_API_URL`, `JOB_SMARTRECRUITERS_API_URL`, `JOB_RECRUITEE_API_URL`, `JOB_SCHOOLJOBS_API_URL`, `JOB_ADZUNA_API_URL`, `JOB_THEIRSTACK_API_URL`, `JOB_SERPAPI_API_URL`, `JOB_RAPIDAPI_API_URL`, `JOB_RAPIDAPILINKEDIN_API_URL`, `JOB_USAJOBS_API_URL`, `JOB_AIDEVBOARD_API_URL`, `JOB_HIMALAYAS_API_URL`, or `JOB_FOURDAYWEEK_API_URL`. Workday reads its URLs from `JOB_WORKDAY_SITES`.
 
-Replace a default list with a comma-separated `JOB_GREENHOUSE_BOARDS`, `JOB_LEVER_COMPANIES`, `JOB_ASHBY_BOARDS`, or `JOB_AMAZON_QUERIES`, or with `JOB_JIBE_SITES` or `JOB_ACTIVATE_SITES` entries of the form `Name|url|query;query`, separated by `;;`. `JOB_MUSE_PAGES` sets how many Muse pages are read (default 5).
+Replace a default list with a comma-separated `JOB_GREENHOUSE_BOARDS`, `JOB_LEVER_COMPANIES`, `JOB_ASHBY_BOARDS`, or `JOB_AMAZON_QUERIES`, or with `JOB_ACTIVATE_SITES` entries of the form `Name|url|query;query`, separated by `;;`.
 
-Career-board defaults include Greenhouse boards for Jamf, Automox, Tanium, Okta, PlayStation, Verkada, Anthropic, DoorDash, Commvault, Kaseya, Kymera, Databricks, Zscaler, Samsara, Scale AI, Wiz, Stripe, SpaceX, Robinhood, Box, Datadog, Elastic, Lyft, Instacart, Anduril, Asana, MongoDB, Brex, Figma, Airbnb, Discord, Reddit, Rubrik, Dropbox, Affirm, Duolingo, GitLab, Coinbase, Canonical, Pinterest, Block, and Roblox; Lever companies JumpCloud, Brighton Jones, Hermeus, Omnidian, and WHOOP; Ashby boards 1Password, Docker, Cursor, Perplexity, OpenAI, Cohere, ElevenLabs, Watershed, Suno, and Voleon; targeted Workday, Amazon, Jibe, and Activate searches; SmartRecruiters company identifiers `Continental` and `BoschGroup`; German and Swiss Recruitee accounts; and five Muse pages.
+Career-board defaults include Greenhouse boards for Jamf, Automox, Tanium, Okta, PlayStation, Verkada, Anthropic, DoorDash, Commvault, Kaseya, Kymera, Databricks, Zscaler, Samsara, Scale AI, Wiz, Stripe, SpaceX, Robinhood, Box, Datadog, Elastic, Lyft, Instacart, Anduril, Asana, MongoDB, Brex, Figma, Airbnb, Discord, Reddit, Rubrik, Dropbox, Affirm, Duolingo, GitLab, Coinbase, Canonical, Pinterest, Block, and Roblox; Lever companies JumpCloud, Brighton Jones, Hermeus, Omnidian, and WHOOP; Ashby boards 1Password, Docker, Perplexity, OpenAI, Cohere, ElevenLabs, Watershed, Suno, and Voleon; targeted Workday, Amazon, and Activate searches; SmartRecruiters company identifiers `Continental` and `BoschGroup`; and German and Swiss Recruitee accounts.
 
 Additional employer defaults: Greenhouse (`archer56`, `drweng`, `obsidiansecurity`, `later`, `snorkelai`, `a16z`, `mrbeastyoutube`, `life360`, `rocketlab`, `astranis`, `riotgames`, `thetradedesk`, `smartsheet`, `gusto`, `carta`, `pagerduty`, `point72`, `hellofresh`, `sumup`); Ashby (`applied`, `radiant-industries`, `drata`, `assured`, `harvey`, `fluidstack`, `Crusoe`, `langchain`, `lambda`, `cognition`, `cylake-inc`, `ent-security`, `protege`, `temporal`); Lever (`feldinc`, `palantir`, `matchgroup`, `ro`); Workday (SC Johnson, U.S. Bank, IFF, Greenberg Traurig, Morgan Stanley, Accurate Background, Tempus AI); Oracle HCM (Florida Blue).
 
@@ -117,8 +117,6 @@ Oracle HCM uses Florida Blue's public API at `https://fa-etum-saasfaprod1.fa.ocs
 Workable defaults to BKF Engineers (`bkfengineers`), follows up to `JOB_WORKABLE_MAX_PAGES` pages (default 25), and rejects incomplete pagination. Verified open listings retain their publication dates and refresh their stale window. Override accounts with `JOB_WORKABLE_ACCOUNTS=slug` or `Display Name|slug` entries, with optional `JOB_WORKABLE_DETAIL_API_URL` for v1 detail overrides. `JOB_WORKABLE_FETCH_DETAILS=false` skips the detail requests.
 
 Curated jobs are explicit reviewed listings in `scripts/job-refresh/providers/curated-jobs.ts`; current defaults include NinjaOne's Software Packaging Engineer and Greentube's EUC Engineer roles.
-
-Techmap RSS uses `JOB_TECHMAP_RSS_FEEDS=url` or `Feed Name|url` entries, with optional `JOB_TECHMAP_RSS_AUTH_HEADER` or `TECHMAP_RSS_TOKEN`.
 
 SmartRecruiters supports `JOB_SMARTRECRUITERS_COMPANIES`, `JOB_SMARTRECRUITERS_QUERIES`, `JOB_SMARTRECRUITERS_MAX_PAGES` (default 3), and optional `SMARTRECRUITERS_API_KEY` or `JOB_SMARTRECRUITERS_API_KEY`. Recruitee supports `JOB_RECRUITEE_ACCOUNTS`. USAJOBS requires `USAJOBS_API_KEY` or `JOB_USAJOBS_API_KEY`, plus `USAJOBS_USER_AGENT_EMAIL`, `JOB_USAJOBS_USER_AGENT_EMAIL`, or `USAJOBS_EMAIL`, and supports `JOB_USAJOBS_QUERIES`, `JOB_USAJOBS_DATE_POSTED_DAYS`, `JOB_USAJOBS_RESULTS_PER_PAGE`, and `JOB_USAJOBS_MAX_PAGES`.
 

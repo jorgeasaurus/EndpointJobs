@@ -6,7 +6,6 @@ import { aiDevBoardProvider } from "../job-refresh/providers/aidevboard";
 import { fourdayweekProvider } from "../job-refresh/providers/fourdayweek";
 import { himalayasProvider } from "../job-refresh/providers/himalayas";
 import { schoolJobsProvider } from "../job-refresh/providers/schooljobs";
-import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
 import { usaJobsProvider } from "../job-refresh/providers/usajobs";
 
 const fetchedAt = new Date("2027-01-01T00:00:00.000Z");
@@ -27,7 +26,7 @@ async function run({ provider, env = {}, url = provider.defaultUrl, respond }: R
   const originalEnv = process.env;
   const requests: Array<{ url: URL; headers: Headers }> = [];
   const unrelated = Object.entries(originalEnv)
-    .filter(([key]) => !/AIDEVBOARD|FOURDAYWEEK|HIMALAYAS|USAJOBS|TECHMAP/.test(key));
+    .filter(([key]) => !/AIDEVBOARD|FOURDAYWEEK|HIMALAYAS|USAJOBS/.test(key));
   process.env = { NODE_ENV: "test", ...Object.fromEntries(unrelated), ...env };
   globalThis.fetch = async (input, init) => {
     requests.push({ url: new URL(String(input)), headers: new Headers(init?.headers) });
@@ -107,14 +106,6 @@ const schoolJobsItem = (inner: string, address = `<link>${schoolJobsUrl}</link>`
 const schoolJobs = (channels: string) => run({
   provider: schoolJobsProvider,
   respond: () => new Response(`<?xml version="1.0"?><rss version="2.0">${channels}</rss>`)
-});
-
-const techmapItem = `<item><title>Intune Endpoint Engineer</title><link>https://jobs.example/1</link><guid>abc-1</guid>
-  <description><![CDATA[<p>${endpointText}</p>]]></description></item>`;
-const techmap = (body: string) => run({
-  provider: techmapRssProvider,
-  env: { JOB_TECHMAP_RSS_FEEDS: "Example Co|https://example.com/rss" },
-  respond: () => new Response(body)
 });
 
 test("AI Dev Board sends every documented filter", async () => {
@@ -264,17 +255,10 @@ test("repeated XML containers read as absent", async () => {
   assert.equal(jobs.length, 1);
   assert.ok(!jobs[0]?.tags.includes("IT"));
 
-  const channel = `<channel>${techmapItem}</channel>`;
-  const runs = [
-    await schoolJobs(`<channel>${schoolJobsItem("")}</channel><channel>${schoolJobsItem("")}</channel>`),
-    await techmap(`<rss>${channel}${channel}</rss>`),
-    await techmap(`<rss>${channel}</rss><rss>${channel}</rss>`)
-  ];
-  for (const { jobs: none, error } of runs) {
-    assert.equal(error, undefined);
-    assert.equal(none.length, 0);
-  }
-  assert.equal((await techmap(`<rss>${channel}</rss>`)).jobs.length, 1);
+  const channel = `<channel>${schoolJobsItem("")}</channel>`;
+  const repeated = await schoolJobs(channel + channel);
+  assert.equal(repeated.error, undefined);
+  assert.equal(repeated.jobs.length, 0);
   assert.match((await schoolJobs("<channel>closed</channel>")).error ?? "", /did not contain/);
 });
 
@@ -313,13 +297,6 @@ test("SchoolJobs reads element text and never an address attribute", async () =>
   assert.equal(jobs[0]?.location, "Unknown");
   assert.equal(jobs[0]?.workplace, "Unknown");
   assert.deepEqual(jobs[0]?.tags, ["Jamf", "Intune"]);
-});
-
-test("Techmap follows Atom links that carry only an address", async () => {
-  const { jobs } = await techmap(
-    `<feed><entry><title>Intune Endpoint Engineer</title><link href="https://jobs.example/9"/></entry></feed>`
-  );
-  assert.equal(jobs[0]?.sourceUrl, "https://jobs.example/9");
 });
 
 test("Himalayas dates are Unix numbers, digit strings, or date strings", async () => {
@@ -388,14 +365,4 @@ test("oversized USAJOBS paging numbers clamp to the maximum", async () => {
   assert.equal((await usaJobs({}, {}, "9", { JOB_USAJOBS_MAX_PAGES: huge })).requests.length, 9);
   const { requests } = await usaJobs({}, {}, "1", { JOB_USAJOBS_RESULTS_PER_PAGE: huge });
   assert.equal(requests[0]?.url.searchParams.get("ResultsPerPage"), "500");
-});
-
-test("Techmap never requests its placeholder host", async () => {
-  const { requests, error } = await run({
-    provider: techmapRssProvider,
-    url: "https://techmap.example/other-feed",
-    respond: () => new Response(`<rss><channel>${techmapItem}</channel></rss>`)
-  });
-  assert.match(error ?? "", /JOB_TECHMAP_RSS_FEEDS is required/);
-  assert.equal(requests.length, 0);
 });
