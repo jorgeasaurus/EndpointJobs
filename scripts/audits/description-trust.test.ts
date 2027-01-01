@@ -269,7 +269,7 @@ test("location variants stay searchable until dedupe runs on the filtered set", 
     updatedAt: "2026-10-25T11:24:56.320Z",
     source: { name: "Test", url: "https://example.com" },
     jobs: [overland, champlin]
-  });
+  }, new Date("2026-10-25T12:00:00.000Z"));
   assert.deepEqual(prepared.jobs.map((job) => job.id), ["overland", "champlin"]);
   const searched = dedupeJobs(filterJobs(prepared.jobs, { ...initialFilterState, query: "Champlin" }));
   assert.deepEqual(searched.map((job) => job.id), ["champlin"]);
