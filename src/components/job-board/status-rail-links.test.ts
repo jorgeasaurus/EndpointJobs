@@ -308,6 +308,7 @@ async function openHarness(t: TestContext) {
       "next/navigation": new URL("stubs/next-navigation.ts", fixtures)
     })
   });
+  await page.getByRole("complementary", { name: "Search coverage status" }).waitFor();
   return page;
 }
 
