@@ -1,17 +1,6 @@
-import type { MouseEventHandler, ReactNode } from "react";
-
-type LinkProps = {
-  href: string;
-  className?: string;
-  onClick?: MouseEventHandler<HTMLAnchorElement>;
-  children?: ReactNode;
-};
+import type { ComponentPropsWithoutRef } from "react";
 
 /** `next/link` as a plain anchor, for harness bundles that run outside Next. */
-export default function Link({ href, className, onClick, children }: LinkProps) {
-  return (
-    <a className={className} href={href} onClick={onClick}>
-      {children}
-    </a>
-  );
+export default function Link({ children, ...props }: ComponentPropsWithoutRef<"a"> & { href: string }) {
+  return <a {...props}>{children}</a>;
 }

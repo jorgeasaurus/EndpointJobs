@@ -30,12 +30,6 @@
     grid-template-columns: 1fr;
   }
 
-  .command-status {
-    grid-template-columns: minmax(180px, 0.5fr) minmax(0, 1fr);
-    border-top: 1px solid var(--glass-border);
-    border-left: 0;
-  }
-
   .results-panel {
     width: 100%;
   }
@@ -227,8 +221,7 @@
     display: none;
   }
 
-  .command-primary,
-  .command-status {
+  .command-primary {
     padding: 12px;
   }
 
@@ -268,31 +261,35 @@
     padding: 0 14px;
   }
 
-  .search-coverage-mobile .command-status {
-    display: grid;
-    grid-template-columns: 1fr;
-    margin-top: 8px;
-    padding: 12px;
-    border: 1px solid var(--glass-border);
-    border-radius: 8px;
-  }
-
   .command-status {
-    grid-template-columns: 1fr;
-    gap: 10px;
+    margin-top: 8px;
   }
 
-  .status-total {
-    padding-bottom: 10px;
+  .status-total,
+  .status-tile {
+    padding: 12px;
   }
 
-  a.status-meter {
+  .status-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .status-tile:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .status-tile:nth-child(n + 3) {
+    border-top: 1px solid var(--glass-border);
+  }
+
+  .status-breakdowns {
+    grid-auto-flow: row;
+    padding: 16px 12px;
+  }
+
+  .status-row,
+  .status-more {
     min-height: 44px;
-    align-content: center;
-  }
-
-  .status-grid span {
-    min-height: 72px;
   }
 
   .command-filter-grid {
