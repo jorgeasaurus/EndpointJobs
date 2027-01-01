@@ -19,6 +19,8 @@ test("Activate distinguishes long native IDs and preserves short published IDs",
     const provider = companyAtsProviders.find(({ id }) => id === "activate");
     assert.ok(provider);
     const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt: new Date("2026-07-15T12:00:00.000Z") });
+    assert.equal(jobs.length, 3);
+    assert.ok(jobs.every(Boolean));
     assert.equal(new Set(jobs.map((job) => job?.id)).size, 3);
     assert.equal(jobs[2]?.id, "activate-example-abc-123");
   } finally {
