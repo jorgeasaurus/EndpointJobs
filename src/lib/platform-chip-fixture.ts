@@ -38,12 +38,29 @@ export function createPlatformChipFixture(now = new Date()): Job {
   };
 }
 
+/** A second listing, so specs that need two jobs still pass after the bundled sample jobs expire. */
+function createCompanionFixture(now: Date): Job {
+  return {
+    ...createPlatformChipFixture(now),
+    id: "e2e-companion-fixture",
+    title: "Companion fixture listing",
+    location: "Austin, TX",
+    workplace: "On-site",
+    // A day older than the platform chip listing, which stays first.
+    postedAt: new Date(now.getTime() + 364 * dayMs).toISOString(),
+    sourceUrl: "https://example.com/e2e/companion-fixture",
+    applyUrl: "https://example.com/e2e/companion-fixture/apply",
+    tools: ["Jamf"],
+    seniority: "Senior"
+  };
+}
+
 const productionPhases = new Set(["phase-production-build", "phase-production-server"]);
 
 export function platformChipFixturesEnabled() {
   // Production renders keep NODE_ENV=production. `next build` also sets
   // NEXT_PHASE, so a development NODE_ENV during the build still cannot
-  // bake this listing into the static site. Opt in with E2E_FIXTURES=1.
+  // bake these listings into the static site. Opt in with E2E_FIXTURES=1.
   return process.env.NODE_ENV !== "production"
     && !productionPhases.has(process.env.NEXT_PHASE ?? "")
     && process.env.E2E_FIXTURES === "1";
@@ -51,5 +68,6 @@ export function platformChipFixturesEnabled() {
 
 export function seedPlatformChipFixture(jobs: readonly Job[], now = new Date()): Job[] {
   const isSeeded = jobs.some((job) => job.id === platformChipFixtureId);
-  return platformChipFixturesEnabled() && !isSeeded ? [createPlatformChipFixture(now), ...jobs] : [...jobs];
+  if (!platformChipFixturesEnabled() || isSeeded) return [...jobs];
+  return [createPlatformChipFixture(now), createCompanionFixture(now), ...jobs];
 }
