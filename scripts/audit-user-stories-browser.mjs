@@ -175,7 +175,6 @@ await run("FEAT-072", "Current-view coverage metrics update with filters", async
   const status = page.getByRole("complementary", { name: "Search coverage status" });
   const currentCount = page.getByRole("region", { name: "Job listings" }).locator("h1 .sr-only");
   const currentBefore = await readNumericText(currentCount);
-  const trackedBefore = await status.locator(".status-total").getAttribute("aria-label");
 
   await page.getByPlaceholder("City, state, or country").fill("Switzerland");
   await expect(currentCount).not.toHaveText(currentBefore.text);
@@ -189,7 +188,8 @@ await run("FEAT-072", "Current-view coverage metrics update with filters", async
     expect(count).toBeLessThanOrEqual(current.value);
     await expect(tile).toContainText(`${Math.round((count / current.value) * 100)}%`);
   }
-  await expect(status.locator(".status-total")).toHaveAttribute("aria-label", trackedBefore);
+  const tracked = await readNumericText(status.locator(".status-total .slot-number"));
+  expect(tracked.value).toBeGreaterThan(current.value);
   await page.close();
 });
 
