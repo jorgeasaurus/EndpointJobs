@@ -47,19 +47,28 @@ test("Workable details come from the configured API", async () => {
   assert.equal(requests[1]?.url, "https://workable.test/v1/example/jobs/A1");
 });
 
-test("Workday repeats a gateway error as often as configured, twice by default", async () => {
-  const attempts = async (retries: string | undefined) => {
-    const { requests } = await runProvider(workdayProvider, {
+test("Workday repeats a gateway error as often as configured and doubles each wait, twice by default", async (t) => {
+  const waits: number[] = [];
+  t.mock.method(globalThis, "setTimeout", (resolve: () => void, delay: number) => {
+    waits.push(delay);
+    queueMicrotask(resolve);
+  });
+  const waitsFor = async (retries: string | undefined, respond: () => unknown = () => new Response(null, { status: 503 })) => {
+    waits.length = 0;
+    const { requests, error } = await runProvider(workdayProvider, {
       env: {
         JOB_WORKDAY_SITES: "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true",
-        JOB_WORKDAY_RETRY_DELAY_MS: "0",
+        JOB_WORKDAY_RETRY_DELAY_MS: "7",
         JOB_WORKDAY_MAX_RETRIES: retries
       },
-      respond: () => new Response(null, { status: 503 })
+      respond
     });
-    return requests.length;
+    assert.equal(requests.length, waits.length + 1, error);
+    return [...waits];
   };
-  assert.equal(await attempts(undefined), 3);
-  assert.equal(await attempts("0"), 1);
-  assert.equal(await attempts("4"), 5);
+  assert.deepEqual(await waitsFor(undefined), [7, 14]);
+  assert.deepEqual(await waitsFor("0"), []);
+  assert.deepEqual(await waitsFor("4"), [7, 14, 28, 56]);
+  // A limit this large must not be written out as a list before the first request.
+  assert.deepEqual(await waitsFor("5000000000", () => ({ jobPostings: [], total: 0 })), []);
 });

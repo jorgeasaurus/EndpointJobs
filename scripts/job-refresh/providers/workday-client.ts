@@ -42,7 +42,7 @@ async function requestWorkday(url: string, init: RequestInit, deadline: number):
         break;
       }
       case "transient":
-        await backOff(transientDelays.shift(), deadline, outcome.error);
+        await backOff(transientDelays.next().value, deadline, outcome.error);
     }
   }
 }
@@ -124,10 +124,11 @@ function getThrottleDelays() {
   return delays?.every((delay) => /^\d+$/.test(delay)) ? delays.map(Number) : [5_000, 15_000, 30_000];
 }
 
-function getTransientDelays() {
+function* getTransientDelays(): Generator<number, undefined> {
   const baseMs = getNonNegativeInteger(process.env.JOB_WORKDAY_RETRY_DELAY_MS, 1_000);
   const retries = getNonNegativeInteger(process.env.JOB_WORKDAY_MAX_RETRIES, 2);
-  return Array.from({ length: retries }, (_, retry) => baseMs * 2 ** retry);
+  for (let retry = 0; retry < retries; retry += 1) yield baseMs * 2 ** retry;
+  return undefined;
 }
 
 /** Reads seconds or an HTTP date, capped at 30 seconds. */
