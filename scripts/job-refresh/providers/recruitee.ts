@@ -20,8 +20,7 @@ const defaultRecruiteeAccounts = [
   "foodji",
   "tytantechnologiesgmbh",
   "intersnackitkg",
-  "envipco",
-  "entyre"
+  "envipco"
 ];
 
 const prose = text.transform((value) => value?.trim() ? value : undefined);

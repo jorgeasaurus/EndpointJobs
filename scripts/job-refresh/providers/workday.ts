@@ -109,7 +109,7 @@ async function fetchRequiredJob(run: SiteRun, posting: Posting, deadline: number
     const detail = await fetchOpenDetail(site.url, posting.externalPath, fetchedAt, deadline);
     if (!detail || new Date(detail.startDate) > fetchedAt) return null;
     const candidate = describePosting(run, posting, detail);
-    const id = buildProviderJobId("workday", site.name, posting.externalPath, candidate.sourceUrl);
+    const id = buildProviderJobId("workday", site.name, posting.externalPath);
     return toEndpointJob({ ...candidate, id, lifetime: { kind: "capped", at: detail.endDate, from: "posted" } });
   } catch (error) {
     throw new WorkdayDetailError(`Workday/${site.name} detail ${posting.externalPath} failed`, error);

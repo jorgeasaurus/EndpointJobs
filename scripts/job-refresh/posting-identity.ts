@@ -1,27 +1,19 @@
 import { createHash } from "node:crypto";
 
-import { cleanText, normalizeSearchText } from "./posting-text";
+import { normalizeSearchText } from "./posting-text";
 
 export function buildStableJobId(source: string, account: string, title: string, sourceUrl: string) {
   return `${slug(source, account, title)}-${shortHash(sourceUrl)}`;
 }
 
-/** A numeric native ID hashes as a number, so 4711 and "4711" are different listings. */
-export function buildProviderJobId(
-  source: string,
-  account: string,
-  nativeId: string | number | undefined,
-  sourceUrl: string
-) {
-  const identity = cleanText(nativeId);
+export function buildProviderJobId(source: string, account: string, nativeId: string) {
   // Preserve lossless IDs only where separators cannot blur account/native-ID boundaries.
-  const isLossless = nativeId === identity
-    && /^[a-z0-9]+$/.test(source)
+  const isLossless = /^[a-z0-9]+$/.test(source)
     && /^[a-z0-9]{1,96}$/.test(account)
-    && /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(identity);
-  if (isLossless) return `${source}-${account}-${identity}`;
+    && /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(nativeId);
+  if (isLossless) return `${source}-${account}-${nativeId}`;
 
-  const fullIdentity = JSON.stringify([source, account, identity ? ["native", nativeId] : ["url", sourceUrl]]);
+  const fullIdentity = JSON.stringify([source, account, ["native", nativeId]]);
   // `--` cannot appear in the readable native-ID form, which forbids empty segments.
   return `${slug(source, account)}--${shortHash(fullIdentity)}`;
 }

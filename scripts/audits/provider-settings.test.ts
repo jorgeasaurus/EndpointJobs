@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
-import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boards";
 import { recruiteeProvider } from "../job-refresh/providers/recruitee";
 import { smartRecruitersProvider } from "../job-refresh/providers/smartrecruiters";
 import { workableProvider } from "../job-refresh/providers/workable";
@@ -73,17 +72,6 @@ test("Workday repeats a gateway error as often as configured and doubles each wa
   assert.deepEqual(await waitsFor("4"), [7, 14, 28, 56]);
   // A limit this large must not be written out as a list before the first request.
   assert.deepEqual(await waitsFor("5000000000", () => ({ jobPostings: [], total: 0 })), []);
-});
-
-test("The Muse pages through a configured URL with or without a page placeholder", async () => {
-  const muse = publicJobBoardProviders.find(({ id }) => id === "muse")!;
-  for (const defaultUrl of ["https://muse.test/jobs?page={page}", "https://muse.test/jobs"]) {
-    const { requests } = await runProvider({ ...muse, defaultUrl }, {
-      env: { JOB_MUSE_PAGES: "2" },
-      respond: () => ({ results: [] })
-    });
-    assert.deepEqual(requests.map(({ url }) => url), ["https://muse.test/jobs?page=1", "https://muse.test/jobs?page=2"]);
-  }
 });
 
 test("Recruitee gives each account its own subdomain when the configured URL names only the bare site", async () => {

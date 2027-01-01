@@ -13,7 +13,6 @@ import { recruiteeProvider } from "./providers/recruitee";
 import { schoolJobsProvider } from "./providers/schooljobs";
 import { serpApiProvider } from "./providers/serpapi";
 import { smartRecruitersProvider } from "./providers/smartrecruiters";
-import { techmapRssProvider } from "./providers/techmap-rss";
 import { theirStackProvider } from "./providers/theirstack";
 import { usaJobsProvider } from "./providers/usajobs";
 
@@ -24,7 +23,6 @@ const adapters = [
   ...atsBoardProviders,
   ...companyAtsProviders,
   curatedJobProvider,
-  techmapRssProvider,
   theirStackProvider,
   serpApiProvider,
   rapidApiDailyJobsProvider,
@@ -52,13 +50,11 @@ export const defaultProviderIds: readonly ProviderId[] = [
   "remoteok",
   "greenhouse",
   "lever",
-  "muse",
   "ashby",
   "workable",
   "amazon",
   "workday",
   "oraclehcm",
-  "jibe",
   "activate",
   "smartrecruiters",
   "recruitee",
@@ -82,8 +78,7 @@ function findProvider(name: string) {
 }
 
 export function providerUrl({ id, defaultUrl }: RegisteredProvider, env: Env, isOnlyProvider: boolean) {
-  return (id === "techmaprss" && env.JOB_TECHMAP_RSS_API_URL)
-    || env[`JOB_${id.toUpperCase()}_API_URL`]
+  return env[`JOB_${id.toUpperCase()}_API_URL`]
     // The name this setting had when RemoteOK was the only provider.
     || (id === "remoteok" && isOnlyProvider && env.JOB_API_URL)
     || defaultUrl;

@@ -21,7 +21,6 @@ import { publicJobBoardProviders } from "../job-refresh/providers/public-job-boa
 import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
 import { serpApiProvider } from "../job-refresh/providers/serpapi";
-import { techmapRssProvider } from "../job-refresh/providers/techmap-rss";
 import { theirStackProvider } from "../job-refresh/providers/theirstack";
 import { getWorkdaySites } from "../job-refresh/providers/workday-sites";
 import { oracleHcmProvider } from "../job-refresh/providers/oracle-hcm";
@@ -92,8 +91,8 @@ export async function auditProviders({ run, sources }: AuditContext) {
   await run("FEAT-038", "Provider list and URL overrides are configurable", () => {
     const selectedIds = (env: Record<string, string>) => selectProviders(env).map(({ id }) => id).join(",");
     assertEqual(selectedIds({}), defaultProviderIds.join(","));
-    assertEqual(selectedIds({ JOB_PROVIDERS: "Remote-OK, lever,remote_ok", JOB_PROVIDER: "muse" }), "remoteok,lever");
-    assertEqual(selectedIds({ JOB_PROVIDER: "muse" }), "muse");
+    assertEqual(selectedIds({ JOB_PROVIDERS: "Remote-OK, lever,remote_ok", JOB_PROVIDER: "jobicy" }), "remoteok,lever");
+    assertEqual(selectedIds({ JOB_PROVIDER: "jobicy" }), "jobicy");
     assertEqual(errorOf(() => selectProviders({ JOB_PROVIDERS: "nope" })), "Unsupported JOB_PROVIDERS entry: nope");
 
     for (const provider of providerAdapters) {
@@ -116,7 +115,7 @@ export async function auditProviders({ run, sources }: AuditContext) {
   });
 
   await run("FEAT-039", "Public job-board providers are wired", () => {
-    const publicBoards = ["remoteok", "remotive", "arbeitnow", "jobicy", "muse", "adzuna"] as const;
+    const publicBoards = ["remoteok", "remotive", "arbeitnow", "jobicy", "adzuna"] as const;
     assertArrayIncludes(publicJobBoardProviders.map(({ id }) => id), publicBoards);
     assertArrayIncludes(registeredIds, publicBoards);
   });
@@ -128,14 +127,13 @@ export async function auditProviders({ run, sources }: AuditContext) {
   });
 
   await run("FEAT-041", "Targeted company ATS providers are wired", () => {
-    assertArrayIncludes(companyAtsProviders.map(({ id }) => id), ["amazon", "jibe", "activate", "workday"]);
-    assertArrayIncludes(defaultProviderIds, ["amazon", "jibe", "activate", "workday", "oraclehcm"]);
+    assertArrayIncludes(companyAtsProviders.map(({ id }) => id), ["amazon", "activate", "workday"]);
+    assertArrayIncludes(defaultProviderIds, ["amazon", "activate", "workday", "oraclehcm"]);
     assertIncludes(sources.workflow, ",oraclehcm,");
   });
 
   await run("FEAT-042", "Optional API providers are key-gated and non-fatal", async () => {
     const optionalProviders = [
-      [techmapRssProvider, "JOB_TECHMAP_RSS_FEEDS"],
       [theirStackProvider, "THEIRSTACK_API_KEY"],
       [serpApiProvider, "SERPAPI_API_KEY"],
       [rapidApiDailyJobsProvider, "RAPIDAPI_DAILY_JOBS_KEY"],

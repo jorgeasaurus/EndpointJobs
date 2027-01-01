@@ -42,11 +42,8 @@ jobs:
         run: npm run jobs:refresh
         env:
           JOB_PREVIOUS_FEED_PATH: ${{ runner.temp }}/published-jobs.json
-          JOB_PROVIDERS: remotive,arbeitnow,jobicy,remoteok,greenhouse,lever,muse,ashby,workable,amazon,workday,oraclehcm,jibe,activate,smartrecruiters,recruitee,schooljobs,curated,techmaprss,adzuna,theirstack,serpapi,rapidapi,rapidapilinkedin,aidevboard,himalayas,fourdayweek
+          JOB_PROVIDERS: remotive,arbeitnow,jobicy,remoteok,greenhouse,lever,ashby,workable,amazon,workday,oraclehcm,activate,smartrecruiters,recruitee,schooljobs,curated,adzuna,theirstack,serpapi,rapidapi,rapidapilinkedin,aidevboard,himalayas,fourdayweek
           JOB_WORKABLE_ACCOUNTS: ${{ vars.JOB_WORKABLE_ACCOUNTS }}
-          JOB_TECHMAP_RSS_FEEDS: ${{ secrets.JOB_TECHMAP_RSS_FEEDS }}
-          JOB_TECHMAP_RSS_AUTH_HEADER: ${{ secrets.JOB_TECHMAP_RSS_AUTH_HEADER }}
-          TECHMAP_RSS_TOKEN: ${{ secrets.TECHMAP_RSS_TOKEN }}
           JOB_ADZUNA_COUNTRIES: us,ch,it,es,fr,de,br,mx,gb,ca,nl,au,pl,be,at,nz,za,sg,in
           JOB_ADZUNA_GB_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer
           JOB_ADZUNA_CA_QUERIES: endpoint engineer,endpoint administrator,desktop engineer,intune engineer,jamf engineer,sccm engineer,mdm engineer,client platform engineer,digital workplace engineer,end user computing engineer

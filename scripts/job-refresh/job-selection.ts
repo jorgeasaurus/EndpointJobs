@@ -8,7 +8,6 @@ const directJobSources = new Set([
   "Amazon Jobs",
   "Ashby",
   "Greenhouse",
-  "Jibe",
   "Lever",
   "Oracle HCM",
   "Recruitee",

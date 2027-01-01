@@ -10,7 +10,7 @@ const anything = z.unknown().optional();
 
 export const text = z.union([z.string(), z.number().transform(String)]).optional().catch(undefined);
 /** Required. A source's own ID, of the type it was sent as. Zero is a placeholder, not an ID. */
-export const nativeId = z.union([z.string().min(1), z.number().refine(Boolean)]);
+const nativeId = z.union([z.string().min(1), z.number().refine(Boolean)]);
 /** Required. */
 export const required = nativeId.transform(String);
 
