@@ -2,14 +2,13 @@
 
 import { LogIn, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { canShowSignInOffer } from "@/lib/auth/session";
 
 import { AccountMenu } from "./account-menu";
 import { AuthProviderButtons } from "./auth-provider-buttons";
 import { closeDialogOnBackdrop } from "./dialog-backdrop";
-import { registerSignInOpener } from "./open-sign-in";
 import { useSignInSession } from "./sign-in-session";
 
 export function AuthMenu() {
@@ -22,10 +21,10 @@ function SignInOffer() {
   const dialogTitleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [providerReset, setProviderReset] = useState(0);
-  const openSignIn = useCallback(() => {
+  const openSignIn = () => {
     setProviderReset((value) => value + 1);
     dialogRef.current?.showModal();
-  }, []);
+  };
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -33,8 +32,6 @@ function SignInOffer() {
     // drops that focus onto the dialog. Put it back on Continue with Google.
     if (dialog?.open) dialog.querySelector<HTMLButtonElement>(".auth-provider")?.focus();
   }, [providerReset]);
-
-  useEffect(() => registerSignInOpener(openSignIn), [openSignIn]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
