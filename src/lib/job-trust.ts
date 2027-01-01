@@ -122,7 +122,11 @@ type Listing = { job: Job; group: Group };
 
 function rootGroup(group: Group): Group {
   let root = group;
-  while (root.mergedInto) root = root.mergedInto;
+  while (root.mergedInto) {
+    // Skip a step for the next lookup. Otherwise each copy of a listing makes every later lookup longer.
+    root.mergedInto = root.mergedInto.mergedInto ?? root.mergedInto;
+    root = root.mergedInto;
+  }
   return root;
 }
 
