@@ -3,17 +3,14 @@ import test from "node:test";
 
 import { initialFilterState } from "../../src/components/job-board/filter-model";
 import { queryBoardPage } from "../../src/lib/board-page";
+import { boardStatPercent } from "../../src/lib/board-stat-percent";
+import { measureBoardStats } from "../../src/lib/board-stats";
 import { isLeadershipJob } from "../../src/lib/job-filters";
 import { hasListedSalary } from "../../src/lib/shown-salary";
 import { getJobWorkplace } from "../../src/lib/workplace";
 import type { Job, JobsFeed } from "../../src/types/job";
 import { makeJob } from "./shared";
-
-import {
-  boardStatPercent,
-  measureBoardStats,
-  topBoardLocationLimit
-} from "../../src/lib/board-stats";
+import { defined } from "./defined";
 
 function statJob(id: string, overrides: Partial<Job> = {}): Job {
   return makeJob({
@@ -60,8 +57,8 @@ test("board stats count leadership from the existing title classifier", () => {
 
   assert.equal(stats.leadershipJobsCount, jobs.filter(isLeadershipJob).length);
   assert.equal(stats.leadershipJobsCount, 3);
-  assert.equal(isLeadershipJob(jobs[3]), false);
-  assert.equal(isLeadershipJob(jobs[4]), false);
+  assert.equal(isLeadershipJob(defined(jobs[3])), false);
+  assert.equal(isLeadershipJob(defined(jobs[4])), false);
 });
 
 test("board stats bucket every job into the existing seniority ladder", () => {
@@ -100,7 +97,7 @@ test("board stats rank the top metro areas with the existing matcher", () => {
   ];
   const stats = measureBoardStats(jobs);
 
-  assert.equal(topBoardLocationLimit, 5);
+  assert.equal(stats.topLocations.length, 5);
   assert.deepEqual(
     stats.topLocations.map((location) => location.metroArea),
     ["Seattle, WA", "Austin, TX", "London, UK", "Berlin, Germany", "Chicago, IL"]

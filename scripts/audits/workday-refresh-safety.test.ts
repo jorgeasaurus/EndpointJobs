@@ -134,3 +134,38 @@ test("refresh keeps a throttled strict Workday site's jobs from the previous fee
     workdayIds
   );
 });
+
+test("refresh publishes a healthy Workday site when the previous feed holds a malformed Workday job", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "endpoint-refresh-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const output = join(directory, "jobs.json");
+  const present = {
+    applyUrl: "x", fetchedAt: "x", postedAt: "x", staleAfter: "x", attributionLabel: "x", termsProfile: "x", matchReasons: ["x"]
+  };
+  await writeFile(output, JSON.stringify({
+    updatedAt: "2026-09-12T00:00:00.000Z", source: { name: "Previous" },
+    jobs: [{ ...present, id: "malformed", source: "Workday", sourceUrl: 5 }]
+  }));
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    globalThis.fetch = async (input, init) => {
+      if (!String(input).includes("example.wd1.myworkdayjobs.com")) throw new Error("Unexpected network request: " + input);
+      if (init?.method === "POST") return Response.json({ jobPostings: [{
+        title: "Endpoint Engineer", externalPath: "/job/Chicago/Endpoint_456"
+      }] });
+      return Response.json({ jobPostingInfo: {
+        title: "Endpoint Engineer", startDate: new Date().toISOString().slice(0, 10), location: "Chicago, IL",
+        jobDescription: "Manage enterprise Windows and macOS endpoints with Microsoft Intune and Jamf."
+      } });
+    };
+    await import("./scripts/refresh-jobs.ts");
+  `], {
+    cwd: process.cwd(), encoding: "utf8", timeout: 15_000,
+    env: {
+      ...process.env, JOB_PROVIDERS: "workday", JOB_OUTPUT_PATH: output, JOB_PREVIOUS_FEED_PATH: "",
+      JOB_WORKDAY_SITES: "Example|https://example.wd1.myworkdayjobs.com/wday/cxs/example/Careers/jobs|Endpoint"
+    }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const { jobs } = JSON.parse(await readFile(output, "utf8"));
+  assert.deepEqual(jobs.map((job: { source: string; title: string }) => [job.source, job.title]), [["Workday", "Endpoint Engineer"]]);
+});

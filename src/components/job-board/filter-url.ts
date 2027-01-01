@@ -1,39 +1,25 @@
-import {
-  filterSearchParamKeys,
-  filterSearchParams
-} from "@/lib/board-search-params";
-import { isFreshnessFilter } from "@/lib/job-filters";
-import {
-  platformOptions,
-  roleFamilyOptions,
-  seniorityOptions,
-  toolOptions
-} from "@/lib/jobs";
+import type { Route } from "next";
+
+import { filterParams, filterSearchParamKeys } from "@/lib/board-search-params";
 import { getEndpointToolBySlug, getEndpointToolSlug } from "@/lib/job-taxonomy";
-import { sponsorshipStatuses } from "@/lib/visa-sponsorship";
 
-import type {
-  FilterState,
-  FreshnessFilter,
-  MinimumSalaryFilter,
-  RoleFamilyFilter,
-  SeniorityFilter,
-  SortKey,
-  WorkplaceFilter
+import {
+  filterTable,
+  formatFilter,
+  initialFilterState,
+  maximumSearchLength,
+  type FilterKey,
+  type FilterState
 } from "./filter-model";
-import { isMinimumSalaryFilter, metroAreaOptions } from "./filter-model";
 
-const filterParams = filterSearchParams satisfies Record<keyof FilterState, string>;
-
-export function getBoardPathnameForFilters(filters: FilterState) {
-  if (filters.selectedTools.length === 1) {
-    return `/${getEndpointToolSlug(filters.selectedTools[0])}`;
-  }
-
-  return "/board";
+export function getBoardPathnameForFilters({ selectedTools: [tool, ...others] }: FilterState): `/${string}` {
+  return tool && others.length === 0 ? `/${getEndpointToolSlug(tool)}` : "/board";
 }
 
-const remotePathname = "/remote";
+export function boardHref(pathname: `/${string}`, searchParams: URLSearchParams, hash = ""): Route<`/${string}`> {
+  const query = searchParams.toString();
+  return `${pathname}${query && `?${query}`}${hash}`;
+}
 
 /**
  * Path and query for the next filters. `/remote` keeps its own URL while its preset
@@ -47,142 +33,68 @@ export function boardLocationForFilters(
 ) {
   const searchParams = mergeFilterStateIntoSearchParams(currentSearchParams, filters);
   const pathname = getBoardPathnameForFilters(filters);
-
-  if (currentPathname === remotePathname && pathname === "/board" && filters.workplace === "Remote") {
-    searchParams.delete(filterParams.workplace);
-    return { pathname: remotePathname, searchParams };
+  if (currentPathname !== "/remote" || pathname !== "/board" || filters.workplace !== "Remote") {
+    return { pathname, searchParams };
   }
-
-  return { pathname, searchParams };
+  searchParams.delete("workplace");
+  return { pathname: "/remote" as const, searchParams };
 }
 
-export function filterStateFromLocation(
-  pathname: string,
-  searchParams: URLSearchParams
-): FilterState {
+export function filterStateFromLocation(pathname: string, searchParams: URLSearchParams): FilterState {
   const filters = filterStateFromSearchParams(searchParams);
   const segment = pathname.replace(/^\/+|\/+$/g, "");
-
-  if (!segment || segment.includes("/")) {
-    return filters;
+  if (segment === "remote" && !searchParams.has("workplace")) {
+    return { ...filters, workplace: "Remote" };
   }
-
-  if (`/${segment}` === remotePathname) {
-    return searchParams.has(filterParams.workplace) ? filters : { ...filters, workplace: "Remote" };
-  }
-
-  const pathTool = getEndpointToolBySlug(segment);
-
-  if (!pathTool || filters.selectedTools.includes(pathTool)) {
-    return filters;
-  }
-
-  return {
-    ...filters,
-    selectedTools: [pathTool, ...filters.selectedTools]
-  };
+  const tool = getEndpointToolBySlug(segment);
+  if (!tool || filters.selectedTools.includes(tool)) return filters;
+  return { ...filters, selectedTools: [tool, ...filters.selectedTools] };
 }
 
-export function filterStateFromSearchParams(
-  searchParams: URLSearchParams
-): FilterState {
-  const workplace = searchParams.get(filterParams.workplace);
-
-  return {
-    query: searchParams.get(filterParams.query) ?? "",
-    locationQuery: searchParams.get(filterParams.locationQuery) ?? "",
-    selectedPlatforms: parseMultiFilter(searchParams.get(filterParams.selectedPlatforms), platformOptions),
-    selectedTools: parseMultiFilter(searchParams.get(filterParams.selectedTools), toolOptions),
-    selectedMetroAreas: parseMultiFilter(searchParams.get(filterParams.selectedMetroAreas), metroAreaOptions, "|"),
-    workplace: toWorkplaceFilter(workplace ?? (searchParams.get("remote") === "1" ? "Remote" : "Any")),
-    sponsorship: toSponsorshipFilter(searchParams.get(filterParams.sponsorship) ?? "Any"),
-    salaryOnly: searchParams.get(filterParams.salaryOnly) === "1",
-    leadershipOnly: searchParams.get(filterParams.leadershipOnly) === "1",
-    minimumSalary: toMinimumSalaryFilter(searchParams.get(filterParams.minimumSalary) ?? "Any"),
-    seniority: toSeniorityFilter(searchParams.get(filterParams.seniority) ?? "All"),
-    roleFamily: toRoleFamilyFilter(searchParams.get(filterParams.roleFamily) ?? "All"),
-    freshness: toFreshnessFilter(searchParams.get(filterParams.freshness) ?? "Any"),
-    sort: toSortKey(searchParams.get(filterParams.sort) ?? "newest")
-  };
-}
-
-export function mergeFilterStateIntoSearchParams(
-  currentSearchParams: URLSearchParams,
-  filters: FilterState
-) {
-  const nextSearchParams = new URLSearchParams(currentSearchParams);
-  const filterSearchParams = filterStateToSearchParams(filters);
-
-  for (const key of filterSearchParamKeys) {
-    nextSearchParams.delete(key);
+export function filterStateFromSearchParams(searchParams: URLSearchParams): FilterState {
+  const filters = { ...initialFilterState };
+  for (const [key, param] of filterParams) parseFilter(filters, key, searchParams.get(param) ?? "");
+  // Links from before the workplace filter say `remote=1`.
+  if (!searchParams.has("workplace") && searchParams.get("remote") === "1") {
+    filters.workplace = "Remote";
   }
-
-  filterSearchParams.forEach((value, key) => {
-    nextSearchParams.append(key, value);
-  });
-
-  return nextSearchParams;
+  return filters;
 }
 
-export function toSeniorityFilter(value: string): SeniorityFilter {
-  if (value === "All") {
-    return "All";
+function parseFilter<Key extends FilterKey>(filters: FilterState, key: Key, text: string) {
+  filters[key] = filterTable[key].parse(text);
+}
+
+export function mergeFilterStateIntoSearchParams(currentSearchParams: URLSearchParams, filters: FilterState) {
+  const next = new URLSearchParams(currentSearchParams);
+  for (const key of filterSearchParamKeys) next.delete(key);
+  for (const [key, value] of filterStateToSearchParams(filters)) next.append(key, value);
+  return next;
+}
+
+/** A single tool is left out: on the board its page's pathname names it. */
+function filterStateToSearchParams(filters: FilterState) {
+  const params = new URLSearchParams();
+  for (const [key, param] of filterParams) {
+    const text = formatFilter(filters, key);
+    if (text) params.set(param, text);
   }
-
-  return seniorityOptions.find((level) => level === value) ?? "All";
-}
-
-export function toRoleFamilyFilter(value: string): RoleFamilyFilter {
-  if (value === "All") {
-    return "All";
-  }
-
-  return roleFamilyOptions.find((family) => family === value) ?? "All";
-}
-
-export function toFreshnessFilter(value: string): FreshnessFilter {
-  return isFreshnessFilter(value) ? value : "Any";
-}
-
-function toWorkplaceFilter(value: string): WorkplaceFilter {
-  if (value === "Remote" || value === "Hybrid" || value === "On-site") {
-    return value;
-  }
-
-  return "Any";
-}
-
-export function toMinimumSalaryFilter(value: string): MinimumSalaryFilter {
-  return isMinimumSalaryFilter(value) ? value : "Any";
-}
-
-export function toSortKey(value: string): SortKey {
-  if (value === "salary" || value === "company") {
-    return value;
-  }
-
-  return "newest";
+  if (filters.selectedTools.length === 1) params.delete("tools");
+  return params;
 }
 
 export function filterStateToBoardSearchParams(filters: FilterState, page = 1) {
   const params = filterStateToSearchParams(filters);
-
-  if (filters.selectedTools.length === 1) {
-    params.set(filterParams.selectedTools, filters.selectedTools.join(","));
-  }
-
+  if (filters.selectedTools.length === 1) params.set("tools", filters.selectedTools.join());
   if (page > 1) params.set("page", String(page));
-
   return params;
 }
-
-export const maxRssTextParamLength = 200;
 
 export function filterStateToRssSearchParams(filters: FilterState) {
   const params = filterStateToBoardSearchParams({
     ...filters,
-    query: filters.query.trim().slice(0, maxRssTextParamLength),
-    locationQuery: filters.locationQuery.trim().slice(0, maxRssTextParamLength),
+    query: filters.query.trim().slice(0, maximumSearchLength),
+    locationQuery: filters.locationQuery.trim().slice(0, maximumSearchLength),
     sort: "newest"
   });
   params.sort();
@@ -194,115 +106,55 @@ export function getRssFeedPathForFilters(filters: FilterState) {
   return query ? `/feed.xml?${query}` : "/feed.xml";
 }
 
-export type RssFeedLinkOptions = {
-  hideViewed?: boolean;
-  savedOnly?: boolean;
+/** The feed cannot follow the account toggles, so its labels say "public" while one is on. */
+const rssFeedLabels = {
+  filtered: {
+    board: {
+      group: "Filtered RSS feed",
+      open: "Open RSS feed for current filters",
+      copy: "Copy filtered RSS feed URL"
+    },
+    account: {
+      group: "Filtered public RSS feed",
+      open: "Open RSS feed for public board filters",
+      copy: "Copy public filtered RSS feed URL"
+    }
+  },
+  all: {
+    board: { group: "RSS feed", open: "Open RSS feed for all roles", copy: "Copy RSS feed URL" },
+    account: { group: "Public RSS feed", open: "Open RSS feed for all public roles", copy: "Copy public RSS feed URL" }
+  }
 };
 
 export function getRssFeedLinkMetadata(
   filters: FilterState,
-  options: RssFeedLinkOptions = {}
+  { hideViewed = false, savedOnly = false }: { hideViewed?: boolean; savedOnly?: boolean } = {}
 ) {
   const rssPath = getRssFeedPathForFilters(filters);
   const hasFilters = rssPath.includes("?");
-  const hideViewed = Boolean(options.hideViewed);
-  const savedOnly = Boolean(options.savedOnly);
   const hasAccountViewFilters = hideViewed || savedOnly;
-  const isTextTruncated =
-    filters.query.trim().length > maxRssTextParamLength ||
-    filters.locationQuery.trim().length > maxRssTextParamLength;
-
-  const caveats: string[] = [];
-  if (savedOnly && hideViewed) {
-    caveats.push("excludes saved-only and hide-viewed toggles");
-  } else if (savedOnly) {
-    caveats.push("excludes saved-only toggle");
-  } else if (hideViewed) {
-    caveats.push("excludes hide-viewed toggle");
-  }
-  if (isTextTruncated) {
-    caveats.push(`search text truncated to ${maxRssTextParamLength} characters`);
-  }
-
+  const isTextTruncated = [filters.query, filters.locationQuery]
+    .some((text) => text.trim().length > maximumSearchLength);
+  const labels = rssFeedLabels[hasFilters ? "filtered" : "all"][hasAccountViewFilters ? "account" : "board"];
+  const caveats = rssFeedCaveats(savedOnly, hideViewed, isTextTruncated);
   const suffix = caveats.length > 0 ? ` (${caveats.join("; ")})` : "";
-  const openBase = hasFilters
-    ? hasAccountViewFilters
-      ? "Open RSS feed for public board filters"
-      : "Open RSS feed for current filters"
-    : hasAccountViewFilters
-      ? "Open RSS feed for all public roles"
-      : "Open RSS feed for all roles";
-  const copyBase = hasFilters
-    ? hasAccountViewFilters
-      ? "Copy public filtered RSS feed URL"
-      : "Copy filtered RSS feed URL"
-    : hasAccountViewFilters
-      ? "Copy public RSS feed URL"
-      : "Copy RSS feed URL";
-  const groupLabel = hasFilters
-    ? hasAccountViewFilters
-      ? "Filtered public RSS feed"
-      : "Filtered RSS feed"
-    : hasAccountViewFilters
-      ? "Public RSS feed"
-      : "RSS feed";
 
   return {
     rssPath,
     hasFilters,
     hasAccountViewFilters,
     isTextTruncated,
-    groupLabel,
-    openLabel: `${openBase}${suffix}`,
-    copyLabel: `${copyBase}${suffix}`
+    groupLabel: labels.group,
+    openLabel: `${labels.open}${suffix}`,
+    copyLabel: `${labels.copy}${suffix}`
   };
 }
 
-function filterStateToSearchParams(filters: FilterState) {
-  const values = {
-    query: filters.query.trim() ? filters.query : "",
-    locationQuery: filters.locationQuery.trim() ? filters.locationQuery : "",
-    selectedPlatforms: filters.selectedPlatforms.join(","),
-    selectedTools: filters.selectedTools.length === 1 ? "" : filters.selectedTools.join(","),
-    selectedMetroAreas: filters.selectedMetroAreas.join("|"),
-    workplace: filters.workplace === "Any" ? "" : filters.workplace,
-    sponsorship: filters.sponsorship === "Any" ? "" : filters.sponsorship,
-    salaryOnly: filters.salaryOnly ? "1" : "",
-    leadershipOnly: filters.leadershipOnly ? "1" : "",
-    minimumSalary: filters.minimumSalary === "Any" ? "" : filters.minimumSalary,
-    seniority: filters.seniority === "All" ? "" : filters.seniority,
-    roleFamily: filters.roleFamily === "All" ? "" : filters.roleFamily,
-    freshness: filters.freshness === "Any" ? "" : filters.freshness,
-    sort: filters.sort === "newest" ? "" : filters.sort
-  } satisfies Record<keyof FilterState, string>;
-  const searchParams = new URLSearchParams();
-
-  for (const key of Object.keys(filterParams) as (keyof FilterState)[]) {
-    if (values[key]) {
-      searchParams.set(filterParams[key], values[key]);
-    }
-  }
-
-  return searchParams;
-}
-
-function parseMultiFilter<T extends string>(
-  value: string | null,
-  options: readonly T[],
-  separator = ","
-) {
-  if (!value) {
-    return [];
-  }
-
-  const allowedValues = new Set<string>(options);
-
-  return [...new Set(value
-    .split(separator)
-    .map((item) => item.trim())
-    .filter((item): item is T => allowedValues.has(item)))];
-}
-
-export function toSponsorshipFilter(value: string): FilterState["sponsorship"] {
-  return sponsorshipStatuses.find((status) => status === value) ?? "Any";
+function rssFeedCaveats(savedOnly: boolean, hideViewed: boolean, isTextTruncated: boolean) {
+  const caveats: string[] = [];
+  if (savedOnly && hideViewed) caveats.push("excludes saved-only and hide-viewed toggles");
+  else if (savedOnly) caveats.push("excludes saved-only toggle");
+  else if (hideViewed) caveats.push("excludes hide-viewed toggle");
+  if (isTextTruncated) caveats.push(`search text truncated to ${maximumSearchLength} characters`);
+  return caveats;
 }

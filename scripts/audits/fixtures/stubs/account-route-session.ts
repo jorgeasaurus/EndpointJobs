@@ -1,14 +1,20 @@
 /**
  * Stands in for `@/lib/account/require-user`: user-1 is signed in unless a
- * test signs out, and every database write the routes make is logged.
+ * test signs out, and every database write the routes make is logged. Also
+ * stands in for the published feed and the admin client, so no route leaves the process.
  */
 export const writes: { table?: string; op?: string; rpc?: string; values: Record<string, unknown> }[] = [];
 
 let signedIn = true;
+let signOut: () => Promise<unknown> = async () => undefined;
 const queryErrors = new Map<string, { message: string }>();
 
 export function setSignedIn(value: boolean) {
   signedIn = value;
+}
+
+export function setSignOut(value: () => Promise<unknown>) {
+  signOut = value;
 }
 
 export function setQueryError(table: string, error: { message: string } | null) {
@@ -28,6 +34,7 @@ const seedRows: Record<string, unknown> = {
 };
 
 const supabase = {
+  auth: { signOut: () => signOut() },
   from: (table: string) => ({
     select: () => {
       const error = queryErrors.get(table) ?? null;
@@ -67,4 +74,16 @@ const supabase = {
 
 export async function requireAccountUser() {
   return signedIn ? { supabase, user: { id: "user-1" } } : null;
+}
+
+export function createAdminClient() {
+  const deleteUser = async (id: string) => {
+    writes.push({ op: "deleteUser", values: { id } });
+    return { error: null };
+  };
+  return { auth: { admin: { deleteUser } } };
+}
+
+export async function getPublishedJobsFeed() {
+  return { updatedAt: "2026-10-27T00:00:00.000Z", source: { name: "Audit", url: "https://example.com" }, jobs: [] };
 }

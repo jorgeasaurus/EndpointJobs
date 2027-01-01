@@ -1,17 +1,12 @@
-import type { Job, Workplace } from "../../../src/types/job";
+import { z } from "zod";
 
+import { collectPages, type SourceCandidate } from "../collect";
+import { formatQualifiedCountry, joinUniqueLocationParts, qualifyLocationForCountry } from "../country-location";
+import { marketOf, prioritizeRapidApiCountryCodes } from "../high-volume-countries";
+import { buildUrl, HttpError } from "../http";
+import type { ProviderAdapter, ProviderFetchContext } from "../provider";
 import {
-  formatQualifiedCountry,
-  joinUniqueLocationParts,
-  qualifyLocationForCountry
-} from "../country-location";
-import {
-  isCoreGrowthJobCountry,
-  isHighVolumeJobCountry,
-  isSpainJobCountry
-} from "../high-volume-countries";
-import type { ProviderAdapter } from "../provider";
-import {
+  addDays,
   buildStableJobId,
   cleanText,
   cleanUrl,
@@ -22,595 +17,239 @@ import {
   getPositiveInteger,
   normalizeFirstEmploymentType,
   normalizeSalary,
-  normalizeSearchText,
   parseDateLike,
   summarize,
-  toArray,
-  toEndpointJob
+  toArray
 } from "../shared";
+import { flag, lenientList, nested, oneOrMany, rawDate, required, text } from "../wire";
+import { rapidApiHeaders, workplaceMentionedIn } from "./rapidapi";
 
-type RapidApiJsonLdLocation = {
-  name?: string;
-  address?: {
-    addressLocality?: string;
-    addressRegion?: string;
-    addressCountry?: string;
+const maxPageSize = 10;
+const refreshesPerMonth = 31;
+
+const labels = oneOrMany(required);
+const money = z.union([z.number(), z.string().transform((value) => Number(value.replace(/[$,]/g, "")))])
+  .pipe(z.number()).optional().catch(undefined);
+
+const firstPosting = z.unknown().optional().transform((value) => toArray(value).find(Boolean));
+
+const structuredPosting = nested({
+  title: text, url: text, description: text, datePosted: rawDate, validThrough: rawDate, salaryCurrency: text,
+  employmentType: labels,
+  baseSalary: nested({ currency: text, value: nested({ minValue: money, maxValue: money }) }),
+  hiringOrganization: nested({ name: text }),
+  jobLocation: oneOrMany(z.object({
+    name: text,
+    address: nested({ addressLocality: text, addressRegion: text, addressCountry: text })
+  }))
+});
+
+const dailyJob = z.object({
+  portal: text, source: text, dateCreated: rawDate, dateExpired: rawDate, dateActive: rawDate, isDirect: flag,
+  minSalary: money, maxSalary: money, title: text, company: text, countryCode: text, state: text, city: text,
+  industry: text, department: text, occupation: text, skills: labels, careerLevel: labels,
+  workPlace: labels, workType: labels, contractType: labels,
+  url: text, applyUrl: text, externalApplyUrl: text, jobUrl: text,
+  jsonLD: firstPosting.pipe(structuredPosting)
+});
+
+type DailyJob = z.output<typeof dailyJob>;
+
+/**
+ * Whether a raw row fills in a title, a company and a URL, with any type of value.
+ * A page without such a row ends a country's search, so this decides how many requests are spent.
+ */
+const namesJob = z.object({
+  title: flag, company: flag, url: flag, applyUrl: flag, externalApplyUrl: flag, jobUrl: flag,
+  jsonLD: firstPosting.pipe(nested({ title: flag, url: flag, hiringOrganization: nested({ name: flag }) }))
+}).refine(({ jsonLD, ...raw }) =>
+  [raw.title, jsonLD.title].some(Boolean)
+  && [raw.company, jsonLD.hiringOrganization.name].some(Boolean)
+  && [raw.url, raw.applyUrl, raw.externalApplyUrl, raw.jobUrl, jsonLD.url].some(Boolean));
+
+const dailyPage = z.object({
+  result: lenientList(z.unknown().refine((row) => namesJob.safeParse(row).success).pipe(dailyJob))
+});
+
+function toCandidate(raw: DailyJob): SourceCandidate {
+  const { jsonLD } = raw;
+  const title = cleanText(raw.title ?? jsonLD.title);
+  const company = cleanText(raw.company ?? jsonLD.hiringOrganization.name);
+  const location = jobLocation(raw);
+  const sourceUrl = [raw.externalApplyUrl, raw.applyUrl, raw.jobUrl, raw.url, jsonLD.url].map(cleanUrl).find(Boolean);
+
+  return {
+    id: buildStableJobId("rapidapi", company, title, sourceUrl ?? ""),
+    title,
+    company,
+    location,
+    workplace: workplaceMentionedIn([...raw.workPlace, location, jsonLD.description]),
+    postedAt: [jsonLD.datePosted, raw.dateActive, raw.dateCreated].map(parseDateLike).find(Boolean),
+    lifetime: { kind: "closes", at: parseDateLike(raw.dateExpired ?? jsonLD.validThrough) },
+    source: "RapidAPI Daily International Jobs",
+    sourceUrl,
+    attributionLabel: "Daily International Jobs via RapidAPI",
+    termsProfile: "partner-terms",
+    description: jsonLD.description,
+    sourceTags: [
+      raw.portal,
+      raw.source,
+      raw.industry,
+      raw.department,
+      raw.occupation,
+      ...[raw.workPlace, raw.workType, raw.contractType, raw.careerLevel, raw.skills].flat().map(formatSlugLabel)
+    ],
+    haystackParts: [raw.portal, raw.source, raw.isDirect ? "direct" : undefined],
+    salary: jobSalary(raw),
+    employmentType: normalizeFirstEmploymentType([...jsonLD.employmentType, ...raw.workType, ...raw.contractType])
   };
-};
+}
 
-type RapidApiJsonLd = {
-  title?: string;
-  url?: string;
-  description?: string;
-  datePosted?: string;
-  validThrough?: string;
-  employmentType?: string | string[];
-  salaryCurrency?: string;
-  baseSalary?: {
-    currency?: string;
-    value?: {
-      minValue?: string | number;
-      maxValue?: string | number;
-      unitText?: string;
-    };
+function jobLocation({ city, state, countryCode, jsonLD }: DailyJob) {
+  const structured = jsonLD.jobLocation.map(({ name, address }) => {
+    const country = address.addressCountry ?? countryCode;
+    return cleanText(name)
+      ? qualifyLocationForCountry(cleanText(name), country)
+      : joinUniqueLocationParts([address.addressLocality, address.addressRegion, formatQualifiedCountry(country)]);
+  });
+  return joinUniqueLocationParts([city, state, formatQualifiedCountry(countryCode)])
+    || structured.filter(Boolean).slice(0, 2).join("; ");
+}
+
+function jobSalary({ minSalary, maxSalary, jsonLD: { baseSalary, salaryCurrency } }: DailyJob) {
+  const salary = normalizeSalary(minSalary ?? baseSalary.value.minValue, maxSalary ?? baseSalary.value.maxValue);
+  const currency = cleanText(salaryCurrency ?? baseSalary.currency);
+  return salary && currency ? { ...salary, currency } : salary;
+}
+
+function searchFor(country: string) {
+  const { daily } = marketOf(country);
+  // Techmap reads commas as OR, so extra terms do not cost extra requests.
+  const titles = daily.titleEnvs.reduceRight((fallback, env) => getCsvConfig(env, fallback), daily.defaultTitles);
+  const everywhere = getCsvConfig("JOB_RAPIDAPI_QUERIES", []);
+  return {
+    country,
+    hasSalary: process.env[daily.salaryEnv] || daily.requiresSalary,
+    titles: (everywhere.length > 0 ? everywhere : titles).join(","),
+    maxPages: daily.pageEnvs.reduceRight((fallback, env) => getPositiveInteger(process.env[env], fallback), 1)
   };
-  hiringOrganization?: {
-    name?: string;
+}
+
+function dateWindow(fetchedAt: Date) {
+  const dateCreated = process.env.JOB_RAPIDAPI_DATE_CREATED?.trim();
+  if (dateCreated) return { dateCreated };
+  const lookbackDays = getPositiveInteger(process.env.JOB_RAPIDAPI_LOOKBACK_DAYS, 30);
+  return {
+    dateCreatedMin: addDays(fetchedAt, -lookbackDays).toISOString().slice(0, 10),
+    dateCreatedMax: fetchedAt.toISOString().slice(0, 10)
   };
-  jobLocation?: RapidApiJsonLdLocation | RapidApiJsonLdLocation[];
-};
+}
 
-type RapidApiDailyJob = {
-  portal?: string;
-  source?: string;
-  dateCreated?: string;
-  dateExpired?: string;
-  dateActive?: string;
-  isDirect?: boolean;
-  isRecruiter?: boolean;
-  hasSalary?: boolean;
-  minSalary?: number;
-  maxSalary?: number;
-  title?: string;
-  countryCode?: string;
-  state?: string;
-  city?: string;
-  postCode?: string;
-  company?: string;
-  industry?: string;
-  department?: string;
-  occupation?: string;
-  workPlace?: string | string[];
-  workType?: string | string[];
-  contractType?: string | string[];
-  careerLevel?: string | string[];
-  skills?: string | string[];
-  url?: string;
-  applyUrl?: string;
-  externalApplyUrl?: string;
-  jobUrl?: string;
-  jsonLD?: RapidApiJsonLd | RapidApiJsonLd[];
-};
+function pageUrl(url: string, fetchedAt: Date, search: ReturnType<typeof searchFor>, page: number) {
+  const { JOB_RAPIDAPI_PAGE_SIZE: pageSize, JOB_RAPIDAPI_QUERY_PARAM: queryParam } = process.env;
+  return buildUrl(url, {
+    format: "json",
+    countryCode: search.country,
+    hasSalary: search.hasSalary,
+    page,
+    ...dateWindow(fetchedAt),
+    pageSize: pageSize && Math.min(maxPageSize, getPositiveInteger(pageSize, maxPageSize)),
+    ...(search.titles ? { [queryParam?.trim() || "title"]: search.titles } : {})
+  });
+}
 
-type RapidApiDailyJobsPage = {
-  jobs: RapidApiDailyJob[];
-  totalCount?: number;
-};
+async function fetchPage(url: string, apiKey: string) {
+  const response = await fetch(url, {
+    headers: {
+      accept: "application/json",
+      ...rapidApiHeaders("daily-international-job-postings.p.rapidapi.com", apiKey)
+    }
+  });
+  if (response.status === 429) {
+    // Release the connection before the retry delay.
+    await response.body?.cancel();
+    throw new Error("429 Too Many Requests");
+  }
+  if (!response.ok) {
+    const detail = summarize(cleanText(await response.text()));
+    throw new HttpError("RapidAPI Daily Jobs", response.status, response.statusText, detail);
+  }
+  const page = dailyPage.safeParse(await response.json());
+  if (!page.success) throw new Error("RapidAPI Daily Jobs response was not an object");
+  return page.data.result;
+}
 
-const RAPIDAPI_DAILY_PAGE_SIZE_MAX = 10;
-const DEFAULT_REQUEST_DELAY_MS = 650;
-const DEFAULT_MONTHLY_REQUEST_BUDGET = 2700;
-const ASSUMED_REFRESHES_PER_MONTH = 31;
-const DEFAULT_LOOKBACK_DAYS = 30;
-const DEFAULT_QUERY_PARAM = "title";
+async function delay(ms: number) {
+  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-export const defaultRapidApiDailyTitleTerms = [
-  "intune",
-  "jamf",
-  "mdm",
-  "uem",
-  "endpoint"
-] as const;
+/** True for a 429 that stands alone, so not for the digits inside a request ID. */
+function isThrottled(error: unknown) {
+  return /(?:^|\D)429(?:\D|$)/.test(formatProviderError(error));
+}
+
+/** Paces requests, retries a throttled one once, and counts every attempt against the run's cap. */
+function budgetedClient(apiKey: string) {
+  const { env } = process;
+  const requestDelay = getNonNegativeInteger(env.JOB_RAPIDAPI_REQUEST_DELAY_MS, 650);
+  const retryDelay = getNonNegativeInteger(env.JOB_RAPIDAPI_RETRY_DELAY_MS, Math.max(1500, requestDelay * 2));
+  const monthlyBudget = getPositiveInteger(env.JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET, 2700);
+  const runBudget = Math.max(1, Math.floor(monthlyBudget / refreshesPerMonth));
+  const maxRequests = getPositiveInteger(env.JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN, runBudget);
+  let requests = 0;
+
+  function attempt(url: string) {
+    requests += 1;
+    return fetchPage(url, apiKey);
+  }
+
+  return {
+    hasBudget: () => requests < maxRequests,
+    async fetch(url: string) {
+      if (requests > 0) await delay(requestDelay);
+      try {
+        return await attempt(url);
+      } catch (error) {
+        if (!isThrottled(error) || requests >= maxRequests) throw error;
+        await delay(retryDelay);
+        return attempt(url);
+      }
+    }
+  };
+}
+
+/** Paid requests are capped, so no search starts once the budget is spent. */
+function* affordableSearches(client: ReturnType<typeof budgetedClient>) {
+  for (const country of prioritizeRapidApiCountryCodes(getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", ["us"]))) {
+    if (!client.hasBudget()) return;
+    yield searchFor(country);
+  }
+}
+
+async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
+  const apiKey = process.env.RAPIDAPI_DAILY_JOBS_KEY;
+  if (!apiKey) throw new Error("RAPIDAPI_DAILY_JOBS_KEY is required");
+
+  const client = budgetedClient(apiKey);
+  return collectPages({
+    label: "RapidAPI Daily Jobs",
+    fetchedAt,
+    queries: affordableSearches(client),
+    describe: ({ country, titles }) => `${country} [${titles}]`,
+    onFailure: { isThrottled },
+    load: async ({ query: search, page }) => {
+      const found = await client.fetch(pageUrl(url, fetchedAt, search, page));
+      return {
+        candidates: found.map(toCandidate),
+        hasMore: found.length > 0 && page < search.maxPages && client.hasBudget()
+      };
+    }
+  });
+}
 
 export const rapidApiDailyJobsProvider: ProviderAdapter<"rapidapi"> = {
   id: "rapidapi",
   displayName: "RapidAPI Daily International Jobs",
   defaultUrl: "https://daily-international-job-postings.p.rapidapi.com/api/v2/jobs/search",
-  fetchJobs: ({ url, fetchedAt }) => fetchRapidApiDailyJobs(url, fetchedAt)
+  fetchJobs: fetchDailyJobs
 };
-
-async function fetchRapidApiDailyJobs(url: string, fetchedAt: Date) {
-  const apiKey = process.env.RAPIDAPI_DAILY_JOBS_KEY ?? process.env.JOB_RAPIDAPI_DAILY_JOBS_KEY;
-
-  if (!apiKey) {
-    throw new Error("RAPIDAPI_DAILY_JOBS_KEY is required");
-  }
-
-  const configuredQueries = getCsvConfig("JOB_RAPIDAPI_QUERIES", []);
-  const countryCodes = prioritizeRapidApiCountryCodes(
-    getCsvConfig("JOB_RAPIDAPI_COUNTRY_CODES", [
-      process.env.JOB_RAPIDAPI_COUNTRY_CODE ?? "us"
-    ])
-  );
-  const maxRequests = getRapidApiDailyJobsMaxRequestsPerRun();
-  const requestDelayMs = getRapidApiDailyJobsRequestDelayMs();
-  const retryDelayMs = getRapidApiDailyJobsRetryDelayMs();
-  const jobs: Array<Job | null> = [];
-  let requestCount = 0;
-  let successfulPages = 0;
-  const failures: string[] = [];
-
-  countryLoop: for (const countryCode of countryCodes) {
-    const queries = getRapidApiDailyJobsSearchQueries(countryCode, configuredQueries);
-    const maxPages = getRapidApiDailyJobsMaxPages(countryCode);
-
-    for (const query of queries) {
-      for (let page = 1; page <= maxPages; page += 1) {
-        if (requestCount >= maxRequests) {
-          console.log(`Reached RapidAPI Daily run cap after ${requestCount} requests`);
-          break countryLoop;
-        }
-
-        const queryUrl = buildRapidApiDailyJobsUrl(url, query, page, countryCode, fetchedAt);
-        const label = `RapidAPI Daily Jobs/${countryCode} ${query || "salary feed"} page ${page}`;
-
-        if (requestCount > 0) {
-          await delay(requestDelayMs);
-        }
-
-        try {
-          const payload = await fetchPageWithRetry(queryUrl, label, apiKey);
-          successfulPages += 1;
-          jobs.push(...payload.jobs.map((job) => normalizeRapidApiDailyJob(job, fetchedAt)));
-          console.log(`Fetched ${payload.jobs.length} raw jobs from ${label}`);
-
-          if (payload.jobs.length === 0) {
-            break;
-          }
-        } catch (error) {
-          const detail = formatProviderError(error);
-          failures.push(`${label}: ${detail}`);
-          console.warn(`Skipping ${label}: ${detail}`);
-
-          if (isRapidApiDailyJobsRateLimitError(error)) {
-            console.warn("Stopping RapidAPI Daily after repeated 429s or exhausted request budget");
-            break countryLoop;
-          }
-
-          break;
-        }
-      }
-    }
-  }
-
-  async function fetchPageWithRetry(queryUrl: string, label: string, key: string) {
-    requestCount += 1;
-    try {
-      return await fetchRapidApiDailyJobsPage(queryUrl, key);
-    } catch (error) {
-      if (!isRapidApiDailyJobsRateLimitError(error) || requestCount >= maxRequests) {
-        throw error;
-      }
-
-      console.warn(`Retrying ${label} after 429`);
-      await delay(retryDelayMs);
-      requestCount += 1;
-      return fetchRapidApiDailyJobsPage(queryUrl, key);
-    }
-  }
-
-  if (successfulPages === 0 && failures.length > 0) {
-    throw new Error(`All RapidAPI Daily Jobs requests failed: ${failures.join("; ")}`);
-  }
-
-  return jobs;
-}
-
-export function getRapidApiDailyJobsQueries(
-  countryCode: string,
-  configuredQueries: string[] = getCsvConfig("JOB_RAPIDAPI_QUERIES", [])
-) {
-  if (configuredQueries.length > 0) {
-    return configuredQueries;
-  }
-
-  if (isHighVolumeJobCountry(countryCode)) {
-    return [""];
-  }
-
-  const latamQueries = getCsvConfig(
-    "JOB_RAPIDAPI_LATAM_QUERIES",
-    [...defaultRapidApiDailyTitleTerms]
-  );
-
-  if (isSpainJobCountry(countryCode)) {
-    return getCsvConfig("JOB_RAPIDAPI_SPAIN_QUERIES", latamQueries);
-  }
-
-  return latamQueries;
-}
-
-export function joinRapidApiDailyTitleTerms(terms: string[]) {
-  return terms.map((term) => term.trim()).filter(Boolean).join(",");
-}
-
-export function getRapidApiDailyJobsSearchQueries(
-  countryCode: string,
-  configuredQueries: string[] = getCsvConfig("JOB_RAPIDAPI_QUERIES", [])
-) {
-  const terms = getRapidApiDailyJobsQueries(countryCode, configuredQueries);
-  const joined = joinRapidApiDailyTitleTerms(terms);
-  return [joined];
-}
-
-export function getRapidApiDailyJobsQueryParam() {
-  const configured = process.env.JOB_RAPIDAPI_QUERY_PARAM?.trim();
-  return configured || DEFAULT_QUERY_PARAM;
-}
-
-export function getRapidApiDailyJobsLookbackDays() {
-  return getPositiveInteger(process.env.JOB_RAPIDAPI_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS);
-}
-
-export type RapidApiDailyDateRange =
-  | { dateCreated: string }
-  | { dateCreatedMin: string; dateCreatedMax: string };
-
-export function getRapidApiDailyJobsDateRange(fetchedAt: Date): RapidApiDailyDateRange {
-  const explicitDate = process.env.JOB_RAPIDAPI_DATE_CREATED?.trim();
-
-  if (explicitDate) {
-    return { dateCreated: explicitDate };
-  }
-
-  const max = toIsoDateUtc(fetchedAt);
-  const minDate = new Date(fetchedAt.getTime());
-  minDate.setUTCDate(minDate.getUTCDate() - getRapidApiDailyJobsLookbackDays());
-
-  return {
-    dateCreatedMin: toIsoDateUtc(minDate),
-    dateCreatedMax: max
-  };
-}
-
-export function getRapidApiDailyJobsMaxPages(countryCode: string) {
-  const fallback = getPositiveInteger(process.env.JOB_RAPIDAPI_MAX_PAGES, 1);
-
-  if (isHighVolumeJobCountry(countryCode)) {
-    return fallback;
-  }
-
-  if (isSpainJobCountry(countryCode)) {
-    return getPositiveInteger(
-      process.env.JOB_RAPIDAPI_SPAIN_MAX_PAGES,
-      getPositiveInteger(process.env.JOB_RAPIDAPI_LATAM_MAX_PAGES, fallback)
-    );
-  }
-
-  return getPositiveInteger(process.env.JOB_RAPIDAPI_LATAM_MAX_PAGES, fallback);
-}
-
-export function getRapidApiDailyJobsRequestDelayMs() {
-  return getNonNegativeInteger(process.env.JOB_RAPIDAPI_REQUEST_DELAY_MS, DEFAULT_REQUEST_DELAY_MS);
-}
-
-export function getRapidApiDailyJobsRetryDelayMs() {
-  return getNonNegativeInteger(
-    process.env.JOB_RAPIDAPI_RETRY_DELAY_MS,
-    Math.max(1500, getRapidApiDailyJobsRequestDelayMs() * 2)
-  );
-}
-
-export function getRapidApiDailyJobsMonthlyRequestBudget() {
-  return getPositiveInteger(
-    process.env.JOB_RAPIDAPI_MONTHLY_REQUEST_BUDGET,
-    DEFAULT_MONTHLY_REQUEST_BUDGET
-  );
-}
-
-export function getRapidApiDailyJobsMaxRequestsPerRun() {
-  const derived = Math.max(
-    1,
-    Math.floor(getRapidApiDailyJobsMonthlyRequestBudget() / ASSUMED_REFRESHES_PER_MONTH)
-  );
-
-  return getPositiveInteger(process.env.JOB_RAPIDAPI_MAX_REQUESTS_PER_RUN, derived);
-}
-
-export function prioritizeRapidApiCountryCodes(countryCodes: string[]) {
-  const spain: string[] = [];
-  const coreGrowth: string[] = [];
-  const latam: string[] = [];
-  const highVolume: string[] = [];
-
-  for (const countryCode of countryCodes) {
-    if (isSpainJobCountry(countryCode)) {
-      spain.push(countryCode);
-    } else if (isHighVolumeJobCountry(countryCode)) {
-      highVolume.push(countryCode);
-    } else if (isCoreGrowthJobCountry(countryCode)) {
-      coreGrowth.push(countryCode);
-    } else {
-      latam.push(countryCode);
-    }
-  }
-
-  return [...spain, ...coreGrowth, ...latam, ...highVolume];
-}
-
-export function isRapidApiDailyJobsRateLimitError(error: unknown) {
-  return /(?:^|\D)429(?:\D|$)/.test(formatProviderError(error));
-}
-
-export function getRapidApiDailyJobsHasSalary(countryCode: string) {
-  if (isHighVolumeJobCountry(countryCode)) {
-    return process.env.JOB_RAPIDAPI_HAS_SALARY ?? "true";
-  }
-
-  return process.env.JOB_RAPIDAPI_LATAM_HAS_SALARY ?? "false";
-}
-
-function buildRapidApiDailyJobsUrl(
-  baseUrl: string,
-  query: string,
-  page: number,
-  countryCode: string,
-  fetchedAt: Date
-) {
-  const url = new URL(baseUrl);
-  const hasSalary = getRapidApiDailyJobsHasSalary(countryCode);
-  const queryParam = getRapidApiDailyJobsQueryParam();
-  const dateRange = getRapidApiDailyJobsDateRange(fetchedAt);
-
-  url.searchParams.set("format", "json");
-  url.searchParams.set("countryCode", countryCode);
-  url.searchParams.set("hasSalary", hasSalary);
-  url.searchParams.set("page", String(page));
-
-  if ("dateCreated" in dateRange) {
-    url.searchParams.set("dateCreated", dateRange.dateCreated);
-  } else {
-    url.searchParams.set("dateCreatedMin", dateRange.dateCreatedMin);
-    url.searchParams.set("dateCreatedMax", dateRange.dateCreatedMax);
-  }
-
-  if (process.env.JOB_RAPIDAPI_PAGE_SIZE) {
-    const pageSize = Math.min(
-      RAPIDAPI_DAILY_PAGE_SIZE_MAX,
-      getPositiveInteger(process.env.JOB_RAPIDAPI_PAGE_SIZE, RAPIDAPI_DAILY_PAGE_SIZE_MAX)
-    );
-    url.searchParams.set("pageSize", String(pageSize));
-  }
-
-  if (queryParam && query) {
-    url.searchParams.set(queryParam, query);
-  }
-
-  return url.toString();
-}
-
-async function fetchRapidApiDailyJobsPage(url: string, apiKey: string): Promise<RapidApiDailyJobsPage> {
-  const host = process.env.JOB_RAPIDAPI_DAILY_JOBS_HOST
-    ?? "daily-international-job-postings.p.rapidapi.com";
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-      "user-agent": "EndpointJobs/1.0 (+https://github.com/)",
-      "x-rapidapi-host": host,
-      "x-rapidapi-key": apiKey
-    }
-  });
-
-  if (response.status === 429) {
-    await response.body?.cancel();
-    throw new Error("429 Too Many Requests");
-  }
-
-  if (!response.ok) {
-    const detail = summarize(cleanText(await response.text()));
-    throw new Error(
-      `RapidAPI Daily Jobs request failed: ${response.status} ${response.statusText}${
-        detail ? ` - ${detail}` : ""
-      }`
-    );
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== "object") {
-    throw new Error("RapidAPI Daily Jobs response was not an object");
-  }
-
-  const candidate = json as { result?: unknown; totalCount?: unknown };
-  const jobs = Array.isArray(candidate.result)
-    ? candidate.result.filter(isRapidApiDailyJob)
-    : [];
-
-  return {
-    jobs,
-    totalCount: toNumber(candidate.totalCount)
-  };
-}
-
-function isRapidApiDailyJob(value: unknown): value is RapidApiDailyJob {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as RapidApiDailyJob;
-  const jsonLd = getFirstJsonLd(candidate);
-
-  return Boolean(
-    (candidate.title || jsonLd?.title) &&
-      (candidate.company || jsonLd?.hiringOrganization?.name) &&
-      (candidate.url || candidate.applyUrl || candidate.externalApplyUrl || candidate.jobUrl || jsonLd?.url)
-  );
-}
-
-function normalizeRapidApiDailyJob(raw: RapidApiDailyJob, fetchedAt: Date) {
-  const jsonLd = getFirstJsonLd(raw);
-  const title = cleanText(raw.title ?? jsonLd?.title);
-  const company = cleanText(raw.company ?? jsonLd?.hiringOrganization?.name);
-  const sourceJobUrl = getRapidApiDailyJobUrl(raw, jsonLd);
-  const expiredAt = parseDateLike(raw.dateExpired ?? jsonLd?.validThrough);
-
-  if (!title || !company || !sourceJobUrl) {
-    return null;
-  }
-
-  if (expiredAt && new Date(expiredAt).getTime() <= fetchedAt.getTime()) {
-    return null;
-  }
-
-  const sourceTags = [
-    raw.portal,
-    raw.source,
-    raw.industry,
-    raw.department,
-    raw.occupation,
-    ...(toArray(raw.workPlace).map(formatSlugLabel)),
-    ...(toArray(raw.workType).map(formatSlugLabel)),
-    ...(toArray(raw.contractType).map(formatSlugLabel)),
-    ...(toArray(raw.careerLevel).map(formatSlugLabel)),
-    ...(toArray(raw.skills).map(formatSlugLabel))
-  ].map(cleanText).filter(Boolean);
-
-  return toEndpointJob({
-    id: buildStableJobId("rapidapi", company, title, sourceJobUrl),
-    title,
-    company,
-    location: getRapidApiDailyJobLocation(raw, jsonLd),
-    workplace: inferRapidApiDailyJobWorkplace(raw, jsonLd),
-    postedAt: parseDateLike(jsonLd?.datePosted)
-      ?? parseDateLike(raw.dateActive)
-      ?? parseDateLike(raw.dateCreated)
-      ?? fetchedAt.toISOString(),
-    fetchedAt,
-    staleAfter: expiredAt,
-    source: "RapidAPI Daily International Jobs",
-    sourceUrl: sourceJobUrl,
-    applyUrl: sourceJobUrl,
-    attributionLabel: "Daily International Jobs via RapidAPI",
-    termsProfile: "partner-terms",
-    description: jsonLd?.description ?? "",
-    sourceTags,
-    haystackParts: [raw.portal, raw.source, raw.isDirect ? "direct" : undefined],
-    salary: normalizeRapidApiDailyJobSalary(raw, jsonLd),
-    employmentType: normalizeRapidApiDailyJobEmploymentType(raw, jsonLd)
-  });
-}
-
-function getFirstJsonLd(raw: RapidApiDailyJob) {
-  return toArray(raw.jsonLD).find(Boolean);
-}
-
-function getRapidApiDailyJobUrl(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | undefined) {
-  return cleanUrl(raw.externalApplyUrl)
-    ?? cleanUrl(raw.applyUrl)
-    ?? cleanUrl(raw.jobUrl)
-    ?? cleanUrl(raw.url)
-    ?? cleanUrl(jsonLd?.url);
-}
-
-function getRapidApiDailyJobLocation(raw: RapidApiDailyJob, jsonLd: RapidApiJsonLd | undefined) {
-  const direct = joinUniqueLocationParts([
-    raw.city,
-    raw.state,
-    formatQualifiedCountry(raw.countryCode)
-  ]);
-
-  if (direct) {
-    return direct;
-  }
-
-  const locations = toArray(jsonLd?.jobLocation)
-    .map((location) => {
-      const countryCode = location.address?.addressCountry ?? raw.countryCode;
-      const name = cleanText(location.name);
-      if (name) {
-        return qualifyLocationForCountry(name, countryCode);
-      }
-
-      return joinUniqueLocationParts([
-        location.address?.addressLocality,
-        location.address?.addressRegion,
-        formatQualifiedCountry(countryCode)
-      ]);
-    })
-    .filter(Boolean);
-
-  return locations.slice(0, 2).join("; ");
-}
-
-function inferRapidApiDailyJobWorkplace(
-  raw: RapidApiDailyJob,
-  jsonLd: RapidApiJsonLd | undefined
-): Workplace | undefined {
-  const text = normalizeSearchText([
-    ...toArray(raw.workPlace),
-    getRapidApiDailyJobLocation(raw, jsonLd),
-    jsonLd?.description
-  ].join(" "));
-
-  if (text.includes("remote")) return "Remote";
-  if (text.includes("hybrid")) return "Hybrid";
-  if (text.includes("on-site") || text.includes("onsite")) return "On-site";
-  return undefined;
-}
-
-function normalizeRapidApiDailyJobSalary(
-  raw: RapidApiDailyJob,
-  jsonLd: RapidApiJsonLd | undefined
-) {
-  const value = jsonLd?.baseSalary?.value;
-  const salary = normalizeSalary(
-    toNumber(raw.minSalary) ?? toNumber(value?.minValue),
-    toNumber(raw.maxSalary) ?? toNumber(value?.maxValue)
-  );
-  const currency = cleanText(jsonLd?.salaryCurrency ?? jsonLd?.baseSalary?.currency);
-
-  if (!salary || !currency || currency === salary.currency) {
-    return salary;
-  }
-
-  return { ...salary, currency };
-}
-
-function normalizeRapidApiDailyJobEmploymentType(
-  raw: RapidApiDailyJob,
-  jsonLd: RapidApiJsonLd | undefined
-) {
-  return normalizeFirstEmploymentType([
-    ...toArray(jsonLd?.employmentType),
-    ...toArray(raw.workType),
-    ...toArray(raw.contractType)
-  ]);
-}
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const parsed = Number(value.replace(/[$,]/g, ""));
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function toIsoDateUtc(value: Date) {
-  return value.toISOString().slice(0, 10);
-}
-
-function delay(ms: number) {
-  if (ms <= 0) {
-    return Promise.resolve();
-  }
-
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}

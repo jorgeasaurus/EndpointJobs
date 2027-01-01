@@ -6,6 +6,7 @@ import { isActiveJob } from "@/lib/jobs";
 import { requirePublishedJobsFeed } from "@/lib/published-jobs-feed";
 
 import {
+  absoluteUrl,
   getApiDocsPath,
   getBoardPath,
   getMcpDocsPath,
@@ -25,67 +26,25 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const feed = await requirePublishedJobsFeed();
-
   const activeJobs = feed.jobs.filter((job) => isActiveJob(job));
-  const jobPages = getCanonicalSeoJobs(activeJobs).map((job) => ({
-    url: getJobUrl(job.id),
-    changeFrequency: "daily" as const,
-    priority: 0.8
-  }));
+  const jobs = getCanonicalSeoJobs(activeJobs);
+  const directoryPages = Math.max(1, Math.ceil(jobs.length / jobsDirectoryPageSize));
 
-  const directoryPages = Array.from(
-    { length: Math.max(1, Math.ceil(jobPages.length / jobsDirectoryPageSize)) },
-    (_, index) => ({
-      url: new URL(getJobsDirectoryPath(index + 1), siteUrl).toString(),
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "daily" as const,
-      priority: 0.7
-    })
-  );
-
+  const daily = { lastModified: new Date(feed.updatedAt), changeFrequency: "daily" } as const;
+  const weekly = { changeFrequency: "weekly", priority: 0.6 } as const;
   return [
-    {
-      url: siteUrl,
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "daily",
-      priority: 1,
-      images: [new URL(ogImage.url, siteUrl).toString()]
-    },
-    {
-      url: new URL(getBoardPath(), siteUrl).toString(),
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "daily",
-      priority: 0.9
-    },
-    {
-      url: new URL(getRemoteJobsPath(), siteUrl).toString(),
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "daily",
-      priority: 0.9
-    },
-    {
-      url: new URL(getApiDocsPath(), siteUrl).toString(),
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "weekly",
-      priority: 0.6
-    },
-    {
-      url: new URL(getMcpDocsPath(), siteUrl).toString(),
-      changeFrequency: "weekly",
-      priority: 0.6
-    },
-    {
-      url: new URL("/privacy", siteUrl).toString(),
-      changeFrequency: "yearly",
-      priority: 0.3
-    },
-    ...endpointToolOptions.map((tool) => ({
-      url: getEndpointToolUrl(tool),
-      lastModified: new Date(feed.updatedAt),
-      changeFrequency: "daily" as const,
-      priority: 0.9
+    { url: siteUrl, ...daily, priority: 1, images: [absoluteUrl(ogImage.url)] },
+    { url: absoluteUrl(getBoardPath()), ...daily, priority: 0.9 },
+    { url: absoluteUrl(getRemoteJobsPath()), ...daily, priority: 0.9 },
+    { url: absoluteUrl(getApiDocsPath()), lastModified: daily.lastModified, ...weekly },
+    { url: absoluteUrl(getMcpDocsPath()), ...weekly },
+    { url: absoluteUrl("/privacy"), changeFrequency: "yearly", priority: 0.3 },
+    ...endpointToolOptions.map((tool) => ({ url: getEndpointToolUrl(tool), ...daily, priority: 0.9 })),
+    ...Array.from({ length: directoryPages }, (_, index) => ({
+      url: absoluteUrl(getJobsDirectoryPath(index + 1)),
+      ...daily,
+      priority: 0.7
     })),
-    ...directoryPages,
-    ...jobPages
+    ...jobs.map((job) => ({ url: getJobUrl(job.id), changeFrequency: "daily" as const, priority: 0.8 }))
   ];
 }

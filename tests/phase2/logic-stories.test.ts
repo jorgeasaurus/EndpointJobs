@@ -20,6 +20,7 @@ import { authFetchTimeoutMs, skipsSessionRefresh } from "@/lib/supabase/session-
 import { assertPrerenderedHomeHtml, prerenderedHomeHtmlPath } from "../../scripts/audits/home-html-size";
 import { contrastRatio } from "../../scripts/audits/contrast.test";
 import type { Job, JobsFeed } from "@/types/job";
+import { defined } from "../../scripts/audits/defined";
 
 const feed = feedData as JobsFeed;
 const active = getActiveBoardFeed(feed);
@@ -78,7 +79,7 @@ test("[FRESH-03] inactive jobs stay out of the public feed", () => {
 
 test("[FRESH-04] aggregator age caps", () => {
   const now = new Date("2026-10-27T00:00:00.000Z");
-  const adzuna = feed.jobs.find((job) => job.source === "Adzuna") ?? active.jobs[0];
+  const adzuna = defined(feed.jobs.find((job) => job.source === "Adzuna") ?? active.jobs[0]);
   const oldFetch = { ...adzuna, source: "Adzuna" as const, fetchedAt: "2026-10-01T00:00:00.000Z", postedAt: "2026-10-20T00:00:00.000Z" };
   assert.equal(isSourceFreshnessExpired(oldFetch, now), true);
   const oldPosted = { ...adzuna, source: "Adzuna" as const, fetchedAt: "2026-10-26T00:00:00.000Z", postedAt: "2026-09-01T00:00:00.000Z" };
@@ -253,14 +254,17 @@ test("[PERF-01] prerendered home html budget", () => {
 });
 
 test("[A11Y-04] documented contrast pairs", () => {
-  const obsidian: [number, number, number] = [7, 9, 11];
-  const black: [number, number, number] = [0, 0, 0];
-  const label: [number, number, number] = [215, 222, 231];
-  const cyan: [number, number, number] = [56, 189, 248];
-  const emerald: [number, number, number] = [45, 212, 191];
-  const lime: [number, number, number] = [190, 242, 100];
-  const blend = (foreground: [number, number, number], background: [number, number, number], alpha: number) =>
-    foreground.map((component, index) => Math.round(component * alpha + background[index] * (1 - alpha))) as [number, number, number];
+  type Rgb = [red: number, green: number, blue: number];
+  const obsidian: Rgb = [7, 9, 11];
+  const black: Rgb = [0, 0, 0];
+  const label: Rgb = [215, 222, 231];
+  const cyan: Rgb = [56, 189, 248];
+  const emerald: Rgb = [45, 212, 191];
+  const lime: Rgb = [190, 242, 100];
+  const blend = (foreground: Rgb, background: Rgb, alpha: number): Rgb => {
+    const mix = (channel: 0 | 1 | 2) => Math.round(foreground[channel] * alpha + background[channel] * (1 - alpha));
+    return [mix(0), mix(1), mix(2)];
+  };
   const pairs = [
     [label, obsidian],
     [label, black],
@@ -276,7 +280,7 @@ test("[A11Y-04] documented contrast pairs", () => {
 test("[SEO-04] job structured data escapes html", () => {
   assert.match(formatDescriptionAsHtml("<script>alert(1)</script>"), /&lt;script&gt;/);
   assert.doesNotMatch(formatDescriptionAsHtml("<script>alert(1)</script>"), /<script>/);
-  const job = active.jobs[0];
+  const job = defined(active.jobs[0]);
   const graph = JSON.stringify(getJobJsonLd(job));
   assert.match(graph, /"@context"/);
 });
@@ -301,7 +305,7 @@ test("[HOME-06] board collection uses the active feed order", async () => {
   const html = await (await fetch(`${base}/board`)).text();
   const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert.ok(match);
-  const graph = JSON.parse(match[1]) as { "@graph": { "@type": string; mainEntity?: { itemListElement?: { url: string }[] } }[] };
+  const graph = JSON.parse(defined(match[1])) as { "@graph": { "@type": string; mainEntity?: { itemListElement?: { url: string }[] } }[] };
   const collection = graph["@graph"].find((node) => node["@type"] === "CollectionPage");
   const urls = collection?.mainEntity?.itemListElement?.map((item) => item.url) ?? [];
   assert.equal(urls.length, Math.min(20, active.jobs.length));

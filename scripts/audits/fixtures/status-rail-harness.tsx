@@ -1,0 +1,40 @@
+import { useLayoutEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+import { initialFilterState } from "@/components/job-board/filter-model";
+import { CommandStatusRail } from "@/components/job-board/status-rail";
+
+const filters = { ...initialFilterState, query: "intune" };
+const metrics = {
+  mappedJobsCount: 1,
+  remoteJobsCount: 1,
+  salaryJobsCount: 1,
+  leadershipJobsCount: 0,
+  seniorityCounts: { Associate: 0, Mid: 1, Senior: 0, Staff: 0, Lead: 0, Manager: 0 },
+  topLocations: [],
+  toolCounts: []
+};
+
+/** Like the Next router, rewrites the address bar after the new page has rendered and tells nobody. */
+function Harness() {
+  const [url, setUrl] = useState("");
+  useLayoutEffect(() => {
+    if (url) window.history.replaceState(null, "", url);
+  }, [url]);
+  return (
+    <>
+      <button type="button" onClick={() => setUrl("/board")}>Navigate to /board</button>
+      <CommandStatusRail
+        activeJobsCount={1}
+        filters={filters}
+        metrics={metrics}
+        onFilter={() => {}}
+        visibleJobsCount={1}
+      />
+    </>
+  );
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("missing status rail harness node");
+createRoot(root).render(<Harness />);

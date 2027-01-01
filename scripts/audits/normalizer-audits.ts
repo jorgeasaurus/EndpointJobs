@@ -23,7 +23,8 @@ import {
   isEndpointRelevant,
   normalizeDescription,
   normalizeSearchText,
-  summarize
+  summarize,
+  toEndpointJob
 } from "../job-refresh/shared";
 
 import {
@@ -38,6 +39,7 @@ import {
   makeJob,
   type AuditContext
 } from "./shared";
+import { greenhousePosting, runRefresh } from "./refresh-run";
 
 export async function auditNormalizers({ run, sources }: AuditContext) {
   await run("FEAT-044", "Normalizer accepts endpoint roles and rejects generic software roles", () => {
@@ -206,10 +208,11 @@ export async function auditNormalizers({ run, sources }: AuditContext) {
     assertArrayIncludes(toolOptions, ["Google Workspace"]);
     assertArrayIncludes(platforms, ["macOS"]);
     assertArrayIncludes(reasons, ["Jamf + macOS", "PowerShell automation"]);
-    assertIncludes(sources.jobTaxonomy, "endpointToolDefinitions");
-    assertIncludes(sources.jobTaxonomy, "roleFamilyInferenceRules");
-    assertIncludes(sources.shared, "endpointToolDefinitions");
-    assertIncludes(sources.shared, "roleFamilyInferenceRules");
+    for (const { tool, aliases } of endpointToolDefinitions) {
+      for (const alias of aliases) assertArrayIncludes(deriveTools(`Uses ${alias} daily`), [tool]);
+    }
+    assertEqual(inferRoleFamily("compliance", [], []), "Device Compliance");
+    assertEqual(inferRoleFamily("", ["Jamf"], []), "macOS Platform");
     assertEqual(systemsAdministrationRule?.match, "all");
   });
 
@@ -329,8 +332,19 @@ export async function auditNormalizers({ run, sources }: AuditContext) {
     assertEqual(inferSeniority("senior manager of it", "Senior IT Engineer"), "Senior");
     assertEqual(inferSeniority("senior manager role", "Senior IT Manager"), "Manager");
     assertEqual(inferEmploymentType(securityText), "Contract");
-    assertIncludes(sources.workplace, "hasExplicitOnsiteWorkplace");
-    assertIncludes(sources.shared, "hasExplicitOnsiteWorkplace");
+    const mislabelledJob = toEndpointJob({
+      id: "mislabelled",
+      title: "Endpoint Engineer",
+      company: "Audit Company",
+      workplace: "Remote",
+      fetchedAt: fixedAuditNow,
+      source: "Audit",
+      sourceUrl: "https://example.com/mislabelled",
+      attributionLabel: "Audit",
+      termsProfile: "public-api",
+      description: "This is not a remote or hybrid position."
+    });
+    assertEqual(mislabelledJob?.workplace, "On-site", "explicit onsite text must beat the source's label");
   });
 
   await run("FEAT-047", "Salary ranges are preserved or extracted from descriptions", () => {
@@ -387,11 +401,9 @@ export async function auditNormalizers({ run, sources }: AuditContext) {
     ]);
     assertEqual(selectedJobs.length, 1);
     assertEqual(selectedJobs[0]?.id, "direct");
-    assertIncludes(sources.refresh, "selectFeedJobs");
-    assertIncludes(sources.resultsPanel, "key={job.id}");
   });
 
-  await run("FEAT-050", "Stale filtering and result cap are enforced", () => {
+  await run("FEAT-050", "Stale filtering and result cap are enforced", async () => {
     assertEqual(
       isActiveJob(
         makeJob({
@@ -401,10 +413,38 @@ export async function auditNormalizers({ run, sources }: AuditContext) {
       ),
       false
     );
-    assertIncludes(sources.refresh, "JOB_MAX_RESULTS");
-    assertIncludes(sources.refresh, "defaultMaxJobs = 1000");
     assertIncludes(sources.workflow, 'JOB_MAX_RESULTS: "1500"');
-    assertIncludes(sources.refresh, "limitFeedJobs");
-    assertIncludes(sources.refresh, "staleAfter");
+
+    const refreshTitles = async (postings: ReturnType<typeof greenhousePosting>[], env: Record<string, string>) => {
+      const { feed } = await runRefresh({
+        env: {
+          JOB_PROVIDERS: "greenhouse",
+          JOB_GREENHOUSE_BOARDS: "audit",
+          JOB_GREENHOUSE_API_URL: "https://boards.test",
+          ...env
+        },
+        responses: { "https://boards.test": { jobs: postings } }
+      });
+      return feed.jobs.map((job) => job.title);
+    };
+    const capped = await refreshTitles(
+      [
+        greenhousePosting(1, "Oldest Endpoint Engineer", 3),
+        greenhousePosting(2, "Newest Endpoint Engineer", 1),
+        greenhousePosting(3, "Stale Endpoint Engineer", 46),
+        greenhousePosting(4, "Newer Endpoint Engineer", 2),
+        // Two copies of one role, as an aggregator would list it.
+        greenhousePosting(5, "Newest Endpoint Engineer", 1.5)
+      ],
+      { JOB_MAX_RESULTS: "2", JOB_STALE_DAYS: "45" }
+    );
+    assertEqual(capped.join(","), "Newest Endpoint Engineer,Newer Endpoint Engineer");
+    const uncapped = await refreshTitles(
+      [greenhousePosting(1, "Fresh Endpoint Engineer", 44), greenhousePosting(2, "Stale Endpoint Engineer", 46)],
+      { JOB_STALE_DAYS: "45" }
+    );
+    assertEqual(uncapped.join(","), "Fresh Endpoint Engineer", "stale jobs are dropped below the cap too");
+    const many = Array.from({ length: 1001 }, (_, index) => greenhousePosting(index + 1, `Endpoint Engineer ${index}`, 1));
+    assertEqual((await refreshTitles(many, {})).length, 1000, "default result cap");
   });
 }

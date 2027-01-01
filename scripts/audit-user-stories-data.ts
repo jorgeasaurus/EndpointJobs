@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -75,7 +75,6 @@ const context: AuditContext = {
   feed,
   filterFixtureJobs,
   jobCardMarkup,
-  results,
   run,
   sources
 };
@@ -93,35 +92,23 @@ await run("TRACKER-001", "Canonical story sheet has complete source evidence", a
     assertEqual(row["Implementation Status"], "Implemented from code");
     assertEqual(row["Test Status"], "Passed");
     assertTruthy(
-      row["Retest Status"].startsWith("Passed"),
+      row["Retest Status"]?.startsWith("Passed"),
       `${row.ID} retest status is not passed`
     );
 
-    for (const evidencePath of row["Source Evidence"].split(";").map((item) => item.trim())) {
+    for (const evidencePath of (row["Source Evidence"] ?? "").split(";").map((item) => item.trim())) {
       assertTruthy(existsSync(evidencePath), `${row.ID} evidence path missing: ${evidencePath}`);
     }
   });
 
-  const auditSource = [
-    sources.browserAudit,
-    sources.mapBrowserAudit,
-    sources.comparisonBrowserAudit,
-    sources.comparisonDataAudit,
-    sources.feedAudit,
-    sources.feedSafetyAudit,
-    sources.filterAudit,
-    sources.jobCardAudit,
-    sources.jobsApiAudit,
-    sources.jobsApiBrowserAudit,
-    sources.mapAudit,
-    sources.minimumSalaryAudit,
-    sources.normalizerAudit,
-    sources.providerAudit,
-    sources.seoAudit,
-    await readFile("scripts/audit-user-stories-data.ts", "utf8")
-  ].join("\n");
+  const auditFiles = readdirSync("scripts/audits")
+    .filter((name) => /-(?:audits|browser|data)\.(?:mjs|tsx?)$/.test(name))
+    .map((name) => `scripts/audits/${name}`);
+  const auditSource = await Promise.all(
+    ["scripts/audit-user-stories-browser.mjs", ...auditFiles].map((path) => readFile(path, "utf8"))
+  );
   const auditedIds = new Set(
-    [...auditSource.matchAll(/(?:run|audit)\("(FEAT-\d{3})"/g)].map((match) => match[1])
+    [...auditSource.join("\n").matchAll(/(?:run|audit)\("(FEAT-\d{3})"/g)].map((match) => match[1])
   );
   rows.forEach((row) => assertTruthy(auditedIds.has(row.ID), `${row.ID} has no executable audit`));
 });

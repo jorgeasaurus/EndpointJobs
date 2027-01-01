@@ -300,7 +300,7 @@ test("a city inside a region of the same name gets both fields", () => {
     ["New York, New York, United States", "US", "New York", "New York"],
     ["Washington, District of Columbia, United States", "US", "Washington", "District of Columbia"],
     ["Luzern, Luzern, Switzerland", "CH", "Luzern", "Luzern"]
-  ]) {
+  ] as const) {
     assert.deepEqual(address(location, country), {
       "@type": "PostalAddress",
       addressLocality,
@@ -339,8 +339,28 @@ test("a bare US city takes its state only from a pin for the same city", () => {
     ["Hawthorne", "US", "Los Angeles, CA"],
     ["Central US", "US", "United States"],
     ["Hyderabad, India", "IN", "Hyderabad, India"]
-  ]) {
+  ] as const) {
     assert.equal("addressRegion" in jobPostingAddress(location, country, label), false, location);
+  }
+});
+
+test("a pin that names no city gives no state to a location without words", () => {
+  for (const [location, label] of [["---", "TX"], ["()", "DC"]] as const) {
+    assert.deepEqual(jobPostingAddress(location, "US", label), {
+      "@type": "PostalAddress",
+      addressLocality: location,
+      addressCountry: "US"
+    });
+  }
+});
+
+test("U.SA is not a spelling of the country", () => {
+  for (const location of ["Austin, TX, U.SA", "Austin, TX, U.SA.", "U.SA"]) {
+    assert.deepEqual(jobPostingAddress(location, "US"), {
+      "@type": "PostalAddress",
+      addressLocality: location,
+      addressCountry: "US"
+    });
   }
 });
 

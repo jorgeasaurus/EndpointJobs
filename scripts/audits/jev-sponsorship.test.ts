@@ -9,6 +9,7 @@ import {
   type JevChoiceEvaluator
 } from "../job-refresh/jev-sponsorship";
 import { getSponsorshipClassificationDescription, toEndpointJob } from "../job-refresh/shared";
+import { itemAt } from "./item-at";
 
 const sourceUrl = "https://example.com/jobs/endpoint-engineer";
 
@@ -151,9 +152,9 @@ test("batch enrichment skips known jobs and accepts only JEV results", async () 
     attempted: 1, classified: 1, failed: 0
   });
   assert.equal(result.jobs[0], jobs[0]);
-  assert.equal(result.jobs[1].visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 1).visaSponsorship?.status, "case-by-case");
   assert.equal(result.jobs[2], jobs[2]);
-  assert.deepEqual(result.jobs[3].visaSponsorship, {
+  assert.deepEqual(itemAt(result.jobs, 3).visaSponsorship, {
     status: "available", evidence: "We provide visa sponsorship.", sourceUrl
   });
 });
@@ -168,7 +169,7 @@ test("deterministic promotions persist without a JEV evaluator", async () => {
     roleFamily: "Endpoint Engineering", seniority: "Mid", employmentType: "Full-time"
   } satisfies Job;
   const result = await enrichVisaSponsorshipWithJev([job], { evaluator: null });
-  assert.deepEqual(result.jobs[0].visaSponsorship, {
+  assert.deepEqual(itemAt(result.jobs, 0).visaSponsorship, {
     status: "unavailable", evidence: "We do not provide visa sponsorship.", sourceUrl
   });
   assert.equal(result.attempted, 0);
@@ -191,7 +192,7 @@ test("batch enrichment caps paid requests and reports eligible jobs left untouch
     attempted: 2, classified: 2, skipped: 1
   });
   assert.equal(result.jobs[2], jobs[2]);
-  assert.equal(result.jobs[2].visaSponsorship, undefined);
+  assert.equal(itemAt(result.jobs, 2).visaSponsorship, undefined);
 });
 
 test("batch enrichment excludes empty-passage jobs from the request budget", async () => {
@@ -218,8 +219,8 @@ test("batch enrichment excludes empty-passage jobs from the request budget", asy
   assert.deepEqual({ attempted: result.attempted, classified: result.classified, skipped: result.skipped }, {
     attempted: 1, classified: 1, skipped: 0
   });
-  assert.equal(result.jobs[0].visaSponsorship, undefined);
-  assert.equal(result.jobs[1].visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship, undefined);
+  assert.equal(itemAt(result.jobs, 1).visaSponsorship?.status, "case-by-case");
 });
 
 test("refresh hands JEV the full source description before display truncation", async () => {
@@ -238,9 +239,9 @@ test("refresh hands JEV the full source description before display truncation", 
       return { choice: "case-by-case:0", confidence: 0.95, model: "jev-test" };
     }
   });
-  assert.equal(result.jobs[0].visaSponsorship?.status, "case-by-case");
-  assert.equal(result.jobs[0].visaSponsorship?.sourceUrl, sourceUrl);
-  assert.match(result.jobs[0].visaSponsorship?.evidence ?? "", new RegExp(evidence));
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship?.status, "case-by-case");
+  assert.equal(itemAt(result.jobs, 0).visaSponsorship?.sourceUrl, sourceUrl);
+  assert.match(itemAt(result.jobs, 0).visaSponsorship?.evidence ?? "", new RegExp(evidence));
 });
 
 test("provider clones retain the hidden sponsorship description without serializing it", () => {
@@ -254,4 +255,56 @@ test("provider clones retain the hidden sponsorship description without serializ
   const cloned = { ...job, description: undefined };
   assert.equal(getSponsorshipClassificationDescription(cloned), rawDescription);
   assert.ok(!JSON.stringify(cloned).includes(rawDescription));
+});
+
+test("an unusable request cap falls back to the default and a large one is limited", async () => {
+  const job = toEndpointJob({
+    id: "unknown", title: "Endpoint Engineer", company: "Example", fetchedAt: new Date("2026-09-20"),
+    source: "Test", sourceUrl, attributionLabel: "Test", termsProfile: "public-api",
+    description: "Manage Intune. Immigration sponsorship depends on legal review."
+  });
+  assert.ok(job);
+  const jobs = Array.from({ length: 501 }, () => job);
+  for (const [maxRequests, attempted] of [[-1, 50], [2.5, 50], [Number.NaN, 50], [501, 500], [0, 0], [3, 3]] as const) {
+    const result = await enrichVisaSponsorshipWithJev(jobs, {
+      maxRequests,
+      evaluator: evaluator({ choice: "not_stated", confidence: 0.95 })
+    });
+    assert.equal(result.attempted, attempted, String(maxRequests));
+    assert.equal(result.skipped, jobs.length - attempted, String(maxRequests));
+  }
+});
+
+test("JEV answers are read by passage number and need a finite confidence", async () => {
+  const input = { description: "Immigration sponsorship depends on legal review.", sourceUrl };
+  const method = async (choice: string, confidence: number) =>
+    (await classifyVisaSponsorshipWithJev(input, { evaluator: evaluator({ choice, confidence }) })).method;
+  assert.equal(await method("available:0", 0.95), "jev");
+  assert.equal(await method("available:00", 0.95), "jev");
+  assert.equal(await method("available:01", 0.95), "not-stated");
+  assert.equal(await method("available:0", Number.POSITIVE_INFINITY), "not-stated");
+  assert.equal(await method("available:0", Number.NaN), "not-stated");
+});
+
+test("the JEV key is read from either name, and no key means no classification", async (t) => {
+  const job = toEndpointJob({
+    id: "unknown", title: "Endpoint Engineer", company: "Example", fetchedAt: new Date("2026-09-20"),
+    source: "Test", sourceUrl, attributionLabel: "Test", termsProfile: "public-api",
+    description: "Manage Intune. Immigration sponsorship depends on legal review."
+  });
+  assert.ok(job);
+  const originalEnv = { ...process.env };
+  t.after(() => { process.env = originalEnv; });
+  const send = t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 400 }));
+  t.mock.method(console, "warn", () => undefined);
+
+  const attempts = async (keys: Record<string, string>) => {
+    process.env = { ...originalEnv, TYPESAFE_API_KEY: "", TYPESAFE_AI_APIKEY: "", JOB_JEV_MAX_RETRIES: "0", ...keys };
+    const before = send.mock.callCount();
+    await enrichVisaSponsorshipWithJev([job]);
+    return send.mock.callCount() - before;
+  };
+  assert.equal(await attempts({}), 0);
+  assert.equal(await attempts({ TYPESAFE_API_KEY: "test-key" }), 1);
+  assert.equal(await attempts({ TYPESAFE_API_KEY: " ", TYPESAFE_AI_APIKEY: "test-key" }), 1);
 });

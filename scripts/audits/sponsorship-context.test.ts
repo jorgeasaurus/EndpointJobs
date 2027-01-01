@@ -119,3 +119,16 @@ test("complete conditional visa assistance assertion retains its legal-assistanc
     status: "not-stated"
   });
 });
+
+for (const description of [
+  "We offer visa sponsorship. ** However, this is limited to internal transfers.",
+  "Visa sponsorship is not available.\n\n** Unless you are an internal transfer.",
+  "We offer visa sponsorship.\n\n__ However, eligibility is limited.",
+  "We offer visa sponsorship.\n\n# # However, eligibility is limited.",
+  "We offer visa sponsorship. Not ** ** available for this role.",
+  "*__*For internal transfers only.\n\nWe offer visa sponsorship."
+]) {
+  test(`leftover markup does not hide a qualification: ${description}`, () => {
+    assert.deepEqual(classifyVisaSponsorship(description, sourceUrl), { status: "not-stated" });
+  });
+}

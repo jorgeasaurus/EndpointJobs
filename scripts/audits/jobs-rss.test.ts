@@ -37,6 +37,7 @@ import {
   sanitizeXmlText
 } from "../../src/lib/jobs-rss";
 import type { Job, JobsFeed } from "../../src/types/job";
+import { defined } from "./defined";
 
 const now = new Date("2026-10-04T12:00:00Z");
 const bundledFeed = bundledFeedData as JobsFeed;
@@ -208,7 +209,7 @@ test("H1: RSS syndicates only public-api and seed jobs, excludes attribution-req
   assert.equal(links.some((link) => link.includes("serpapi-excluded-7")), false);
   assert.equal(links.some((link) => link.includes("expired-4")), false);
 
-  const first = items[0];
+  const first = defined(items[0]);
   assert.match(String(first.description), /Source: Greenhouse \/ Northstar/);
   const second = items.find((item) => String(item.link).includes("intune-london-2"));
   assert.ok(second, "seed job must be included");
@@ -255,7 +256,7 @@ test("M4: item descriptions double-escape third-party HTML and format sections w
   const parsed = parser.parse(xml);
   const items = parsed.rss.channel.item as Array<Record<string, unknown>>;
 
-  const first = items[0];
+  const first = defined(items[0]);
   const firstDesc = String(first.description);
   assert.equal(first.title, "Staff macOS & Jamf Engineer — Northstar <IT> & Co");
   assert.equal(first.link, `${siteUrl}/jobs/jamf-remote-1`);
@@ -333,7 +334,7 @@ test("L1: pubDate is omitted when posted date is unknown or invalid, and emitted
   };
   const collection = queryRssJobs(invalidUpdatedFeed, new URLSearchParams(), now);
   assert.ok(collection.ok);
-  const fallbackXml = buildJobsRssXml(collection.body, { now });
+  const fallbackXml = buildJobsRssXml(collection, { now });
   assert.equal(XMLValidator.validate(fallbackXml), true);
   assert.equal(fallbackXml.includes("<pubDate>"), false);
   assert.match(fallbackXml, /<lastBuildDate>Sun, 04 Oct 2026 12:00:00 GMT<\/lastBuildDate>/);
@@ -590,6 +591,22 @@ test("describeAppliedFilters formats all filter facets cleanly", () => {
   ]);
 });
 
+test("RSS prints blank and padded listing fields as they were published", async () => {
+  const itemOf = async (overrides: Partial<Job>) => {
+    const feed = { ...bundledFeed, jobs: [makeJob("odd", overrides)] };
+    const xml = await createJobsRssResponse(feed, "https://endpointjobs.dev/feed.xml", now).text();
+    return xml.slice(xml.indexOf("<item>"), xml.indexOf("</item>"));
+  };
+  assert.match(await itemOf({ title: "" }), /<title> — Acme Corp<\/title>/);
+  assert.match(await itemOf({ company: " " }), /<title>Senior Endpoint Engineer<\/title>/);
+  assert.match(await itemOf({ employmentType: " " }), / · Type:  · Source: Greenhouse \/ Acme Corp/);
+  assert.doesNotMatch(await itemOf({ employmentType: "" }), /Type:/);
+});
+
+test("feed URLs leave out blank values and trim the rest", () => {
+  assert.equal(getRssFeedUrl({ tools: " Jamf ", q: "", location: " " }), `${siteUrl}/feed.xml?tools=Jamf`);
+});
+
 test("L2: board filter state maps cleanly to valid /feed.xml URLs and RssFeedLink labels are honest about account toggles and truncation", () => {
   assert.equal(getRssFeedPathForFilters(initialFilterState), "/feed.xml");
 
@@ -602,9 +619,9 @@ test("L2: board filter state maps cleanly to valid /feed.xml URLs and RssFeedLin
   const richFilters: FilterState = {
     query: `  ${"endpoint ".repeat(30)}  `,
     locationQuery: "  Austin  ",
-    selectedPlatforms: [platformOptions[0], platformOptions[1]],
-    selectedTools: [toolOptions[0], toolOptions[1]],
-    selectedMetroAreas: [metroAreaOptions[0], metroAreaOptions[1]],
+    selectedPlatforms: platformOptions.slice(0, 2),
+    selectedTools: toolOptions.slice(0, 2),
+    selectedMetroAreas: metroAreaOptions.slice(0, 2),
     workplace: "Hybrid",
     sponsorship: "available",
     salaryOnly: true,

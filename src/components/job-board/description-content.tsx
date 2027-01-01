@@ -1,34 +1,19 @@
 import type { DescriptionBlock } from "@/lib/job-description";
 
-function occurrenceKey(seen: Map<string, number>, value: string) {
-  const count = seen.get(value) ?? 0;
-  seen.set(value, count + 1);
-  return count === 0 ? value : `${value}#${count}`;
-}
-
+/** A description never changes on the page, so each block's position is its key. */
 export function DescriptionContent({ blocks }: { blocks: readonly DescriptionBlock[] }) {
-  const blockKeys = new Map<string, number>();
-
-  return blocks.map((block) => {
-    if (block.type === "list") {
-      const itemKeys = new Map<string, number>();
-      return (
-        <ul className="description-list" key={occurrenceKey(blockKeys, `list:${block.items.join("\u0001")}`)}>
-          {block.items.map((item) => (
-            <li key={occurrenceKey(itemKeys, item)}>{item}</li>
-          ))}
-        </ul>
-      );
+  return blocks.map((block, index) => {
+    switch (block.type) {
+      case "list":
+        return (
+          <ul className="description-list" key={index}>
+            {block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}
+          </ul>
+        );
+      case "heading":
+        return <h3 className="description-heading" key={index}>{block.text}</h3>;
+      case "paragraph":
+        return <p key={index}>{block.text}</p>;
     }
-
-    if (block.type === "heading") {
-      return (
-        <h3 className="description-heading" key={occurrenceKey(blockKeys, `h:${block.text}`)}>
-          {block.text}
-        </h3>
-      );
-    }
-
-    return <p key={occurrenceKey(blockKeys, `p:${block.text}`)}>{block.text}</p>;
   });
 }

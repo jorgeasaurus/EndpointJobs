@@ -6,8 +6,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
-  const home = new URL("/", request.url);
-  if (!isSupabaseConfigured()) return NextResponse.redirect(home);
+  if (!isSupabaseConfigured()) return NextResponse.redirect(new URL("/", request.url));
 
   const supabase = await createClient();
   const redirectTo = await handleAuthCallback({
@@ -29,9 +28,8 @@ export async function GET(request: Request) {
         },
         updateEmail: async (id, email) => {
           const { data, error } = await supabase.from("profiles").update({ email }).eq("id", id).select("id");
-          if (error) return { error };
-          if (!data?.length) return { error: new Error("profile email was not updated") };
-          return { error: null };
+          const isUpdated = Array.isArray(data) && data.length > 0;
+          return { error: error ?? (isUpdated ? null : new Error("profile email was not updated")) };
         }
       }),
     signOutLocal: () => supabase.auth.signOut({ scope: "local" })

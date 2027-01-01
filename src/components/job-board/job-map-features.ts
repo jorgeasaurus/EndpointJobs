@@ -1,44 +1,20 @@
 import type { Feature, FeatureCollection, Point } from "geojson";
-import type { LngLatBoundsLike, MapGeoJSONFeature } from "maplibre-gl";
-import type {
-  MapLayerMouseEvent,
-  MapLayerTouchEvent,
-  MapRef
-} from "react-map-gl/maplibre";
+import type { LngLatBoundsLike } from "maplibre-gl";
+import type { MapLayerMouseEvent, MapLayerTouchEvent, MapRef } from "react-map-gl/maplibre";
 
 import type { JobMapPoint } from "@/lib/job-map";
 
-import {
-  clusterLayerId,
-  defaultCenter,
-  interactiveLayerIds,
-  unclusteredLayerId
-} from "./job-map-config";
+import { interactiveLayerIds } from "./job-map-config";
 
-export type JobFeatureProperties = {
-  applyUrl: string;
-  company: string;
+const previewFields = ["applyUrl", "company", "location", "salary", "title"] as const;
+
+type JobPreview = Record<(typeof previewFields)[number], string> & { id: string };
+
+type JobFeatureProperties = Omit<JobPreview, "id"> & {
   hasSalary: boolean;
-  jobId: string;
-  location: string;
-  latitude?: number;
-  longitude?: number;
+  latitude: number;
+  longitude: number;
   pointId: string;
-  salary: string;
-  source: string;
-  title: string;
-};
-
-export type JobFeature = Feature<Point, JobFeatureProperties>;
-
-export type JobPreview = {
-  applyUrl: string;
-  company: string;
-  id: string;
-  location: string;
-  salary: string;
-  source: string;
-  title: string;
 };
 
 export type ActivePopup = {
@@ -51,51 +27,52 @@ export type ActivePopup = {
   type: "cluster" | "job";
 };
 
-export function buildFeatureCollection(
-  points: JobMapPoint[]
-): FeatureCollection<Point, JobFeatureProperties> {
-  return {
-    type: "FeatureCollection",
-    features: points.map((point): JobFeature => {
-      const job = point.job;
-
-      return {
-        type: "Feature",
-        geometry: {
-          coordinates: [point.longitude, point.latitude],
-          type: "Point"
-        },
-        properties: {
-          applyUrl: job.applyUrl ?? "",
-          company: job.company,
-          hasSalary: Boolean(job.salary),
-          jobId: job.id,
-          location: point.label,
-          latitude: point.latitude,
-          longitude: point.longitude,
-          pointId: point.id,
-          salary: job.salary?.label ?? "Salary not listed",
-          source: job.attributionLabel,
-          title: job.title
-        }
-      };
-    })
-  };
-}
-
 export type PopupSelection = {
   popup: ActivePopup;
   points: JobMapPoint[];
 };
 
+function previewFor({ id, job, label }: JobMapPoint): JobPreview {
+  return {
+    applyUrl: job.applyUrl ?? "",
+    company: job.company,
+    id,
+    location: label,
+    salary: job.salary?.label || "Salary not listed",
+    title: job.title
+  };
+}
+
+export function buildFeatureCollection(points: JobMapPoint[]): FeatureCollection<Point, JobFeatureProperties> {
+  return {
+    type: "FeatureCollection",
+    features: points.map((point) => {
+      const { id: pointId, ...preview } = previewFor(point);
+      const { latitude, longitude } = point;
+      return {
+        type: "Feature",
+        geometry: { coordinates: [longitude, latitude], type: "Point" },
+        properties: { ...preview, hasSalary: Boolean(point.job.salary), latitude, longitude, pointId }
+      };
+    })
+  };
+}
+
+/** The selected popup, unless its jobs no longer match the points on the map. */
 export function getVisiblePopup(selection: PopupSelection | null, points: JobMapPoint[]) {
   if (!selection || selection.points !== points || selection.popup.jobs.length === 0) return null;
-  return selection.popup.jobs.every((job) => {
-    const point = findCurrentPoint(job.id, points);
-    return point !== undefined && popupJobMatchesCurrentPoint(selection.popup, job, point);
-  })
-    ? selection.popup
-    : null;
+  const { popup } = selection;
+  return popup.jobs.every((job) => matchesCurrentPoint(popup, job, points)) ? popup : null;
+}
+
+function matchesCurrentPoint(popup: ActivePopup, job: JobPreview, points: JobMapPoint[]) {
+  const point = points.find(({ id }) => id === job.id) ?? points.find((candidate) => candidate.job.id === job.id);
+  if (!point) return false;
+  const current = previewFor(point);
+  if (previewFields.some((field) => job[field] !== current[field])) return false;
+  return popup.type === "cluster" || (
+    popup.latitude === point.latitude && popup.longitude === point.longitude && popup.label === point.label
+  );
 }
 
 export function selectHoveredPopup(
@@ -103,196 +80,73 @@ export function selectHoveredPopup(
   popup: ActivePopup,
   points: JobMapPoint[]
 ): PopupSelection {
-  return current?.popup.key === popup.key && getVisiblePopup(current, points)
-    ? current
-    : { popup, points };
+  return current?.popup.key === popup.key && getVisiblePopup(current, points) ? current : { popup, points };
 }
 
-export function getInteractiveFeature(features: MapGeoJSONFeature[] | undefined) {
-  return features?.find(
-    (feature) => feature.layer.id === clusterLayerId || feature.layer.id === unclusteredLayerId
-  );
+/** The cluster or job under the pointer. Touch events can arrive without features, so those query the map. */
+export function getEventFeature({ features, point, target }: MapLayerMouseEvent | MapLayerTouchEvent) {
+  return features?.[0] ?? target.queryRenderedFeatures(point, { layers: interactiveLayerIds })[0];
 }
 
-export function getEventFeature(event: MapLayerMouseEvent | MapLayerTouchEvent) {
-  return (
-    getInteractiveFeature(event.features) ??
-    getInteractiveFeature(
-      event.target.queryRenderedFeatures(event.point, {
-        layers: interactiveLayerIds
-      })
-    )
-  );
-}
-
-export function buildJobPopup(feature: Feature | MapGeoJSONFeature): ActivePopup | undefined {
+export function buildJobPopup(feature: Feature): ActivePopup | undefined {
   const preview = readJobPreview(feature);
-  const sourceLatitude = getNumericProperty(feature, "latitude");
-  const sourceLongitude = getNumericProperty(feature, "longitude");
-  // Rendered tile geometry is quantized; preserve source precision for snapshot validation.
-  const coordinates = sourceLatitude !== undefined && sourceLongitude !== undefined
-    ? [sourceLongitude, sourceLatitude]
-    : getFeatureCoordinates(feature);
-
-  if (!preview || !coordinates) {
-    return undefined;
-  }
-
-  const [longitude, latitude] = coordinates;
-
+  const tileCoordinates = getFeatureCoordinates(feature);
+  if (!preview || !tileCoordinates) return undefined;
   return {
     count: 1,
     jobs: [preview],
     key: `job:${preview.id}`,
     label: preview.location,
-    latitude,
-    longitude,
+    // Rendered tile geometry is quantized; preserve source precision for snapshot validation.
+    latitude: getNumericProperty(feature, "latitude") ?? tileCoordinates[1],
+    longitude: getNumericProperty(feature, "longitude") ?? tileCoordinates[0],
     type: "job"
   };
 }
 
-export function readJobPreview(feature: Feature | MapGeoJSONFeature): JobPreview | undefined {
-  const properties = getJobFeatureProperties(feature);
-
-  if (!properties) {
-    return undefined;
-  }
-
+export function readJobPreview(feature: Feature): JobPreview | undefined {
+  const text = (key: string) => {
+    const value: unknown = feature.properties?.[key];
+    return typeof value === "string" ? value : "";
+  };
+  const id = text("pointId") || text("jobId");
+  const title = text("title");
+  const company = text("company");
+  if (!id || !title || !company) return undefined;
   return {
-    applyUrl: properties.applyUrl,
-    company: properties.company,
-    id: properties.pointId || properties.jobId,
-    location: properties.location || "Mapped job",
-    salary: properties.salary || "Salary not listed",
-    source: properties.source,
-    title: properties.title
+    applyUrl: text("applyUrl"),
+    company,
+    id,
+    location: text("location") || "Mapped job",
+    salary: text("salary") || "Salary not listed",
+    title
   };
 }
 
-export function getFeatureCoordinates(feature: Feature | MapGeoJSONFeature): [number, number] | undefined {
-  if (feature.geometry.type !== "Point") {
-    return undefined;
-  }
-
-  const [longitude, latitude] = feature.geometry.coordinates;
-
-  if (typeof longitude !== "number" || typeof latitude !== "number") {
-    return undefined;
-  }
-
-  return [longitude, latitude];
+export function getFeatureCoordinates({ geometry }: Feature): [number, number] | undefined {
+  if (geometry.type !== "Point") return undefined;
+  const [longitude, latitude] = geometry.coordinates;
+  return longitude === undefined || latitude === undefined ? undefined : [longitude, latitude];
 }
 
-export function getNumericProperty(feature: Pick<Feature, "properties">, key: string) {
-  const value = feature.properties?.[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+export function getNumericProperty(feature: Feature, key: string) {
+  const value: unknown = feature.properties?.[key];
+  return typeof value === "number" ? value : undefined;
 }
 
-export function getClusterLabel(count: number, jobs: JobPreview[]) {
-  const firstLocation = jobs[0]?.location;
-
-  if (!firstLocation) {
-    return `${count} jobs in this area`;
-  }
-
-  return `${count} jobs near ${firstLocation}`;
-}
-
-export function getBestRenderedFocus(map: MapRef): [number, number] | undefined {
-  const features = map.queryRenderedFeatures({
-    layers: interactiveLayerIds
-  });
-  let bestFeature: MapGeoJSONFeature | undefined;
-  let bestScore = 0;
-
-  for (const feature of features) {
-    const pointCount = getNumericProperty(feature, "point_count") ?? 1;
-
-    if (pointCount > bestScore) {
-      bestFeature = feature;
-      bestScore = pointCount;
-    }
-  }
-
-  return bestFeature ? getFeatureCoordinates(bestFeature) : undefined;
+/** The largest cluster on screen, so zooming in heads for the most jobs. */
+export function getBestRenderedFocus(map: MapRef) {
+  const jobCount = (feature: Feature) => getNumericProperty(feature, "point_count") ?? 1;
+  const [largest] = map.queryRenderedFeatures({ layers: interactiveLayerIds })
+    .sort((first, second) => jobCount(second) - jobCount(first));
+  return largest && getFeatureCoordinates(largest);
 }
 
 export function getJobBounds(points: JobMapPoint[]): LngLatBoundsLike {
   const longitudes = points.map((point) => point.longitude);
   const latitudes = points.map((point) => point.latitude);
-  const west = Math.min(...longitudes);
-  const east = Math.max(...longitudes);
-  const south = Math.min(...latitudes);
-  const north = Math.max(...latitudes);
-
   return [
-    [west, south],
-    [east, north]
+    [Math.min(...longitudes), Math.min(...latitudes)],
+    [Math.max(...longitudes), Math.max(...latitudes)]
   ];
-}
-
-export function getJobFocusCoordinate(points: JobMapPoint[]): [number, number] {
-  const point = points[Math.floor(points.length / 2)] ?? points[0];
-  return point ? [point.longitude, point.latitude] : defaultCenter;
-}
-
-export function getFitPadding() {
-  if (typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches) {
-    return {
-      bottom: 72,
-      left: 42,
-      right: 42,
-      top: 34
-    };
-  }
-
-  return {
-    bottom: 74,
-    left: 54,
-    right: 54,
-    top: 50
-  };
-}
-
-function findCurrentPoint(previewId: string, points: JobMapPoint[]) {
-  return (
-    points.find((point) => point.id === previewId) ??
-    points.find((point) => point.job.id === previewId)
-  );
-}
-
-function popupJobMatchesCurrentPoint(popup: ActivePopup, job: JobPreview, point: JobMapPoint) {
-  return (
-    job.title === point.job.title &&
-    job.company === point.job.company &&
-    job.salary === (point.job.salary?.label || "Salary not listed") &&
-    job.location === point.label &&
-    job.applyUrl === (point.job.applyUrl ?? "") &&
-    (popup.type !== "job" ||
-      (popup.latitude === point.latitude &&
-        popup.longitude === point.longitude &&
-        popup.label === point.label))
-  );
-}
-
-function getJobFeatureProperties(
-  feature: Feature | MapGeoJSONFeature
-): JobFeatureProperties | undefined {
-  const properties = feature.properties as Partial<JobFeatureProperties> | undefined;
-
-  if (!properties?.title || !properties.company || !(properties.pointId || properties.jobId)) {
-    return undefined;
-  }
-
-  return {
-    applyUrl: properties.applyUrl ?? "",
-    company: properties.company,
-    hasSalary: Boolean(properties.hasSalary),
-    jobId: properties.jobId ?? "",
-    location: properties.location ?? "",
-    pointId: properties.pointId ?? "",
-    salary: properties.salary ?? "",
-    source: properties.source ?? "",
-    title: properties.title
-  };
 }

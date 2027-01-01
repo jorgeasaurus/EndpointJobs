@@ -5,7 +5,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { isKnownCrawler } from "@/lib/known-crawler";
 
-export type ApplyPlacement = "board" | "map" | "comparison" | "job-header" | "job-sidebar";
+type ApplyPlacement = "board" | "map" | "comparison" | "job-header" | "job-sidebar";
 
 /** Outbound application link that counts clicks as an "Apply" event in Vercel Analytics. */
 export function ApplyLink({

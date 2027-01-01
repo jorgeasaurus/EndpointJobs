@@ -2,222 +2,163 @@ import { foldTokens, normalizeTokens } from "@/lib/text";
 import { getJobWorkplace } from "@/lib/workplace";
 import type { Job } from "@/types/job";
 
-export const metroAreaOptions = [
-  "Asunción, Paraguay",
-  "Atlanta, GA",
-  "Austin, TX",
-  "Baltimore, MD",
-  "Barcelona, Spain",
-  "Berlin, Germany",
-  "Bilbao, Spain",
-  "Bogotá, Colombia",
-  "Boston, MA",
-  "Buenos Aires, Argentina",
-  "Charlotte, NC",
-  "Chicago, IL",
-  "Columbus, OH",
-  "Dallas, TX",
-  "Denver, CO",
-  "Detroit, MI",
-  "Frankfurt, Germany",
-  "Guadalajara, Mexico",
-  "Guatemala City, Guatemala",
-  "Guayaquil, Ecuador",
-  "Houston, TX",
-  "Indianapolis, IN",
-  "Jersey City, NJ",
-  "Kansas City, MO",
-  "Kingston, Jamaica",
-  "La Paz, Bolivia",
-  "Lima, Peru",
-  "London, UK",
-  "Los Angeles, CA",
-  "Madrid, Spain",
-  "Málaga, Spain",
-  "Managua, Nicaragua",
-  "Maryland",
-  "Medellín, Colombia",
-  "Mexico City, Mexico",
-  "Miami, FL",
-  "Milan, Italy",
-  "Milwaukee, WI",
-  "Monterrey, Mexico",
-  "Montevideo, Uruguay",
-  "Munich, Germany",
-  "Nashville, TN",
-  "New York, NY",
-  "Northern Virginia",
-  "Palma, Spain",
-  "Panama City, Panama",
-  "Paris, France",
-  "Philadelphia, PA",
-  "Phoenix, AZ",
-  "Portland, OR",
-  "Quito, Ecuador",
-  "Raleigh-Durham, NC",
-  "Rio de Janeiro, Brazil",
-  "San Diego, CA",
-  "San Francisco, CA",
-  "San Jose, CA",
-  "San José, Costa Rica",
-  "San Juan, Puerto Rico",
-  "San Salvador, El Salvador",
-  "Santa Cruz, Bolivia",
-  "Santo Domingo, Dominican Republic",
-  "Santiago, Chile",
-  "São Paulo, Brazil",
-  "Seattle, WA",
-  "Seville, Spain",
-  "Tegucigalpa, Honduras",
-  "Valencia, Spain",
-  "Washington, DC",
-  "Zaragoza, Spain",
-  "Zurich, Switzerland"
-] as const;
-
-export type MetroAreaFilter = (typeof metroAreaOptions)[number];
-
-const metroAreaKeywordSets: Record<MetroAreaFilter, readonly string[]> = {
-  "Atlanta, GA": ["atlanta", "georgia us"],
-  "Austin, TX": ["austin", "bastrop tx", "bastrop bastrop", "tarrytown travis"],
-  "Baltimore, MD": ["baltimore", "cockeysville"],
-  "Boston, MA": ["boston", "east boston", "watertown ma"],
-  "Charlotte, NC": ["charlotte", "davidson mecklenburg"],
-  "Chicago, IL": ["chicago", "oak brook", "schiller park", "bartlett dupage", "morton grove", "illinois us"],
-  "Columbus, OH": ["columbus", "grandview heights", "marysville union county", "ohio united states"],
-  "Dallas, TX": ["dallas", "plano", "highland park dallas", "irving dallas"],
-  "Denver, CO": ["denver", "westminster", "fort collins", "jacks cabin gunnison"],
-  "Detroit, MI": ["detroit"],
-  "Houston, TX": ["houston", "texas city", "galveston county"],
-  "Indianapolis, IN": ["indianapolis", "zionsville boone"],
-  "Jersey City, NJ": ["jersey city", "five corners", "paramus", "princeton", "berkeley heights", "union county", "new jersey us", "morristown morris"],
-  "Kansas City, MO": ["kansas city", "overland park", "saint martins", "missouri us"],
-  "Los Angeles, CA": ["los angeles", "culver city", "beverly hills", "huntington orange county", "hawthorne ca", "hawthorne los angeles", "pico heights", "textile finance", "claremont los angeles", "el segundo"],
-  Maryland: ["annapolis junction", "odenton", "usa md", "anne arundel", "savage", "bethesda", "rockville md"],
-  "Miami, FL": ["miami"],
-  "Milwaukee, WI": ["milwaukee", "saint francis milwaukee", "butler waukesha"],
-  "Nashville, TN": ["nashville"],
-  "New York, NY": ["nyc", "new york", "new york city", "grand central", "manhattan", "brooklyn", "flatbush"],
-  "Northern Virginia": ["northern virginia", "fairfax county", "springfield", "vienna", "sterling", "fort belvoir", "stafford county", "brooke stafford", "alexandria city", "chantilly fairfax", "rosslyn arlington", "clifton fairfax", "arlington"],
-  "Philadelphia, PA": ["philadelphia", "elkins park", "william penn annex", "southeastern chester"],
-  "Phoenix, AZ": ["phoenix", "tempe maricopa"],
-  "Portland, OR": ["portland"],
-  "Raleigh-Durham, NC": ["raleigh", "durham", "morrisville wake"],
-  "San Diego, CA": ["san diego"],
-  "San Francisco, CA": ["san francisco"],
-  "San Jose, CA": ["san jose", "campbell", "santa clara county", "sunnyvale"],
-  "Seattle, WA": ["seattle", "bellevue", "redmond", "king county", "greater seattle area"],
-  "Washington, DC": ["washington d c", "washington dc", "usa dc washington", "mount rainier", "triangle prince william"],
-  "Barcelona, Spain": ["barcelona"],
-  "Berlin, Germany": ["berlin"],
-  "Bilbao, Spain": ["bilbao"],
-  "Bogotá, Colombia": ["bogota", "bogotá", "bogota dc", "bogotá dc", "bogota colombia", "bogotá colombia"],
-  "Buenos Aires, Argentina": ["buenos aires argentina", "caba", "capital federal"],
-  "Frankfurt, Germany": ["frankfurt", "frankfurt am main"],
-  "Guadalajara, Mexico": ["guadalajara"],
-  "Guatemala City, Guatemala": ["guatemala city", "ciudad de guatemala"],
-  "Guayaquil, Ecuador": ["guayaquil", "guayaquil ecuador"],
-  "Kingston, Jamaica": ["kingston jamaica", "kingston jm"],
-  "La Paz, Bolivia": ["la paz bolivia", "la paz bo", "nuestra senora de la paz"],
-  "Lima, Peru": ["lima peru", "lima perú", "lima pe"],
-  "London, UK": ["london", "england united kingdom"],
-  "Madrid, Spain": ["madrid"],
-  "Málaga, Spain": ["malaga", "málaga"],
-  "Managua, Nicaragua": ["managua"],
-  "Medellín, Colombia": ["medellin", "medellín"],
-  "Mexico City, Mexico": [
-    "mexico city",
-    "cdmx",
-    "ciudad de mexico",
-    "ciudad de méxico",
-    "mexico df"
-  ],
-  "Milan, Italy": ["milan", "milano"],
-  "Monterrey, Mexico": ["monterrey"],
-  "Montevideo, Uruguay": ["montevideo", "montevideo uruguay"],
-  "Munich, Germany": ["munich", "munchen", "muenchen", "münchen"],
-  "Palma, Spain": ["palma de mallorca", "palma mallorca", "palma spain", "palma es"],
-  "Panama City, Panama": ["panama city panama", "ciudad de panama", "ciudad de panamá"],
-  "Quito, Ecuador": ["quito", "quito ecuador"],
-  "Paris, France": ["paris", "ile de france", "île de france", "hauts de seine"],
-  "Rio de Janeiro, Brazil": ["rio de janeiro"],
-  "San José, Costa Rica": ["san jose costa rica", "san josé costa rica", "san jose cr"],
-  "San Juan, Puerto Rico": ["san juan puerto rico", "san juan pr"],
-  "San Salvador, El Salvador": ["san salvador"],
-  "Santa Cruz, Bolivia": ["santa cruz bolivia", "santa cruz de la sierra", "santa cruz bo"],
-  "Santo Domingo, Dominican Republic": [
-    "santo domingo dominican republic",
-    "santo domingo do",
-    "santo domingo dr",
-    "santo domingo"
-  ],
-  "Santiago, Chile": ["santiago chile", "santiago de chile"],
-  "São Paulo, Brazil": ["sao paulo", "são paulo"],
-  "Asunción, Paraguay": ["asuncion", "asunción", "asuncion paraguay"],
-  "Seville, Spain": ["sevilla", "seville"],
-  "Tegucigalpa, Honduras": ["tegucigalpa"],
-  "Valencia, Spain": ["valencia", "comunitat valenciana", "comunidad valenciana"],
-  "Zaragoza, Spain": ["zaragoza"],
-  "Zurich, Switzerland": ["zurich", "zürich", "fehraltorf", "uitikon", "dietikon", "horgen"]
+type MetroArea = {
+  label: string;
+  /** Folded words that place a job here, in the filter and on the map. */
+  keywords: readonly string[];
+  /** Words too loose for a map pin. */
+  filterOnly?: readonly string[];
+  excludes?: readonly string[];
 };
 
-const metroAreaExcludeKeywordSets: Partial<Record<MetroAreaFilter, readonly string[]>> = {
-  "San Jose, CA": ["costa rica", "san jose cr"],
-  "Santo Domingo, Dominican Republic": ["santo domingo pueblo"],
-  "Valencia, Spain": ["valencia ca", "valencia california"]
-};
+const metroAreas = [
+  { label: "Asunción, Paraguay", keywords: ["asuncion"] },
+  { label: "Atlanta, GA", keywords: ["atlanta", "georgia us"] },
+  { label: "Austin, TX", keywords: ["austin", "bastrop tx", "bastrop bastrop", "tarrytown travis"] },
+  { label: "Baltimore, MD", keywords: ["baltimore", "cockeysville"] },
+  { label: "Barcelona, Spain", keywords: ["barcelona"] },
+  { label: "Berlin, Germany", keywords: ["berlin"] },
+  { label: "Bilbao, Spain", keywords: ["bilbao"] },
+  { label: "Bogotá, Colombia", keywords: ["bogota"] },
+  { label: "Boston, MA", keywords: ["boston", "watertown ma"] },
+  { label: "Buenos Aires, Argentina", keywords: ["buenos aires argentina", "caba", "capital federal"] },
+  { label: "Charlotte, NC", keywords: ["charlotte", "davidson mecklenburg"] },
+  {
+    label: "Chicago, IL",
+    keywords: ["chicago", "oak brook", "schiller park", "bartlett dupage", "morton grove", "illinois us"]
+  },
+  {
+    label: "Columbus, OH",
+    keywords: ["columbus", "grandview heights", "marysville union county", "ohio united states"]
+  },
+  { label: "Dallas, TX", keywords: ["dallas", "plano"] },
+  { label: "Denver, CO", keywords: ["denver", "westminster", "fort collins", "jacks cabin gunnison"] },
+  { label: "Detroit, MI", keywords: ["detroit"] },
+  { label: "Frankfurt, Germany", keywords: ["frankfurt"] },
+  { label: "Guadalajara, Mexico", keywords: ["guadalajara"] },
+  { label: "Guatemala City, Guatemala", keywords: ["guatemala city", "ciudad de guatemala"] },
+  { label: "Guayaquil, Ecuador", keywords: ["guayaquil"] },
+  { label: "Houston, TX", keywords: ["houston", "texas city", "galveston county"] },
+  { label: "Indianapolis, IN", keywords: ["indianapolis", "zionsville boone"] },
+  {
+    label: "Jersey City, NJ",
+    keywords: [
+      "jersey city", "five corners", "paramus", "princeton", "berkeley heights", "union county", "new jersey us",
+      "morristown morris"
+    ]
+  },
+  { label: "Kansas City, MO", keywords: ["kansas city", "overland park", "saint martins", "missouri us"] },
+  { label: "Kingston, Jamaica", keywords: ["kingston jamaica", "kingston jm"] },
+  { label: "La Paz, Bolivia", keywords: ["la paz bolivia", "la paz bo"], filterOnly: ["nuestra senora de la paz"] },
+  { label: "Lima, Peru", keywords: ["lima peru", "lima pe"] },
+  { label: "London, UK", keywords: ["london", "england united kingdom"] },
+  {
+    label: "Los Angeles, CA",
+    keywords: [
+      "los angeles", "culver city", "beverly hills", "huntington orange county", "hawthorne ca", "pico heights",
+      "textile finance", "el segundo"
+    ]
+  },
+  { label: "Madrid, Spain", keywords: ["madrid"] },
+  { label: "Málaga, Spain", keywords: ["malaga"] },
+  { label: "Managua, Nicaragua", keywords: ["managua"] },
+  {
+    label: "Maryland",
+    keywords: ["annapolis junction", "odenton", "usa md", "anne arundel", "savage", "bethesda", "rockville md"]
+  },
+  { label: "Medellín, Colombia", keywords: ["medellin"] },
+  { label: "Mexico City, Mexico", keywords: ["mexico city", "cdmx", "ciudad de mexico", "mexico df"] },
+  { label: "Miami, FL", keywords: ["miami"] },
+  { label: "Milan, Italy", keywords: ["milan", "milano"] },
+  { label: "Milwaukee, WI", keywords: ["milwaukee", "butler waukesha"] },
+  { label: "Monterrey, Mexico", keywords: ["monterrey"] },
+  { label: "Montevideo, Uruguay", keywords: ["montevideo"] },
+  { label: "Munich, Germany", keywords: ["munich", "munchen", "muenchen"] },
+  { label: "Nashville, TN", keywords: ["nashville"] },
+  {
+    label: "New York, NY",
+    keywords: ["nyc", "grand central", "manhattan", "brooklyn", "flatbush"],
+    filterOnly: ["new york"]
+  },
+  {
+    label: "Northern Virginia",
+    keywords: [
+      "fairfax county", "springfield", "vienna", "sterling", "fort belvoir", "stafford county", "brooke stafford",
+      "alexandria city", "chantilly fairfax", "clifton fairfax"
+    ],
+    filterOnly: ["northern virginia", "arlington"]
+  },
+  { label: "Palma, Spain", keywords: ["palma de mallorca", "palma mallorca", "palma spain", "palma es"] },
+  { label: "Panama City, Panama", keywords: ["panama city panama", "ciudad de panama"] },
+  { label: "Paris, France", keywords: ["paris", "ile de france", "hauts de seine"] },
+  {
+    label: "Philadelphia, PA",
+    keywords: ["philadelphia", "elkins park", "william penn annex", "southeastern chester"]
+  },
+  { label: "Phoenix, AZ", keywords: ["phoenix", "tempe maricopa"] },
+  { label: "Portland, OR", keywords: ["portland"] },
+  { label: "Quito, Ecuador", keywords: ["quito"] },
+  { label: "Raleigh-Durham, NC", keywords: ["durham", "morrisville wake"], filterOnly: ["raleigh"] },
+  { label: "Rio de Janeiro, Brazil", keywords: ["rio de janeiro"] },
+  { label: "San Diego, CA", keywords: ["san diego"] },
+  { label: "San Francisco, CA", keywords: ["san francisco"] },
+  {
+    label: "San Jose, CA",
+    keywords: ["san jose", "campbell", "santa clara county", "sunnyvale"],
+    excludes: ["costa rica", "san jose cr"]
+  },
+  { label: "San José, Costa Rica", keywords: ["san jose costa rica", "san jose cr"] },
+  { label: "San Juan, Puerto Rico", keywords: ["san juan puerto rico", "san juan pr"] },
+  { label: "San Salvador, El Salvador", keywords: ["san salvador"] },
+  { label: "Santa Cruz, Bolivia", keywords: ["santa cruz bolivia", "santa cruz de la sierra", "santa cruz bo"] },
+  { label: "Santo Domingo, Dominican Republic", keywords: ["santo domingo"], excludes: ["santo domingo pueblo"] },
+  { label: "Santiago, Chile", keywords: ["santiago chile", "santiago de chile"] },
+  { label: "São Paulo, Brazil", keywords: ["sao paulo"] },
+  { label: "Seattle, WA", keywords: ["seattle", "bellevue", "king county"], filterOnly: ["redmond"] },
+  { label: "Seville, Spain", keywords: ["sevilla", "seville"] },
+  { label: "Tegucigalpa, Honduras", keywords: ["tegucigalpa"] },
+  {
+    label: "Valencia, Spain",
+    keywords: [],
+    filterOnly: ["valencia", "comunitat valenciana", "comunidad valenciana"],
+    excludes: ["valencia ca", "valencia california"]
+  },
+  {
+    label: "Washington, DC",
+    keywords: ["washington d c", "washington dc", "usa dc washington", "mount rainier", "triangle prince william"]
+  },
+  { label: "Zaragoza, Spain", keywords: ["zaragoza"] },
+  { label: "Zurich, Switzerland", keywords: ["zurich", "fehraltorf", "uitikon", "dietikon", "horgen"] }
+] as const satisfies readonly MetroArea[];
 
-const metroMatchers = new Map(
-  metroAreaOptions.map((value) => [value, {
-    keywords: metroAreaKeywordSets[value].map(foldTokens),
-    excludes: (metroAreaExcludeKeywordSets[value] ?? []).map(foldTokens)
-  }])
-);
+export type MetroAreaFilter = (typeof metroAreas)[number]["label"];
 
-function buildLocationHaystack(job: Job) {
-  return `${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`;
-}
+export const metroAreaOptions: readonly MetroAreaFilter[] = metroAreas.map(({ label }) => label);
 
-type PreparedMetroLocation = {
-  foldedHaystack: string;
-  accentedSanJoseWithoutCalifornia: boolean;
-};
+const metroAreasByLabel: ReadonlyMap<string, MetroArea> = new Map(metroAreas.map((area) => [area.label, area]));
 
-function prepareMetroLocation(job: Job): PreparedMetroLocation {
-  const raw = buildLocationHaystack(job);
-  const foldedHaystack = ` ${foldTokens(raw)} `;
-  const unfoldedHaystack = ` ${normalizeTokens(raw)} `;
-
-  return {
-    foldedHaystack,
-    accentedSanJoseWithoutCalifornia: unfoldedHaystack.includes(" san josé ")
-      && !foldedHaystack.includes(" ca ")
-      && !foldedHaystack.includes(" california ")
-  };
-}
-
-function matchesPreparedMetro(prepared: PreparedMetroLocation, value: MetroAreaFilter) {
-  const matcher = metroMatchers.get(value);
-  if (!matcher) return false;
-  if (value === "San Jose, CA" && prepared.accentedSanJoseWithoutCalifornia) return false;
-
-  const containsKeyword = (keyword: string) => Boolean(keyword) && prepared.foldedHaystack.includes(` ${keyword} `);
-  return !matcher.excludes.some(containsKeyword) && matcher.keywords.some(containsKeyword);
+export function metroPinKeywords(label: string) {
+  return metroAreasByLabel.get(label)?.keywords ?? [];
 }
 
 export function matchingMetroAreas(job: Job) {
-  const prepared = prepareMetroLocation(job);
-  const matches: MetroAreaFilter[] = [];
-
-  for (const metroArea of metroAreaOptions) {
-    if (matchesPreparedMetro(prepared, metroArea)) matches.push(metroArea);
-  }
-
-  return matches;
+  return metroAreaOptions.filter(metroMatcher(job));
 }
 
-export const metroAreaMatcher = {
-  matches(job: Job, value: MetroAreaFilter) {
-    return matchesPreparedMetro(prepareMetroLocation(job), value);
-  }
-};
+/** Reads the job's place once, then answers for any metro area. */
+export function metroMatcher(job: Job) {
+  const location = `${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`;
+  const words = ` ${foldTokens(location)} `;
+  const includesAny = (keywords: readonly string[] = []) => keywords.some((keyword) => words.includes(` ${keyword} `));
+  // With its accent and without California, San José is the city in Costa Rica.
+  const isCostaRicanSanJose = ` ${normalizeTokens(location)} `.includes(" san josé ")
+    && !includesAny(["ca", "california"]);
+
+  return (label: MetroAreaFilter) => {
+    if (label === "San Jose, CA" && isCostaRicanSanJose) return false;
+    const area = metroAreasByLabel.get(label);
+    return area !== undefined
+      && !includesAny(area.excludes)
+      && (includesAny(area.keywords) || includesAny(area.filterOnly));
+  };
+}

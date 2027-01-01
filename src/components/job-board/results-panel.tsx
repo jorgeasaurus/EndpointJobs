@@ -1,59 +1,39 @@
 import { Layers3 } from "lucide-react";
 
+import type { presentBoardResults } from "@/lib/account/records";
 import type { BoardListing } from "@/lib/board-page";
 
 import { AnimatedNumber } from "./animated-number";
 import { maximumComparedJobs } from "./comparison-selection";
+import { getEmptyResultsMessage } from "./empty-results-message";
+import { sortOptions, type FilterDispatch, type FilterState } from "./filter-model";
 import { JobCard } from "./job-card";
-import { sortOptions, type FilterState, type SortKey } from "./filter-model";
-import { toSortKey } from "./filter-url";
-import { PaginationControls, type PaginationState } from "./pagination-controls";
+import { OptionSelect } from "./option-select";
+import { PaginationControls } from "./pagination-controls";
+import { getResultsHeadingLabel } from "./results-heading-label";
 import { RssFeedLink } from "./rss-feed-link";
+import type { AccountBoard } from "./use-account-board";
 
-export function ResultsPanel({
-  clearFilters,
-  currentPage,
-  emptyMessage,
-  filters,
-  headingLabel,
-  hideViewed,
-  onPageChange,
-  onSortChange,
-  onToggleHideViewed,
-  onToggleSaved,
-  onToggleSavedOnly,
-  savedOnly,
-  savedIds,
-  sort,
-  pageEnd,
-  pageStart,
-  totalJobs,
-  totalPages,
-  query,
-  selectedJobIds,
-  toggleComparison,
-  viewedIds,
-  visibleJobs
-}: PaginationState & {
-  clearFilters: () => void;
-  emptyMessage: string;
+export type BoardResults = ReturnType<typeof presentBoardResults<BoardListing>>;
+
+export type ResultsPanelProps = {
+  account: Omit<AccountBoard, "savedQuery" | "toggleSavedOnly">;
+  dispatch: FilterDispatch;
   filters: FilterState;
-  headingLabel: string;
-  hideViewed?: boolean;
+  /** Filters behind the listed jobs, which trail `filters` while a query loads or fails. */
+  headingFilters: FilterState;
   onPageChange: (page: number) => void;
-  onSortChange: (sort: SortKey) => void;
-  onToggleHideViewed?: () => void;
-  onToggleSaved?: (job: BoardListing) => void;
-  onToggleSavedOnly?: () => void;
-  savedOnly?: boolean;
-  savedIds?: ReadonlySet<string>;
-  sort: SortKey;
-  query: string;
-  selectedJobIds: Set<string>;
+  onToggleSavedOnly: () => void;
+  results: BoardResults;
+  selectedJobIds: ReadonlySet<string>;
   toggleComparison: (job: BoardListing) => void;
-  viewedIds?: ReadonlySet<string>;
-  visibleJobs: readonly BoardListing[];
-}) {
+};
+
+export function ResultsPanel(props: ResultsPanelProps) {
+  const { account, filters, headingFilters, onPageChange, results, selectedJobIds, toggleComparison } = props;
+  const { pageEnd, pageStart, totalJobs } = results;
+  const headingLabel = getResultsHeadingLabel(headingFilters, totalJobs);
+
   return (
     <section className="results-panel" aria-label="Job listings">
       <div className="results-heading">
@@ -68,94 +48,92 @@ export function ResultsPanel({
           </div>
           <h1>
             <span className="sr-only">{totalJobs} </span>
-            <AnimatedNumber
-              className="slot-number slot-number--heading"
-              value={totalJobs}
-            />{" "}
+            <AnimatedNumber className="slot-number slot-number--heading" value={totalJobs} />{" "}
             {headingLabel}
           </h1>
         </div>
-        <div className="results-heading-controls">
-          <label className="results-sort">
-            <span className="sr-only">Sort by</span>
-            <select
-              id="results-sort"
-              name="resultsSort"
-              value={sort}
-              onChange={(event) => onSortChange(toSortKey(event.currentTarget.value))}
-            >
-              {sortOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <RssFeedLink
-            filters={filters}
-            hideViewed={hideViewed}
-            savedOnly={savedOnly}
-          />
-          {onToggleHideViewed ? (
-            <button
-              aria-pressed={hideViewed ? "true" : "false"}
-              className="action-button hide-viewed-button"
-              type="button"
-              onClick={onToggleHideViewed}
-            >
-              {hideViewed ? "Showing unseen" : "Hide viewed"}
-            </button>
-          ) : null}
-          {onToggleSavedOnly ? (
-            <button
-              aria-label="Saved jobs only"
-              aria-pressed={savedOnly ? "true" : "false"}
-              className={`action-button saved-only-button${savedOnly ? " is-active" : ""}`}
-              type="button"
-              onClick={onToggleSavedOnly}
-            >
-              {savedOnly ? "Showing saved" : "Saved jobs only"}
-            </button>
-          ) : null}
-        </div>
+        <ResultsControls {...props} />
       </div>
 
       {totalJobs > 0 ? (
         <>
           <div className="job-list">
-            {visibleJobs.map((job) => (
+            {results.listedJobs.map((job) => (
               <JobCard
                 compareDisabled={selectedJobIds.size >= maximumComparedJobs && !selectedJobIds.has(job.id)}
                 isCompared={selectedJobIds.has(job.id)}
-                isSaved={savedIds?.has(job.id) ?? false}
-                isViewed={viewedIds?.has(job.id) ?? false}
+                isSaved={account.savedIds.has(job.id)}
+                isViewed={account.viewedIds.has(job.id)}
                 key={job.id}
                 job={job}
                 onToggleComparison={toggleComparison}
-                onToggleSaved={onToggleSaved}
-                query={query}
+                onToggleSaved={account.signedIn ? account.toggleSaved : undefined}
+                query={filters.query}
               />
             ))}
           </div>
-          <PaginationControls
-            currentPage={currentPage}
-            onPageChange={onPageChange}
-            pageEnd={pageEnd}
-            pageStart={pageStart}
-            totalJobs={totalJobs}
-            totalPages={totalPages}
-          />
+          <PaginationControls onPageChange={onPageChange} results={results} />
         </>
       ) : (
-        <div className="empty-state">
-          <Layers3 size={34} aria-hidden="true" />
-          <h2>No matching roles</h2>
-          <p>{emptyMessage}</p>
-          <button className="clear-button" type="button" onClick={clearFilters}>
-            Reset filters
-          </button>
-        </div>
+        <EmptyResults {...props} />
       )}
     </section>
+  );
+}
+
+function ResultsControls({ account, dispatch, filters, onToggleSavedOnly }: ResultsPanelProps) {
+  const { hideViewed, savedOnly } = account;
+
+  return (
+    <div className="results-heading-controls">
+      <OptionSelect
+        className="results-sort"
+        id="results-sort"
+        label={<span className="sr-only">Sort by</span>}
+        name="resultsSort"
+        value={filters.sort}
+        options={sortOptions}
+        onChange={(value) => dispatch({ type: "setSort", value })}
+      />
+      <RssFeedLink filters={filters} hideViewed={hideViewed} savedOnly={savedOnly} />
+      {account.signedIn ? (
+        <>
+          <button
+            aria-pressed={hideViewed}
+            className="action-button hide-viewed-button"
+            type="button"
+            onClick={account.toggleHideViewed}
+          >
+            {hideViewed ? "Showing unseen" : "Hide viewed"}
+          </button>
+          <button
+            aria-label="Saved jobs only"
+            aria-pressed={savedOnly}
+            className={`action-button saved-only-button${savedOnly ? " is-active" : ""}`}
+            type="button"
+            onClick={onToggleSavedOnly}
+          >
+            {savedOnly ? "Showing saved" : "Saved jobs only"}
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyResults({ account, dispatch, filters, results }: ResultsPanelProps) {
+  const clearFilters = () => dispatch({ type: "clear" });
+
+  return (
+    <div className="empty-state">
+      <Layers3 size={34} aria-hidden="true" />
+      <h2>No matching roles</h2>
+      <p>
+        {getEmptyResultsMessage(filters, { savedOnly: results.viewingSaved, savedJobCount: account.savedIds.size })}
+      </p>
+      <button className="clear-button" type="button" onClick={clearFilters}>
+        Reset filters
+      </button>
+    </div>
   );
 }

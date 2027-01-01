@@ -8,14 +8,11 @@ import { filterStateFromSearchParams } from "../../src/components/job-board/filt
 import { boardResultsRequest } from "../../src/components/job-board/use-board-results";
 import { devAuthFixture } from "../../src/lib/auth/dev-auth-fixture";
 import { queryBoardMap, queryBoardPage } from "../../src/lib/board-page";
-import {
-  decodePreferences,
-  encodePreferences,
-  savedOnlyFromBoardSearch
-} from "../../src/lib/account/preferences";
+import { decodePreferences, encodePreferences } from "../../src/lib/account/preferences";
 import { jobsForBoardView, presentBoardResults } from "../../src/lib/account/records";
 import { savedBoardQuery } from "../../src/components/job-board/use-board-results";
-import { readE2eSavedIds, savedBoardAccess } from "../../src/lib/account/saved-board";
+import { privateHeaders, readE2eSavedIds } from "../../src/lib/account/saved-board";
+import { accountRoutes } from "./fixtures/load-account-routes";
 import { makeJob } from "./shared";
 
 const feed = {
@@ -52,25 +49,25 @@ const feed = {
 
 test("saved jobs only paginates the intersection with the other filters", () => {
   const saved = new Set(["saved-remote", "saved-office", "missing"]);
-  const page = queryBoardPage(feed, initialFilterState, 1, 1, saved);
+  const page = queryBoardPage(feed, initialFilterState, 1, { pageSize: 1, savedIds: saved });
   assert.equal(page.total, 2);
   assert.equal(page.totalPages, 2);
   assert.equal(page.pageSize, 1);
   assert.deepEqual(page.jobs.map((job) => job.id), ["saved-remote"]);
   assert.equal(page.trackedJobsCount, 3);
-  assert.equal(queryBoardPage(feed, initialFilterState, 2, 1, saved).jobs[0]?.id, "saved-office");
+  assert.equal(queryBoardPage(feed, initialFilterState, 2, { pageSize: 1, savedIds: saved }).jobs[0]?.id, "saved-office");
 
-  const searched = queryBoardPage(feed, { ...initialFilterState, query: "office" }, 1, 20, saved);
+  const searched = queryBoardPage(feed, { ...initialFilterState, query: "office" }, 1, { savedIds: saved });
   assert.deepEqual(searched.jobs.map((job) => job.id), ["saved-office"]);
   assert.equal(searched.total, 1);
 
-  const none = queryBoardPage(feed, initialFilterState, 4, 20, new Set());
+  const none = queryBoardPage(feed, initialFilterState, 4, { savedIds: new Set() });
   assert.equal(none.total, 0);
   assert.deepEqual(none.jobs, []);
   assert.equal(none.page, 1);
   assert.equal(none.metrics.remoteJobsCount, 0);
 
-  const unrestricted = queryBoardPage(feed, initialFilterState, 1, 20, null);
+  const unrestricted = queryBoardPage(feed, initialFilterState, 1, { savedIds: null });
   assert.equal(unrestricted.total, 3);
   assert.deepEqual(
     queryBoardMap(feed, initialFilterState, new Set(["saved-remote"])).map((job) => job.id),
@@ -99,14 +96,16 @@ test("every saved job is listed, even one the public board folds into a duplicat
   assert.equal(queryBoardPage(copiesFeed, initialFilterState, 1).total, 1);
 
   for (const saved of [["copy-a"], ["copy-b"], ["copy-a", "copy-b"]]) {
-    const page = queryBoardPage(copiesFeed, initialFilterState, 1, 20, new Set(saved));
+    const page = queryBoardPage(copiesFeed, initialFilterState, 1, { savedIds: new Set(saved) });
     assert.deepEqual(idsOf(page.jobs), saved);
     assert.equal(page.total, saved.length);
     assert.deepEqual(page.workplaceCounts, { Any: saved.length, Remote: 0, Hybrid: 0, "On-site": saved.length });
     assert.deepEqual(idsOf(queryBoardMap(copiesFeed, initialFilterState, new Set(saved))), saved);
   }
 
-  const remoteOnly = queryBoardPage(copiesFeed, { ...initialFilterState, workplace: "Remote" }, 1, 20, new Set(["copy-a"]));
+  const remoteOnly = queryBoardPage(copiesFeed, { ...initialFilterState, workplace: "Remote" }, 1, {
+    savedIds: new Set(["copy-a"])
+  });
   assert.equal(remoteOnly.total, 0);
   assert.equal(remoteOnly.workplaceCounts["On-site"], 1);
 });
@@ -142,7 +141,6 @@ test("saved jobs only is a private preference and a shared URL cannot turn it on
   assert.equal(decoded?.hideViewed, true);
   assert.equal(decoded?.filters.query, "Intune");
   assert.equal(decodePreferences({ q: "Jamf", hideViewed: true })?.savedOnly, false);
-  assert.equal(savedOnlyFromBoardSearch("?savedOnly=1&saved=1"), false);
   assert.equal(filterStateFromSearchParams(new URLSearchParams("savedOnly=1&saved=1&q=Jamf")).query, "Jamf");
 
   const params = filterStateFromSearchParams(new URLSearchParams("q=Jamf"));
@@ -175,9 +173,6 @@ test("saved jobs only is a private preference and a shared URL cannot turn it on
 });
 
 test("saved board access uses the caller session and the dev fixture never bypasses production", () => {
-  assert.equal(savedBoardAccess({ fixtureIds: null, sessionIds: null }), null);
-  assert.deepEqual([...savedBoardAccess({ fixtureIds: null, sessionIds: ["job-a"] }) ?? []], ["job-a"]);
-  assert.equal(savedBoardAccess({ fixtureIds: new Set(), sessionIds: ["job-a"] })?.size, 0);
   assert.equal(readE2eSavedIds("job-a,job-b", false), null);
   assert.equal(readE2eSavedIds(null, true), null);
   assert.deepEqual([...readE2eSavedIds("job-a, job-a", true) ?? []], ["job-a"]);
@@ -191,11 +186,39 @@ test("saved board access uses the caller session and the dev fixture never bypas
   assert.match(loader, /from\("saved_jobs"\)/);
   assert.match(loader, /user\.id/);
   assert.match(savedRoute, /savedIdsForRequest/);
-  assert.match(savedRoute, /private, no-store/);
+  assert.deepEqual(privateHeaders, { "Cache-Control": "private, no-store" });
+  assert.match(savedRoute, /headers: privateHeaders/);
   assert.match(savedMapRoute, /savedIdsForRequest/);
-  assert.match(savedMapRoute, /private, no-store/);
+  assert.match(savedMapRoute, /headers: privateHeaders/);
   assert.doesNotMatch(`${loader}\n${savedRoute}\n${savedMapRoute}`, /service_role|SUPABASE_SERVICE_ROLE_KEY|createAdminClient/);
   assert.doesNotMatch(publicRoute, /saved_jobs|requireAccountUser|service_role/);
+});
+
+test("fixture IDs, even an empty set, replace the caller's rows, and everyone else needs a session", async () => {
+  const { savedIdsForRequest, setSignedIn } = await accountRoutes;
+  const savedIds = async (query: string) => {
+    const saved = await savedIdsForRequest(new URLSearchParams(query));
+    return saved.kind === "ids" ? [...saved.ids] : saved.response.status;
+  };
+  const previous = process.env.E2E_FIXTURES;
+  try {
+    process.env.E2E_FIXTURES = "1";
+    assert.deepEqual(await savedIds("e2e-saved=job-a,job-b"), ["job-a", "job-b"]);
+    assert.deepEqual(await savedIds("e2e-saved="), []);
+    assert.deepEqual(await savedIds(""), ["job-1"]);
+
+    delete process.env.E2E_FIXTURES;
+    assert.deepEqual(await savedIds("e2e-saved=job-a"), ["job-1"]);
+    setSignedIn(false);
+    assert.equal(await savedIds("e2e-saved=job-a"), 401);
+    process.env.E2E_FIXTURES = "1";
+    assert.deepEqual(await savedIds("e2e-saved=job-a"), ["job-a"]);
+    assert.equal(await savedIds(""), 401);
+  } finally {
+    setSignedIn(true);
+    if (previous === undefined) delete process.env.E2E_FIXTURES;
+    else process.env.E2E_FIXTURES = previous;
+  }
 });
 
 test("unsaving a visible job updates the saved page immediately", () => {

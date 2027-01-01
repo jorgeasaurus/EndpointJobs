@@ -6,15 +6,13 @@ import { initialFilterState } from "../../src/components/job-board/filter-model"
 import {
   decodePreferences,
   encodePreferences,
-  filtersForPreferenceSave,
   preferenceRow,
   shouldRestoreSavedFilters
 } from "../../src/lib/account/preferences";
 import {
-  buildAccountExport,
   deleteAccountConfirmation,
   deletionConfirmed,
-  hideViewedJobs,
+  jobsForBoardView,
   savedJobSnapshot
 } from "../../src/lib/account/records";
 import {
@@ -23,7 +21,7 @@ import {
   type AccountClient
 } from "../../src/lib/account/store";
 
-import { importWithStubs } from "./harness-bundle";
+import { accountRoutes as routes } from "./fixtures/load-account-routes";
 
 test("saved board filters restore only on a clean board URL", () => {
   const filters = { ...initialFilterState, query: "Intune", salaryOnly: true };
@@ -34,38 +32,15 @@ test("saved board filters restore only on a clean board URL", () => {
   assert.equal(decoded?.hideViewed, true);
   assert.equal(shouldRestoreSavedFilters("/board", ""), true);
   assert.equal(shouldRestoreSavedFilters("/board", "?q=Jamf"), false);
+  assert.equal(shouldRestoreSavedFilters("/board", "??q=Jamf"), false, "/board??q=Jamf filters the page too");
   assert.equal(shouldRestoreSavedFilters("/intune", ""), false);
   assert.equal(decodePreferences(null), null);
   assert.equal(decodePreferences([]), null);
 });
 
-test("hide viewed on a shared board keeps the saved search", () => {
-  const saved = { ...initialFilterState, query: "Intune" };
-  const shared = { ...initialFilterState, query: "Jamf" };
-  const kept = filtersForPreferenceSave({
-    pageFilters: shared,
-    savedFilters: saved,
-    pageFiltersOwned: false
-  });
-  assert.equal(kept.query, "Intune");
-  const keptRecord = encodePreferences({ filters: kept, hideViewed: true, savedOnly: false });
-  assert.equal(keptRecord.q, "Intune");
-  assert.equal(keptRecord.hideViewed, true);
-
-  const edited = filtersForPreferenceSave({
-    pageFilters: shared,
-    savedFilters: saved,
-    pageFiltersOwned: true
-  });
-  assert.equal(edited.query, "Jamf");
-  assert.equal(
-    filtersForPreferenceSave({
-      pageFilters: shared,
-      savedFilters: null,
-      pageFiltersOwned: false
-    }).query,
-    "Jamf"
-  );
+test("an empty stored filter counts as absent", () => {
+  assert.equal(decodePreferences({ remote: "1", workplace: "" })?.filters.workplace, "Remote");
+  assert.equal(decodePreferences({ remote: "1", workplace: "Hybrid" })?.filters.workplace, "Hybrid");
 });
 
 test("deleting an account signs out before the next page load", () => {
@@ -73,7 +48,7 @@ test("deleting an account signs out before the next page load", () => {
   const actions = readFileSync(new URL("../../src/app/account/account-actions.tsx", import.meta.url), "utf8");
   const hook = readFileSync(new URL("../../src/components/job-board/use-account-board.ts", import.meta.url), "utf8");
   assert.match(route, /signOut\(\{\s*scope:\s*"local"\s*\}\)/);
-  assert.match(route, /authCookiesToClear/);
+  assert.match(route, /expireAuthCookies\(request, response\)/);
   assert.match(actions, /signOut\(\{\s*scope:\s*"local"\s*\}\)/);
   assert.ok(actions.indexOf("signOut") < actions.indexOf('window.location.assign("/")'));
   assert.equal(hook.split("filtersRef.current = filters;").length, 2);
@@ -90,8 +65,9 @@ test("preference rows keep schema version 1", () => {
 
 test("viewed jobs can be hidden and saved snapshots stay small", () => {
   const jobs = [{ id: "a" }, { id: "b" }];
-  assert.deepEqual(hideViewedJobs(jobs, new Set(["a"]), true).map((job) => job.id), ["b"]);
-  assert.deepEqual(hideViewedJobs(jobs, new Set(["a"]), false).map((job) => job.id), ["a", "b"]);
+  const view = { savedIds: new Set<string>(), savedOnly: false, viewedIds: new Set(["a"]) };
+  assert.deepEqual(jobsForBoardView(jobs, { ...view, hideViewed: true }).map((job) => job.id), ["b"]);
+  assert.deepEqual(jobsForBoardView(jobs, { ...view, hideViewed: false }).map((job) => job.id), ["a", "b"]);
   assert.deepEqual(savedJobSnapshot({
     title: "Endpoint Engineer",
     company: "Example",
@@ -110,17 +86,6 @@ test("account deletion requires the confirmation phrase", () => {
   assert.equal(deletionConfirmed(deleteAccountConfirmation), true);
   assert.equal(deletionConfirmed("delete"), false);
   assert.equal(deletionConfirmed(undefined), false);
-});
-
-test("account export keeps the four user tables", () => {
-  const document = buildAccountExport({
-    exportedAt: "2026-10-27T00:00:00.000Z",
-    profile: { email: "a@example.com" },
-    preferences: { filters: {} },
-    savedJobs: [],
-    jobViews: [{ job_id: "job-1" }]
-  });
-  assert.deepEqual(Object.keys(document), ["exportedAt", "profile", "preferences", "savedJobs", "jobViews"]);
 });
 
 test("account store reads preferences and saved jobs for the signed-in user", async () => {
@@ -169,11 +134,6 @@ function fakeClient(calls: unknown[], seed: { preferences: unknown; saved: unkno
     }
   };
 }
-
-const routes = importWithStubs<typeof import("./fixtures/account-routes")>(
-  new URL("./fixtures/account-routes.ts", import.meta.url),
-  { "@/lib/account/require-user": new URL("./fixtures/stubs/account-route-session.ts", import.meta.url) }
-);
 
 function jsonRequest(
   method: "POST" | "PUT",
@@ -238,7 +198,7 @@ test("the views route needs a job id, and both write routes need a session", asy
 });
 
 test("account mutation routes reject cross-origin, missing-origin, same-site, and non-JSON requests", async () => {
-  const { deleteViews, postView, putPreferences, writes } = await routes;
+  const { deleteViews, postView, putPreferences, saveJob, unsaveJob, writes } = await routes;
   writes.length = 0;
 
   assert.equal((await putPreferences(jsonRequest("PUT", {}, { origin: "https://evil.example" }))).status, 403);
@@ -255,15 +215,16 @@ test("account mutation routes reject cross-origin, missing-origin, same-site, an
   assert.equal((await deleteViews(sameOriginDeleteRequest())).status, 200);
   assert.equal(writes.length, 1);
 
-  for (const file of [
-    "../../src/app/api/account/delete/route.ts",
-    "../../src/app/api/account/saved/route.ts",
-    "../../src/app/api/account/views/route.ts",
-    "../../src/app/api/account/preferences/route.ts"
-  ]) {
-    const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /rejectCrossOriginMutation/, `${file} must guard mutations with rejectCrossOriginMutation`);
+  for (const write of [saveJob, unsaveJob, postView, putPreferences, deleteViews]) {
+    writes.length = 0;
+    const wrongOrigin = jsonRequest("POST", { jobId: "job-3" }, { origin: "https://evil.example" });
+    const wrongSite = jsonRequest("POST", { jobId: "job-3" }, { "sec-fetch-site": "cross-site" });
+    assert.equal((await write(wrongOrigin)).status, 403);
+    assert.equal((await write(wrongSite)).status, 403);
+    assert.deepEqual(writes, []);
   }
+  const deleteRoute = readFileSync(new URL("../../src/app/api/account/delete/route.ts", import.meta.url), "utf8");
+  assert.match(deleteRoute, /export const POST = accountWriteRoute\(\{ requireJson: true \}/);
 });
 
 test("account export fails with 500 when any of the four Supabase queries errors", async () => {
@@ -285,5 +246,27 @@ test("account export fails with 500 when any of the four Supabase queries errors
     } finally {
       resetQueryErrors();
     }
+  }
+});
+
+test("an account that is already deleted reports success when the local sign-out fails", async () => {
+  const { deleteAccount, setSignOut, writes } = await routes;
+  const failures = [
+    () => { throw new Error("sign-out threw"); },
+    () => Promise.reject(new Error("sign-out rejected"))
+  ];
+  try {
+    for (const signOut of failures) {
+      writes.length = 0;
+      setSignOut(signOut);
+      const cookie = "sb-project-auth-token=session";
+      const response = await deleteAccount(jsonRequest("POST", { confirmation: deleteAccountConfirmation }, { cookie }));
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { deleted: true });
+      assert.match(response.headers.get("set-cookie") ?? "", /^sb-project-auth-token=;.*Max-Age=0/i);
+      assert.deepEqual(writes, [{ op: "deleteUser", values: { id: "user-1" } }]);
+    }
+  } finally {
+    setSignOut(async () => undefined);
   }
 });

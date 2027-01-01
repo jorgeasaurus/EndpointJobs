@@ -75,7 +75,7 @@ test("Himalayas keeps Intune listings and drops marketing rows without endpoint 
   }
 
   assert.equal(requests.length, 1);
-  const requestUrl = new URL(requests[0]);
+  const requestUrl = new URL(requests[0] ?? "");
   assert.equal(requestUrl.searchParams.get("q"), "intune");
   assert.equal(requestUrl.searchParams.get("sort"), "recent");
   assert.equal(requestUrl.searchParams.get("limit"), "20");

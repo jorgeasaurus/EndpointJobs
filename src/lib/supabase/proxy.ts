@@ -39,8 +39,7 @@ export async function updateSession(request: NextRequest) {
     // Refresh immediately. Nothing else may run between creating the client and getClaims().
     await supabase.auth.getClaims();
   } catch {
-    // A lookup can abort after the refresh already wrote cookies here.
-    return supabaseResponse;
+    // A lookup can abort after the refresh already wrote cookies to supabaseResponse.
   }
 
   return supabaseResponse;

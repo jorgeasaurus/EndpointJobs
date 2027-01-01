@@ -185,10 +185,9 @@ test("measured label contrast is at least 4.5:1 and text is at least 12px", asyn
   await page.goto("/board");
   const samples = await page.evaluate(() => {
     function parseColor(value: string) {
-      const match = value.match(/rgba?\(([^)]+)\)/);
-      if (!match) return null;
-      const parts = match[1].split(",").map((part) => Number.parseFloat(part.trim()));
-      const [red, green, blue, alpha = 1] = parts;
+      const channels = value.match(/rgba?\(([^)]+)\)/)?.[1];
+      if (!channels) return null;
+      const [red = NaN, green = NaN, blue = NaN, alpha = 1] = channels.split(",").map((part) => Number.parseFloat(part));
       return { red, green, blue, alpha };
     }
 

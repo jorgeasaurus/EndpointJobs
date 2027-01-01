@@ -222,13 +222,13 @@ function envFileHasSupabaseKeys(path: string) {
   if (!existsSync(path)) return false;
   const values = new Map<string, string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
-    const match = line.match(/^\s*(NEXT_PUBLIC_SUPABASE_(?:URL|ANON_KEY))\s*=\s*(.*?)\s*$/);
-    if (!match || match[2].startsWith("#")) continue;
-    let value = match[2];
+    const [, name, raw = "#"] = line.match(/^\s*(NEXT_PUBLIC_SUPABASE_(?:URL|ANON_KEY))\s*=\s*(.*?)\s*$/) ?? [];
+    if (!name || raw.startsWith("#")) continue;
+    let value = raw;
     if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     }
-    values.set(match[1], value.trim());
+    values.set(name, value.trim());
   }
   return Boolean(values.get("NEXT_PUBLIC_SUPABASE_URL") && values.get("NEXT_PUBLIC_SUPABASE_ANON_KEY"));
 }

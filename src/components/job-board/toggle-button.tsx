@@ -1,6 +1,8 @@
 import type { Route } from "next";
 import Link from "next/link";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
+
+import { onPlainClick } from "./link-click";
 
 export function ToggleButton({
   activeClassName,
@@ -12,52 +14,27 @@ export function ToggleButton({
 }: {
   activeClassName: string;
   children: ReactNode;
-  href?: Route;
+  href?: Route<`/${string}`>;
   inactiveClassName: string;
   isActive: boolean;
   onClick: () => void;
 }) {
   const className = isActive ? activeClassName : inactiveClassName;
-
-  if (!href) {
+  if (href) {
     return (
-      <button
+      <Link
+        aria-current={isActive ? "page" : undefined}
         className={className}
-        type="button"
-        aria-pressed={isActive ? "true" : "false"}
-        onClick={onClick}
+        href={href}
+        onClick={onPlainClick(onClick)}
       >
         {children}
-      </button>
+      </Link>
     );
   }
-
   return (
-    <Link
-      aria-current={isActive ? "page" : undefined}
-      className={className}
-      href={href}
-      onClick={(event) => {
-        if (shouldFollowHref(event)) {
-          return;
-        }
-
-        event.preventDefault();
-        onClick();
-      }}
-    >
+    <button className={className} type="button" aria-pressed={isActive} onClick={onClick}>
       {children}
-    </Link>
-  );
-}
-
-function shouldFollowHref(event: MouseEvent<HTMLAnchorElement>) {
-  return (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
+    </button>
   );
 }

@@ -52,50 +52,131 @@ export function McpGuide() {
       <header className="api-docs-hero">
         <span className="section-kicker">Endpoint Jobs / MCP</span>
         <h1>Your next role.<br /><span className="mcp-accent">One conversation away.</span></h1>
-        <p>Give your assistant access to the same endpoint engineering roles you browse here. Search, filter, and explore the details together.</p>
+        <p>
+          Give your assistant access to the same endpoint engineering roles you browse here. Search, filter, and explore
+          the details together.
+        </p>
         <div className="mcp-mode-bar">
           <fieldset className="mcp-mode-switch">
             <legend className="sr-only">Instructions view</legend>
-            <button type="button" aria-pressed={!agentView} aria-controls="mcp-instructions" onClick={() => setAgentView(false)}><UserRound size={16} aria-hidden="true" />Human</button>
-            <button type="button" aria-pressed={agentView} aria-controls="mcp-instructions" onClick={() => setAgentView(true)}><Bot size={16} aria-hidden="true" />Agent</button>
+            <button
+              type="button"
+              aria-pressed={!agentView}
+              aria-controls="mcp-instructions"
+              onClick={() => setAgentView(false)}
+            >
+              <UserRound size={16} aria-hidden="true" />
+              Human
+            </button>
+            <button
+              type="button"
+              aria-pressed={agentView}
+              aria-controls="mcp-instructions"
+              onClick={() => setAgentView(true)}
+            >
+              <Bot size={16} aria-hidden="true" />
+              Agent
+            </button>
           </fieldset>
-          <span>{agentView ? "Copy the instructions into your agent’s context." : "A quick setup guide for your AI assistant."}</span>
+          <span>
+            {agentView
+              ? "Copy the instructions into your agent’s context."
+              : "A quick setup guide for your AI assistant."}
+          </span>
         </div>
       </header>
 
       <section id="mcp-instructions" className="api-docs-examples" aria-labelledby="mcp-view-heading">
-        {agentView ? (
-          <>
-            <div><span className="section-kicker">Agent view</span><h2 id="mcp-view-heading">Ready for your agent.</h2><p>Copy this guide after connecting the MCP server in your assistant’s settings.</p></div>
-            <ApiCodeBlock key="agent" code={agentInstructions} language="markdown" title="Agent instructions" />
-          </>
-        ) : (
-          <>
-            <div><span className="section-kicker">Human view</span><h2 id="mcp-view-heading">Connect in three steps.</h2><p>MCP lets compatible AI assistants use external tools. Endpoint Jobs provides three tools for finding roles.</p></div>
-            <ol className="mcp-steps">
-              <li><strong>Add a remote MCP server</strong><p>Open your assistant’s MCP or connector settings. Add the URL below and choose Streamable HTTP if prompted.</p></li>
-              <li><strong>Connect and discover tools</strong><p>No Endpoint Jobs account or API key is needed. Your client may ask you to enable the three read-only tools.</p></li>
-              <li><strong>Ask for the roles you want</strong><p>Try: “Find remote Intune roles with a salary range reaching $150k. Show the source and application links.”</p></li>
-            </ol>
-            <ApiCodeBlock key="endpoint" code={endpoint} language="url" title="MCP server URL" />
-            <p className="mcp-preview-note">Testing a preview? Use that deployment’s origin with <code>/api/mcp</code>. Its Vercel access protection is separate from the public server’s authentication.</p>
-            <ApiCodeBlock code={example} language="json" title="Example search arguments" />
-          </>
-        )}
+        {agentView ? <AgentInstructions /> : <HumanInstructions />}
       </section>
 
       {!agentView && <McpClientSetup />}
 
-      <section className="api-endpoints mcp-tools" aria-labelledby="mcp-tools-heading">
-        <div className="api-section-heading"><span className="section-kicker">Available tools</span><h2 id="mcp-tools-heading">From search to shortlist.</h2></div>
-        <article><code>get_filter_options</code><p>Discover supported filters, values, and limits.</p></article>
-        <article><code>search_jobs</code><p>Find active roles by tool, platform, location, salary, and more.</p></article>
-        <article><code>get_job</code><p>Read a listing’s available details, attribution, and application link.</p></article>
-      </section>
+      <ToolList />
       <aside className="mcp-notes" aria-label="About the job data">
-        <p><strong>Know what the results mean.</strong> Salary filters compare the top of a disclosed USD range. Remote does not imply sponsorship. Listings come from a refreshed feed; confirm availability at the source.</p>
+        <p>
+          <strong>Know what the results mean.</strong> Salary filters compare the top of a disclosed USD range. Remote
+          does not imply sponsorship. Listings come from a refreshed feed; confirm availability at the source.
+        </p>
         <Link href={getApiDocsPath()}>Explore the REST API documentation →</Link>
       </aside>
     </article>
+  );
+}
+
+function AgentInstructions() {
+  return (
+    <>
+      <div>
+        <span className="section-kicker">Agent view</span>
+        <h2 id="mcp-view-heading">Ready for your agent.</h2>
+        <p>Copy this guide after connecting the MCP server in your assistant’s settings.</p>
+      </div>
+      <ApiCodeBlock code={agentInstructions} language="markdown" title="Agent instructions" />
+    </>
+  );
+}
+
+function HumanInstructions() {
+  return (
+    <>
+      <div>
+        <span className="section-kicker">Human view</span>
+        <h2 id="mcp-view-heading">Connect in three steps.</h2>
+        <p>
+          MCP lets compatible AI assistants use external tools. Endpoint Jobs provides three tools for finding
+          roles.
+        </p>
+      </div>
+      <ol className="mcp-steps">
+        <li>
+          <strong>Add a remote MCP server</strong>
+          <p>
+            Open your assistant’s MCP or connector settings. Add the URL below and choose Streamable HTTP if
+            prompted.
+          </p>
+        </li>
+        <li>
+          <strong>Connect and discover tools</strong>
+          <p>
+            No Endpoint Jobs account or API key is needed. Your client may ask you to enable the three read-only
+            tools.
+          </p>
+        </li>
+        <li>
+          <strong>Ask for the roles you want</strong>
+          <p>
+            Try: “Find remote Intune roles with a salary range reaching $150k. Show the source and application
+            links.”
+          </p>
+        </li>
+      </ol>
+      <ApiCodeBlock code={endpoint} language="url" title="MCP server URL" />
+      <p className="mcp-preview-note">
+        Testing a preview? Use that deployment’s origin with <code>/api/mcp</code>. Its Vercel access protection is
+        separate from the public server’s authentication.
+      </p>
+      <ApiCodeBlock code={example} language="json" title="Example search arguments" />
+    </>
+  );
+}
+
+function ToolList() {
+  return (
+    <section className="api-endpoints mcp-tools" aria-labelledby="mcp-tools-heading">
+      <div className="api-section-heading">
+        <span className="section-kicker">Available tools</span>
+        <h2 id="mcp-tools-heading">From search to shortlist.</h2>
+      </div>
+      <article><code>get_filter_options</code><p>Discover supported filters, values, and limits.</p></article>
+      <article>
+        <code>search_jobs</code>
+        <p>Find active roles by tool, platform, location, salary, and more.</p>
+      </article>
+      <article>
+        <code>get_job</code>
+        <p>Read a listing’s available details, attribution, and application link.</p>
+      </article>
+    </section>
   );
 }

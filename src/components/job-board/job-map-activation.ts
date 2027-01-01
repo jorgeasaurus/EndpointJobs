@@ -3,12 +3,13 @@ import type { GeoJSONSource } from "maplibre-gl";
 
 import { maxZoom } from "./job-map-config";
 import {
-  type ActivePopup,
-  getClusterLabel,
   getFeatureCoordinates,
   getNumericProperty,
-  readJobPreview
+  readJobPreview,
+  type ActivePopup
 } from "./job-map-features";
+
+const maximumPopupJobs = 6;
 
 export async function loadClusterSelection(
   source: Pick<GeoJSONSource, "getClusterLeaves" | "getClusterExpansionZoom">,
@@ -16,39 +17,30 @@ export async function loadClusterSelection(
   currentZoom: number,
   signal: AbortSignal
 ) {
-  const coordinates = getFeatureCoordinates(feature);
+  const center = getFeatureCoordinates(feature);
   const clusterId = getNumericProperty(feature, "cluster_id");
-  const pointCount = getNumericProperty(feature, "point_count");
-
-  if (!coordinates || clusterId === undefined || pointCount === undefined || signal.aborted) {
-    return undefined;
-  }
+  const count = getNumericProperty(feature, "point_count");
+  if (!center || clusterId === undefined || count === undefined) return undefined;
 
   const [leaves, expansionZoom] = await Promise.all([
-    source.getClusterLeaves(clusterId, Math.min(pointCount, 6), 0),
+    source.getClusterLeaves(clusterId, Math.min(count, maximumPopupJobs), 0),
     source.getClusterExpansionZoom(clusterId)
   ]);
-
   if (signal.aborted) return undefined;
 
-  const jobs = leaves.map(readJobPreview).filter((job) => job !== undefined);
-  const [longitude, latitude] = coordinates;
+  const jobs = leaves.flatMap((leaf) => readJobPreview(leaf) ?? []);
+  const [longitude, latitude] = center;
   const popup: ActivePopup = {
-    count: pointCount,
+    count,
     jobs,
-    key: `cluster:${clusterId}:${pointCount}`,
-    label: getClusterLabel(pointCount, jobs),
+    key: `cluster:${clusterId}:${count}`,
+    label: jobs[0] ? `${count} jobs near ${jobs[0].location}` : `${count} jobs in this area`,
     latitude,
     longitude,
     type: "cluster"
   };
-
   return {
     popup,
-    camera: {
-      center: coordinates,
-      duration: 300,
-      zoom: Math.min(maxZoom, expansionZoom, currentZoom + 1.15)
-    }
+    camera: { center, duration: 300, zoom: Math.min(maxZoom, expansionZoom, currentZoom + 1.15) }
   };
 }

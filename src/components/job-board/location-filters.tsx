@@ -2,13 +2,7 @@ import { MapPin } from "lucide-react";
 
 import type { FilterDispatch } from "./filter-model";
 
-export function LocationFilters({
-  dispatch,
-  locationQuery
-}: {
-  dispatch: FilterDispatch;
-  locationQuery: string;
-}) {
+export function LocationFilters({ dispatch, locationQuery }: { dispatch: FilterDispatch; locationQuery: string }) {
   return (
     <section className="location-filter-panel" aria-label="Location filters">
       <label className="location-search-box">
@@ -19,12 +13,7 @@ export function LocationFilters({
           name="location"
           type="search"
           value={locationQuery}
-          onChange={(event) =>
-            dispatch({
-              type: "setLocationQuery",
-              value: event.currentTarget.value
-            })
-          }
+          onChange={(event) => dispatch({ type: "setLocationQuery", value: event.currentTarget.value })}
           placeholder="City, state, or country"
         />
       </label>

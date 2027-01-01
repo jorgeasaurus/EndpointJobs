@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  normalizeSerpApiGoogleJob,
-  serpApiProvider
-} from "../job-refresh/providers/serpapi";
+import type { Job } from "../../src/types/job";
+import { serpApiProvider } from "../job-refresh/providers/serpapi";
+import { runProvider } from "./refresh-run";
+import { publishSerpApiJob } from "./serpapi-job";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   for (const key of Object.keys(process.env)) {
@@ -16,8 +16,8 @@ function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   Object.assign(process.env, originalEnv);
 }
 
-test("SerpAPI does not classify explicit onsite Florence KY listings as Remote", () => {
-  const job = normalizeSerpApiGoogleJob({
+test("SerpAPI does not classify explicit onsite Florence KY listings as Remote", async () => {
+  const job = await publishSerpApiJob({
     job_id: "gohpt-florence-ky-senior-windows-endpoint-engineer",
     title: "Senior Windows Endpoint Engineer – MECM/SCCM & Test Lab",
     company_name: "GoHPT",
@@ -44,8 +44,8 @@ test("SerpAPI does not classify explicit onsite Florence KY listings as Remote",
   assert.equal(job.location, "Florence, KY");
 });
 
-test("SerpAPI applies verified location corrections without changing stable job IDs", () => {
-  const job = normalizeSerpApiGoogleJob({
+test("SerpAPI applies verified location corrections without changing stable job IDs", async () => {
+  const job = await publishSerpApiJob({
     job_id: "lowes-technology-operations-engineer",
     title: "Technology Operations Engineer",
     company_name: "Lowes",
@@ -335,9 +335,10 @@ test("SerpAPI rotates a bounded US query batch across runs", async () => {
   ]);
 });
 
-test("SerpAPI preserves numeric bounds from explicit Australian salary labels", () => {
-  const jobs = ["AUD 120K–140K a year", "A$120K–A$140K a year"].map((salary, index) =>
-    normalizeSerpApiGoogleJob({
+test("SerpAPI preserves numeric bounds from explicit Australian salary labels", async () => {
+  const jobs: Array<Job | null> = [];
+  for (const [index, salary] of ["AUD 120K–140K a year", "A$120K–A$140K a year"].entries()) {
+    jobs.push(await publishSerpApiJob({
       job_id: `endpoint-au-${index}`,
       title: "Endpoint Engineer",
       company_name: "Example Company",
@@ -348,8 +349,8 @@ test("SerpAPI preserves numeric bounds from explicit Australian salary labels", 
         title: "Example Company",
         link: `https://example.com/jobs/endpoint-au-${index}`
       }]
-    }, "endpoint engineer", new Date("2026-07-15T12:00:00.000Z"), "AUD")
-  );
+    }, "endpoint engineer", new Date("2026-07-15T12:00:00.000Z"), "au"));
+  }
 
   assert.deepEqual(jobs.map((job) => job?.salary), [
     { currency: "AUD", currencySource: "source", label: "AUD 120K–140K a year", max: 140_000, min: 120_000 },
@@ -570,4 +571,155 @@ test("SerpAPI gives every country a first page before spending on pagination", a
   }
 
   assert.deepEqual(searches, ["us/page-1", "au/page-1"]);
+});
+
+const endpointJob = {
+  job_id: "endpoint",
+  title: "Endpoint Engineer",
+  company_name: "Example Company",
+  location: "Remote",
+  description: "Manage Microsoft Intune and Windows endpoints.",
+  share_link: "https://example.com/jobs/endpoint"
+};
+
+/** The search URLs a run sends, and the jobs it keeps, when only `env` is configured. */
+async function runWith(env: Record<string, string>, respond: (url: URL, index: number) => object = () => ({})) {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+  const urls: URL[] = [];
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("JOB_SERPAPI_")) delete process.env[key];
+  }
+  Object.assign(process.env, { SERPAPI_API_KEY: "test-key", JOB_SERPAPI_QUERIES: "endpoint engineer", ...env });
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    urls.push(url);
+    return Response.json(respond(url, urls.length - 1));
+  };
+  try {
+    const jobs = await serpApiProvider.fetchJobs({
+      url: serpApiProvider.defaultUrl,
+      fetchedAt: new Date("2026-07-15T12:00:00.000Z")
+    });
+    return { urls, jobs };
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreProcessEnv(originalEnv);
+  }
+}
+
+test("SerpAPI single-market settings apply when no countries are configured", async () => {
+  const marketParams = ({ searchParams }: URL) =>
+    ["google_domain", "gl", "hl", "location"].map((name) => searchParams.get(name));
+  const settings = {
+    JOB_SERPAPI_GL: "de",
+    JOB_SERPAPI_HL: "de",
+    JOB_SERPAPI_GOOGLE_DOMAIN: "google.de",
+    JOB_SERPAPI_LOCATION: "Berlin, Germany",
+    JOB_SERPAPI_DE_QUERIES: "intune engineer"
+  };
+
+  const byDefault = await runWith({});
+  assert.deepEqual(byDefault.urls.map(marketParams), [["google.com", "us", "en", null]]);
+
+  const configured = await runWith(settings);
+  assert.deepEqual(configured.urls.map(marketParams), [["google.de", "de", "de", "Berlin, Germany"]]);
+  assert.equal(configured.urls[0]?.searchParams.get("q"), "intune engineer", "the code also names the market's settings");
+
+  const blank = await runWith({ JOB_SERPAPI_HL: "", JOB_SERPAPI_GOOGLE_DOMAIN: "", JOB_SERPAPI_LOCATION: "" });
+  assert.deepEqual(blank.urls.map(marketParams), [["", "us", "", null]]);
+
+  const presets = await runWith({ ...settings, JOB_SERPAPI_COUNTRIES: "gb" });
+  assert.deepEqual(presets.urls.map(marketParams), [["google.co.uk", "uk", "en", "United Kingdom"]]);
+});
+
+test("SerpAPI fails a search whose error has no readable message", async () => {
+  for (const error of [" ", [], "&nbsp;"]) {
+    const { jobs } = await runWith({ JOB_SERPAPI_QUERIES: "endpoint engineer,intune engineer" }, (_url, index) =>
+      index === 0 ? { error, jobs_results: [endpointJob] } : { jobs_results: [endpointJob] });
+    assert.equal(jobs.length, 1, JSON.stringify(error));
+  }
+  await assert.rejects(runWith({}, () => ({ error: " " })), /SerpAPI returned an error/);
+  for (const error of [null, "", false]) {
+    assert.equal((await runWith({}, () => ({ error, jobs_results: [endpointJob] }))).jobs.length, 1);
+  }
+});
+
+test("SerpAPI finishes every page of a round before the next query, one page per market at a time", async () => {
+  const { urls } = await runWith({
+    JOB_SERPAPI_COUNTRIES: "us,gb,ca",
+    JOB_SERPAPI_QUERIES: "endpoint engineer,intune engineer",
+    JOB_SERPAPI_GB_QUERIES: "endpoint engineer",
+    JOB_SERPAPI_MAX_PAGES: "3"
+  }, (url) => {
+    const page = Number(url.searchParams.get("next_page_token") ?? 0);
+    const isLastPage = url.searchParams.get("gl") === "ca" && page === 1;
+    return {
+      jobs_results: [endpointJob],
+      serpapi_pagination: isLastPage ? {} : { next_page_token: String(page + 1) }
+    };
+  });
+
+  assert.deepEqual(urls.map(({ searchParams }) =>
+    [searchParams.get("q")?.split(" ")[0], searchParams.get("gl"), searchParams.get("next_page_token") ?? 0].join(" ")
+  ), [
+    "endpoint us 0", "endpoint uk 0", "endpoint ca 0",
+    "endpoint us 1", "endpoint uk 1", "endpoint ca 1",
+    "endpoint us 2", "endpoint uk 2",
+    "intune us 0", "intune ca 0",
+    "intune us 1", "intune ca 1",
+    "intune us 2"
+  ]);
+});
+
+test("SerpAPI cuts to the query limit when every query is pinned", async () => {
+  const { urls } = await runWith({
+    JOB_SERPAPI_QUERIES: "endpoint engineer,endpoint administrator,powershell administrator",
+    JOB_SERPAPI_US_QUERY_LIMIT: "2",
+    JOB_SERPAPI_ROTATION_INDEX: "5"
+  });
+  assert.deepEqual(urls.map(({ searchParams }) => searchParams.get("q")), ["endpoint engineer", "endpoint administrator"]);
+});
+
+test("SerpAPI keeps a job, and its next page, when a list stands in for its detected extensions", async () => {
+  const { urls, jobs } = await runWith({ JOB_SERPAPI_MAX_PAGES: "2" }, () => ({
+    jobs_results: [{ ...endpointJob, detected_extensions: [] }],
+    serpapi_pagination: { next_page_token: "next" }
+  }));
+  assert.equal(urls.length, 2);
+  assert.equal(jobs.filter(Boolean).length, 2);
+});
+
+test("SerpAPI skips a listing without a usable link and keeps the rest of its paid page", async () => {
+  for (const unusable of [{}, { apply_options: [{ link: "not a url" }], share_link: "//broken" }]) {
+    const { urls, jobs } = await runWith({ JOB_SERPAPI_MAX_PAGES: "2" }, (_url, index) => ({
+      jobs_results: [{ ...endpointJob, share_link: undefined, ...unusable }, endpointJob],
+      serpapi_pagination: index === 0 ? { next_page_token: "next" } : {}
+    }));
+    assert.equal(urls.length, 2);
+    assert.deepEqual(jobs.map((job) => job?.title), [endpointJob.title, endpointJob.title]);
+  }
+});
+
+test("SerpAPI ends its run on a spent quota, not on a failure whose text mentions 429", async () => {
+  const searchesWhenSecondFails = async (fail: () => Response) => {
+    let sent = 0;
+    const { requests } = await runProvider(serpApiProvider, {
+      env: {
+        SERPAPI_API_KEY: "test-key",
+        JOB_SERPAPI_QUOTA_PREFLIGHT: "false",
+        JOB_SERPAPI_COUNTRIES: undefined,
+        JOB_SERPAPI_MAX_SEARCHES_PER_RUN: undefined,
+        JOB_SERPAPI_QUERIES: "intune,jamf,endpoint,mdm"
+      },
+      respond: () => (sent += 1) === 2 ? fail() : { jobs_results: [] }
+    });
+    return requests.length;
+  };
+  const failure = (status: number, body: string) => () => new Response(body, { status });
+  assert.equal(await searchesWhenSecondFails(failure(429, "")), 2);
+  assert.equal(await searchesWhenSecondFails(failure(500, "Your account has run out of searches.")), 2);
+  assert.equal(await searchesWhenSecondFails(failure(500, "request id 14291 failed")), 4);
+  assert.equal(await searchesWhenSecondFails(failure(500, "upstream said 429 today")), 4);
+  assert.equal(await searchesWhenSecondFails(() => { throw new Error("socket hang up after 429"); }), 4);
 });

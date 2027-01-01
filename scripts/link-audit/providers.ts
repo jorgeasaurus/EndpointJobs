@@ -1,104 +1,115 @@
+import { z } from "zod";
+
+/** A public job-detail API that can answer for a page whose HTML is only an application shell. */
 export type ProviderProbe = {
-  provider: "workday" | "greenhouse" | "lever" | "recruitee";
+  provider: string;
   url: string;
-  jobId?: string;
+  payloads: { open: z.ZodType; closed: z.ZodType; missing: (status: number) => z.ZodType };
+};
+type ProviderResult = { status: "ok" | "dead" | "unverified"; reason: string };
+
+type JobBoard = {
+  provider: string;
+  /** Matches host and path. Its groups are the arguments of `url` and `payloads`. */
+  address: RegExp;
+  url: (...groups: string[]) => string;
+  payloads: (...groups: string[]) => ProviderProbe["payloads"];
 };
 
-export type ProviderResult = {
-  status: "ok" | "dead" | "unverified";
-  reason: string;
-};
+const workdayPosting = z.object({ title: z.string(), id: z.string() });
 
-/** Use public job-detail APIs where the HTML page can be only an application shell. */
+const jobBoards: readonly JobBoard[] = [
+  {
+    provider: "Workday",
+    address: new RegExp(
+      String.raw`^(([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com)/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)(/job/.+?)(?:/apply)?/?$`
+    ),
+    url: (host, tenant, site, job) => `https://${host}/wday/cxs/${tenant}/${site}${job}`,
+    payloads: () => ({
+      open: z.object({ jobPostingInfo: workdayPosting.extend({ canApply: z.literal(true), posted: z.literal(true) }) }),
+      closed: z.object({
+        jobPostingInfo: z.union([
+          workdayPosting.extend({ canApply: z.literal(false) }),
+          workdayPosting.extend({ posted: z.literal(false) })
+        ])
+      }),
+      missing: (status) => z.object({
+        httpStatus: z.literal(status),
+        message: z.string().startsWith("not found: Job_Posting_Anchor_ID=")
+      })
+    })
+  },
+  {
+    provider: "Greenhouse",
+    address: /^(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?$/,
+    url: (board, id) => `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`,
+    payloads: (_board, id) => ({
+      open: z.object({ id: z.coerce.string().pipe(z.literal(id)), title: z.string() }),
+      closed: z.never(),
+      missing: (status) => z.object({ status: z.literal(status), error: z.literal("Job not found") })
+    })
+  },
+  {
+    provider: "Lever",
+    address: /^jobs\.((?:eu\.)?lever\.co)\/([\w-]+)\/([a-f0-9-]{36})(?:\/apply)?\/?$/i,
+    url: (host, company, id) => `https://api.${host}/v0/postings/${company}/${id}`,
+    payloads: (_host, _company, id) => ({
+      open: z.object({ id: z.literal(id), text: z.string() }),
+      closed: z.never(),
+      missing: () => z.object({ ok: z.literal(false), error: z.literal("Document not found") })
+    })
+  },
+  {
+    provider: "Recruitee",
+    address: /^([a-z0-9-]+\.recruitee\.com)\/o\/([\w-]+)(?:\/(?:c\/new|apply))?\/?$/,
+    url: (host, slug) => `https://${host}/api/offers/${slug}`,
+    payloads: (_host, slug) => ({
+      open: z.object({
+        offer: z.object({ slug: z.literal(slug), title: z.string(), status: z.literal("published") })
+      }),
+      closed: z.never(),
+      missing: () => z.object({ error: z.literal("Not Found") })
+    })
+  }
+];
+
 export function getProviderProbe(value: string): ProviderProbe | null {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (!["https:", "http:"].includes(url.protocol)) return null;
-  if (url.username || url.password || url.port) return null;
-  const host = url.hostname;
-  const path = url.pathname;
-  const workday = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$/);
-  const workdayPath = path.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?([a-zA-Z0-9_-]+)(\/job\/.+?)(?:\/apply)?\/?$/);
-  if (workday && workdayPath) {
-    return {
-      provider: "workday",
-      url: `https://${host}/wday/cxs/${workday[1]}/${workdayPath[1]}${workdayPath[2]}`,
-    };
-  }
-  const greenhousePath = path.match(/^\/([a-zA-Z0-9_-]+)\/jobs\/(\d+)\/?$/);
-  if (["boards.greenhouse.io", "job-boards.greenhouse.io"].includes(host) && greenhousePath) {
-    return {
-      provider: "greenhouse",
-      url: `https://boards-api.greenhouse.io/v1/boards/${greenhousePath[1]}/jobs/${greenhousePath[2]}`,
-      jobId: greenhousePath[2],
-    };
-  }
-  const leverPath = path.match(/^\/([a-zA-Z0-9_-]+)\/([a-f0-9-]{36})(?:\/apply)?\/?$/i);
-  if (["jobs.lever.co", "jobs.eu.lever.co"].includes(host) && leverPath) {
-    return {
-      provider: "lever",
-      url: `https://${host === "jobs.eu.lever.co" ? "api.eu.lever.co" : "api.lever.co"}/v0/postings/${leverPath[1]}/${leverPath[2]}`,
-      jobId: leverPath[2],
-    };
-  }
-  const recruiteePath = path.match(/^\/o\/([a-zA-Z0-9_-]+)(?:\/(?:c\/new|apply))?\/?$/);
-  if (/^[a-z0-9-]+\.recruitee\.com$/.test(host) && recruiteePath) {
-    return {
-      provider: "recruitee",
-      url: `https://${host}/api/offers/${recruiteePath[1]}`,
-      jobId: recruiteePath[1],
-    };
+  const page = URL.parse(value);
+  if (!page || !/^https?:$/.test(page.protocol) || page.username || page.password || page.port) return null;
+  for (const { provider, address, url, payloads } of jobBoards) {
+    const groups = address.exec(`${page.hostname}${page.pathname}`)?.slice(1);
+    if (groups) return { provider, url: url(...groups), payloads: payloads(...groups) };
   }
   return null;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
+/** Never interpret a challenge page, authorization failure, or malformed payload as a dead job. */
+export function classifyProviderPayload(
+  { provider, payloads }: ProviderProbe,
+  status: number,
+  body: string
+): ProviderResult {
+  const payload = parseJson(body);
+  const answers = (schema: z.ZodType) => schema.safeParse(payload).success;
+  const isSuccess = status >= 200 && status < 300;
+  const isMissing = status === 404 || status === 410;
+
+  if (isMissing && answers(payloads.missing(status))) {
+    return { status: "dead", reason: `${provider} job API confirms posting not found (${status})` };
+  }
+  if (isSuccess && answers(payloads.closed)) {
+    return { status: "dead", reason: `${provider} reports posting closed or applications disabled` };
+  }
+  if (isSuccess && answers(payloads.open)) {
+    return { status: "ok", reason: `${provider} public job API contains the open posting` };
+  }
+  return { status: "unverified", reason: `${provider} response did not verify the posting` };
 }
 
-/** Never interpret a challenge page, authorization failure, or malformed payload as a dead job. */
-export function classifyProviderPayload(probe: ProviderProbe, status: number, body: string): ProviderResult {
-  const unknown: ProviderResult = { status: "unverified", reason: `${probe.provider} response did not verify the posting` };
-  let payload: Record<string, unknown> | null;
+function parseJson(body: string): unknown {
   try {
-    payload = record(JSON.parse(body));
+    return JSON.parse(body);
   } catch {
-    return unknown;
+    return undefined;
   }
-  if (!payload) return unknown;
-  if (status === 404 || status === 410) {
-    const absent =
-      (probe.provider === "workday" && payload.httpStatus === status && typeof payload.message === "string" && payload.message.startsWith("not found: Job_Posting_Anchor_ID=")) ||
-      (probe.provider === "greenhouse" && payload.status === status && payload.error === "Job not found") ||
-      (probe.provider === "lever" && payload.ok === false && payload.error === "Document not found") ||
-      (probe.provider === "recruitee" && payload.error === "Not Found");
-    return absent ? { status: "dead", reason: `${probe.provider} job API confirms posting not found (${status})` } : unknown;
-  }
-  if (status < 200 || status >= 300) return unknown;
-  if (probe.provider === "workday") {
-    const job = record(payload.jobPostingInfo);
-    if (!job || typeof job.title !== "string" || typeof job.id !== "string") return unknown;
-    if (job.canApply === false || job.posted === false) return { status: "dead", reason: "Workday reports posting closed or applications disabled" };
-    if (job.canApply === true && job.posted === true) return { status: "ok", reason: "Workday confirms posted job accepts applications" };
-    return unknown;
-  }
-  if (probe.provider === "greenhouse" && String(payload.id) === probe.jobId && typeof payload.title === "string") {
-    return { status: "ok", reason: "Greenhouse public job API contains the posting" };
-  }
-  if (probe.provider === "lever" && payload.id === probe.jobId && typeof payload.text === "string") {
-    return { status: "ok", reason: "Lever public job API contains the posting" };
-  }
-  if (probe.provider === "recruitee") {
-    const job = record(payload.offer);
-    if (job && job.slug === probe.jobId && typeof job.title === "string" && job.status === "published") {
-      return { status: "ok", reason: "Recruitee confirms published posting" };
-    }
-  }
-  return unknown;
 }

@@ -1,36 +1,16 @@
 import { readJobId } from "@/lib/account/read-job-id";
-import { requireAccountUser } from "@/lib/account/require-user";
-import { rejectCrossOriginMutation } from "@/lib/auth/same-origin";
+import { accountWriteRoute, errorResponse } from "@/lib/account/route";
 
-export async function POST(request: Request) {
-  const rejected = rejectCrossOriginMutation(request, { requireJson: true });
-  if (rejected) return rejected;
-
-  const session = await requireAccountUser();
-  if (!session) return Response.json({ error: "Sign in required" }, { status: 401 });
-
+export const POST = accountWriteRoute({ requireJson: true }, async ({ supabase }, request) => {
   const jobId = await readJobId(request);
-  if (!jobId) return Response.json({ error: "Job id required" }, { status: 400 });
+  if (!jobId) return errorResponse(400, "Job id required");
 
   // record_job_view takes the user from auth.uid(), so a session records only its own views.
-  const { error } = await session.supabase.rpc("record_job_view", { p_job_id: jobId });
-  if (error) return Response.json({ error: "View could not be recorded" }, { status: 500 });
-  return Response.json({ recorded: true });
-}
+  const { error } = await supabase.rpc("record_job_view", { p_job_id: jobId });
+  return error ? errorResponse(500, "View could not be recorded") : Response.json({ recorded: true });
+});
 
-export async function DELETE(request: Request) {
-  const rejected = rejectCrossOriginMutation(request);
-  if (rejected) return rejected;
-
-  const session = await requireAccountUser();
-  if (!session) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
-  }
-
-  const { error } = await session.supabase.from("job_views").delete().eq("user_id", session.user.id);
-  if (error) {
-    return Response.json({ error: "View history could not be cleared" }, { status: 500 });
-  }
-
-  return Response.json({ cleared: true });
-}
+export const DELETE = accountWriteRoute({ requireJson: false }, async ({ supabase, user }) => {
+  const { error } = await supabase.from("job_views").delete().eq("user_id", user.id);
+  return error ? errorResponse(500, "View history could not be cleared") : Response.json({ cleared: true });
+});

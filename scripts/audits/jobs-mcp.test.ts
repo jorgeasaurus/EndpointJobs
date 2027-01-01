@@ -6,6 +6,7 @@ import { queryJobs } from "../../src/lib/jobs-api";
 import { jobsApiQueryContract } from "../../src/lib/jobs-api-contract";
 import { jobsMcpSearchSchema, registerJobsMcpTools } from "../../src/lib/jobs-mcp";
 import type { Job, JobsFeed } from "../../src/types/job";
+import { defined } from "./defined";
 
 const now = new Date("2026-10-04T12:00:00Z");
 function job(id: string, overrides: Partial<Job> = {}): Job {
@@ -58,11 +59,11 @@ test("MCP discovers three read-only tools and schemas stay aligned with the quer
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), ["get_filter_options", "get_job", "search_jobs"]);
     for (const tool of tools) assert.equal(tool.annotations?.readOnlyHint, true);
-    const schema = tools.find((tool) => tool.name === "search_jobs")!.inputSchema;
+    const schema = defined(tools.find((tool) => tool.name === "search_jobs")).inputSchema;
     assert.equal(schema.additionalProperties, false);
     assert.deepEqual(Object.keys(schema.properties ?? {}).sort(), Object.keys(jobsApiQueryContract).sort());
     for (const [key, definition] of Object.entries(jobsApiQueryContract)) {
-      const property = schema.properties![key] as Record<string, unknown>;
+      const property = schema.properties?.[key] as Record<string, unknown>;
       if (definition.kind === "multi") {
         assert.deepEqual((property.items as Record<string, unknown>).enum, definition.values);
       } else if (definition.kind === "enum") {
@@ -75,7 +76,7 @@ test("MCP discovers three read-only tools and schemas stay aligned with the quer
     }
     const options = await call(client, "get_filter_options");
     assert.deepEqual(options.filters, schema.properties);
-    assert.equal((options.filters as Record<string, { maximum?: number }>).page.maximum, Number.MAX_SAFE_INTEGER);
+    assert.equal(defined((options.filters as Record<string, { maximum?: number }>).page).maximum, Number.MAX_SAFE_INTEGER);
     assert.deepEqual(options.meta, { updatedAt: feed.updatedAt });
   });
 });
@@ -106,13 +107,14 @@ test("MCP search summaries retain attribution and links while details retain ful
     const search = await call(client, "search_jobs");
     const summaries = search.data as Job[];
     assert.equal(summaries.length, 3);
-    const summary = summaries.find((item) => item.id === "alpha")!;
+    const summary = defined(summaries.find((item) => item.id === "alpha"));
+    const alpha = defined(feed.jobs[0]);
     assert.equal("description" in summary, false);
-    assert.equal(summary.sourceUrl, feed.jobs[0].sourceUrl);
-    assert.equal(summary.applyUrl, feed.jobs[0].applyUrl);
-    assert.equal(summary.attributionLabel, feed.jobs[0].attributionLabel);
+    assert.equal(summary.sourceUrl, alpha.sourceUrl);
+    assert.equal(summary.applyUrl, alpha.applyUrl);
+    assert.equal(summary.attributionLabel, alpha.attributionLabel);
     const detail = await call(client, "get_job", { id: "alpha" });
-    assert.deepEqual(detail, { data: feed.jobs[0], meta: { updatedAt: feed.updatedAt } });
+    assert.deepEqual(detail, { data: alpha, meta: { updatedAt: feed.updatedAt } });
     const empty = await call(client, "search_jobs", { q: "nonexistent-role" });
     assert.deepEqual(empty.data, []);
     assert.equal((empty.meta as { total: number }).total, 0);

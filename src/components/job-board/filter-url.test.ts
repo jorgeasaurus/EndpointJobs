@@ -30,7 +30,7 @@ test("all filters roundtrip and preserve unrelated URL parameters", () => {
 });
 
 test("one tool is encoded in the pathname and clear removes all filter parameters", () => {
-  const filters = { ...initialFilterState, selectedTools: [toolOptions[0]] };
+  const filters = { ...initialFilterState, selectedTools: toolOptions.slice(0, 1) };
   const params = mergeFilterStateIntoSearchParams(new URLSearchParams("q=old&tools=old"), filters);
   assert.equal(params.has("tools"), false);
   assert.deepEqual(filterStateFromLocation(getBoardPathnameForFilters(filters), params), filters);

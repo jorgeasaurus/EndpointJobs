@@ -9,7 +9,7 @@ const UNREACHABLE_CODES = new Set([
   "ENETUNREACH"
 ]);
 
-export type DatabaseProbeOutcome = "run" | "skip" | "fail";
+type DatabaseProbeOutcome = "run" | "skip" | "fail";
 
 export function resolveDatabaseConnection(
   env: { SUPABASE_DB_URL?: string } = { SUPABASE_DB_URL: process.env.SUPABASE_DB_URL }

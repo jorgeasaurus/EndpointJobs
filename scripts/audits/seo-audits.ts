@@ -1,14 +1,17 @@
+import { Analytics } from "@vercel/analytics/next";
 import { existsSync } from "node:fs";
-import { mock } from "node:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ComponentProps } from "react";
 
-import JobPage from "../../src/app/jobs/[id]/page";
+import * as jobPage from "../../src/app/jobs/[id]/page";
+import JobsDirectory from "../../src/app/jobs/page";
+import * as toolPage from "../../src/app/[tool]/page";
 import { DescriptionContent } from "../../src/components/job-board/description-content";
 import { getJobDescriptionBlocks } from "../../src/lib/jobs";
-import feedData from "../../src/data/jobs.json";
 
+import robots from "../../src/app/robots";
 import sitemap from "../../src/app/sitemap";
-import { getEndpointToolUrl } from "../../src/app/site-metadata";
+import * as siteMetadata from "../../src/app/site-metadata";
+import { SiteAnalytics } from "../../src/components/site-analytics";
 import {
   getHomeJsonLd,
   getJobJsonLd,
@@ -27,33 +30,44 @@ import {
   assertEqual,
   assertIds,
   assertIncludes,
+  assertNotEqual,
   assertNotIncludes,
   assertTruthy,
-  fixedAuditNow,
   makeJob,
   type AuditContext
 } from "./shared";
+import { navigationError, renderPage, withPublishedJobs } from "./pages";
 
-export async function auditSeo({ feed, run, sources }: AuditContext) {
-  await run("FEAT-051", "Metadata, Open Graph, and Twitter cards are configured", () => {
+const { getEndpointToolUrl, siteTitle } = siteMetadata;
+
+export async function auditSeo({ feed, jobCardMarkup, run, sources }: AuditContext) {
+  await run("FEAT-051", "Metadata, Open Graph, and Twitter cards are configured", async () => {
     ["metadataBase", "openGraph", "twitter", "siteKeywords", "creator", "publisher", "canonical"].forEach((text) =>
       assertIncludes(sources.layout, text)
     );
-    assertIncludes(sources.siteMetadata, "Endpoint Engineering Jobs", "search-focused title");
-    assertNotIncludes(sources.siteMetadata, "specialtySearchLinks", "removed specialty links");
-    assertIncludes(sources.jobCard, "id={`job-${job.id}`}", "stable job anchors");
-    assertIncludes(sources.jobCard, "getJobPath(job.id)", "crawlable job detail links");
-    assertIncludes(sources.jobPage, "generateMetadata", "unique job metadata");
-    assertTruthy(
-      /alternates:\s*\{[\s\S]*?\bcanonical:\s*url\b/.test(sources.jobPage),
-      "job self-canonical"
+    assertIncludes(siteTitle, "Endpoint Engineering Jobs", "search-focused title");
+    assertEqual("specialtySearchLinks" in siteMetadata, false, "removed specialty links");
+    assertIncludes(jobCardMarkup, 'id="job-card-job"', "stable job anchors");
+    assertIncludes(jobCardMarkup, 'href="/jobs/card-job"', "crawlable job detail links");
+
+    const jobs = Array.from({ length: 51 }, (_, index) =>
+      makeJob({ id: `seo-${index}`, title: `Endpoint Engineer ${index}`, company: `Company ${index}` })
     );
-    assertIncludes(sources.jobDirectory, "getJobsDirectoryPath(item)", "crawlable directory pages");
-    assertIncludes(
-      sources.jobDirectory,
-      "page > Math.max(totalPages, 1)",
-      "empty feed keeps page 1 valid"
-    );
+    await withPublishedJobs(jobs, async () => {
+      const [first, second] = await Promise.all(
+        ["seo-0", "seo-1"].map((id) => jobPage.generateMetadata({ params: Promise.resolve({ id }) }))
+      );
+      assertEqual(first?.title, "Endpoint Engineer 0 at Company 0", "unique job metadata");
+      assertNotEqual(first?.title, second?.title);
+      assertEqual(first?.alternates?.canonical, "https://endpointjobs.dev/jobs/seo-0", "job self-canonical");
+      const directory = renderPage(await JobsDirectory({ searchParams: Promise.resolve({}) }));
+      assertIncludes(directory, 'href="/jobs?page=2"', "crawlable directory pages");
+    });
+    await withPublishedJobs([], async () => {
+      const openPage = (page: string) => navigationError(JobsDirectory({ searchParams: Promise.resolve({ page }) }));
+      assertEqual(await openPage("1"), "rendered", "empty feed keeps page 1 valid");
+      assertIncludes(await openPage("2"), "404", "empty feed has no page 2");
+    });
     assertTruthy(existsSync("public/og-image.png"), "missing public/og-image.png");
   });
 
@@ -63,24 +77,16 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
       id: "audit-repeated-description-paragraphs",
       description: `${paragraph}\n\n${paragraph}`
     });
-    const jobs = feedData.jobs as Job[];
-    assertTruthy(!jobs.some((candidate) => candidate.id === job.id), "unique paragraph fixture id");
-    mock.timers.enable({ apis: ["Date"], now: fixedAuditNow });
-    jobs.push(job);
 
-    try {
-      const page = await JobPage({ params: Promise.resolve({ id: job.id }) });
-      const markup = renderToStaticMarkup(page);
+    await withPublishedJobs([job], async () => {
+      const markup = renderPage(await jobPage.default({ params: Promise.resolve({ id: job.id }) }));
       assertEqual(markup.split(`<p>${paragraph}</p>`).length - 1, 2, "both duplicate paragraphs render");
       const keys = DescriptionContent({ blocks: getJobDescriptionBlocks(job) })
         .filter((element) => element.type === "p")
         .map((element) => element.key);
       assertEqual(keys.length, 2, "both paragraph elements are present");
       assertEqual(new Set(keys).size, 2, "duplicate content has distinct keys");
-    } finally {
-      jobs.splice(jobs.indexOf(job), 1);
-      mock.timers.reset();
-    }
+    });
   });
 
   await run("FEAT-052", "Home JSON-LD emits escaped collection data", () => {
@@ -438,15 +444,26 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
   });
 
   await run("FEAT-053", "Sitemap and robots point at the canonical site", async () => {
-    assertIncludes(sources.sitemap, "feed.updatedAt");
-    assertIncludes(sources.sitemap, "siteUrl");
-    assertIncludes(sources.sitemap, "images");
-    assertIncludes(sources.sitemap, "getJobUrl(job.id)", "job detail URLs");
-    assertIncludes(sources.sitemap, "getApiDocsPath()", "API docs URL");
-    assertIncludes(sources.sitemap, "isActiveJob(job)", "active jobs only");
-    assertIncludes(sources.sitemap, "getCanonicalSeoJobs(activeJobs)", "canonical jobs only");
-    assertIncludes(sources.sitemap, "getEndpointToolUrl(tool)", "endpoint tool page URLs");
-    assertNotIncludes(sources.sitemap, "job.fetchedAt", "fetch time as false last-modified");
+    const active = makeJob({ id: "sitemap-active", fetchedAt: "2026-06-01T00:00:00.000Z" });
+    const expired = makeJob({ id: "sitemap-expired", title: "Expired Engineer", staleAfter: "2026-06-02T00:00:00.000Z" });
+    const description = "Direct provider role details. ".repeat(50);
+    const direct = makeJob({ id: "sitemap-direct", company: "Twin", source: "Greenhouse", description });
+    const copy = makeJob({ id: "sitemap-copy", company: "Twin", source: "The Muse", description });
+    await withPublishedJobs([active, expired, direct, copy], async () => {
+      const entries = await sitemap();
+      const jobEntries = entries.filter(({ url }) => url.includes("/jobs/"));
+      assertEqual(
+        jobEntries.map(({ url }) => url).join(","),
+        "https://endpointjobs.dev/jobs/sitemap-active,https://endpointjobs.dev/jobs/sitemap-direct",
+        "sitemap lists active canonical jobs only"
+      );
+      assertTruthy(jobEntries.every((entry) => !entry.lastModified), "fetch time must not pose as last-modified");
+      const [home] = entries;
+      assertEqual(home?.url, "https://endpointjobs.dev");
+      assertEqual(new Date(home?.lastModified ?? 0).toISOString(), feed.updatedAt, "home follows the feed's date");
+      assertIncludes(home?.images?.join() ?? "", "/og-image.png");
+      assertTruthy(entries.some(({ url }) => url.endsWith("/api-docs")), "API docs URL");
+    });
 
     const sitemapUrls = (await sitemap()).map((entry) => entry.url);
     assertTruthy(sitemapUrls.includes("https://endpointjobs.dev/remote"), "sitemap missing remote page");
@@ -456,9 +473,10 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
         `sitemap missing ${getEndpointToolSlug(tool)} page`
       );
     }
-    assertIncludes(sources.robots, "sitemap");
-    assertIncludes(sources.robots, "Googlebot");
-    assertIncludes(sources.robots, "host: siteUrl");
+    const { host, rules, sitemap: sitemapUrl } = robots();
+    assertEqual(sitemapUrl, "https://endpointjobs.dev/sitemap.xml");
+    assertEqual(host, "https://endpointjobs.dev");
+    assertTruthy([rules].flat().some(({ userAgent }) => userAgent === "Googlebot"), "Googlebot rule");
 
     const fullDescription = "Direct provider role details. ".repeat(50);
     const canonicalJobs = getCanonicalSeoJobs([
@@ -536,8 +554,23 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
 
   await run("FEAT-054", "Vercel Analytics is installed globally", () => {
     assertIncludes(sources.layout, "<SiteAnalytics />");
-    assertIncludes(sources.siteAnalytics, "@vercel/analytics/next");
-    assertIncludes(sources.siteAnalytics, "<Analytics beforeSend={dropCrawlerEvents} />");
+    // JSX elements have untyped props.
+    const analytics: unknown = SiteAnalytics();
+    if (!isValidElement<ComponentProps<typeof Analytics>>(analytics)) throw new Error("SiteAnalytics renders nothing");
+    assertEqual<unknown>(analytics.type, Analytics);
+    const event = { type: "pageview", url: "https://endpointjobs.dev" } as const;
+    const { beforeSend } = analytics.props;
+    const sentAs = (userAgent: string) => {
+      const { userAgent: original } = navigator;
+      Object.defineProperty(navigator, "userAgent", { configurable: true, value: userAgent });
+      try {
+        return beforeSend?.(event);
+      } finally {
+        Object.defineProperty(navigator, "userAgent", { configurable: true, value: original });
+      }
+    };
+    assertEqual(sentAs("Mozilla/5.0 (compatible; Googlebot/2.1)"), null, "crawler visits are not counted");
+    assertEqual(sentAs("Mozilla/5.0 (Macintosh)"), event, "other visits are counted");
     assertIncludes(sources.packageJson, "\"@vercel/analytics\"");
   });
 
@@ -559,11 +592,19 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertIncludes(sources.issueConfig, "blank_issues_enabled");
   });
 
-  await run("FEAT-078", "Crawlable job detail pages prerender with canonical redirects and JSON-LD", () => {
-    assertIncludes(sources.jobPage, "generateStaticParams", "static prerendering per job");
-    assertIncludes(sources.jobPage, "permanentRedirect(getJobPath(canonicalJobId))", "duplicates redirect to canonical id");
-    assertIncludes(sources.jobPage, "notFound()", "unknown ids 404");
-    assertIncludes(sources.jobPage, "serializeJsonLd(getJobJsonLd(job))", "JobPosting JSON-LD");
+  await run("FEAT-078", "Crawlable job detail pages prerender with canonical redirects and JSON-LD", async () => {
+    const twin = { company: "Twin", description: "Direct provider role details. ".repeat(50) };
+    const direct = makeJob({ ...twin, id: "twin-direct", source: "Greenhouse" });
+    const copy = makeJob({ ...twin, id: "twin-copy", source: "The Muse" });
+    await withPublishedJobs([direct, copy], async () => {
+      const open = (id: string) => jobPage.default({ params: Promise.resolve({ id }) });
+      assertEqual((await jobPage.generateStaticParams()).length > 0, true, "static prerendering per job");
+      const redirect = await navigationError(open(copy.id));
+      assertIncludes(redirect, "NEXT_REDIRECT");
+      assertIncludes(redirect, "/jobs/twin-direct;308", "duplicates redirect to canonical id");
+      assertIncludes(await navigationError(open("unknown")), "404", "unknown ids 404");
+      assertIncludes(renderPage(await open(direct.id)), serializeJsonLd(getJobJsonLd(direct)), "JobPosting JSON-LD");
+    });
 
     const job = makeJob({
       id: "seo-detail-job",
@@ -590,18 +631,27 @@ export async function auditSeo({ feed, run, sources }: AuditContext) {
     assertEqual(canonicalIndex.get(job.id), job.id, "unique job is its own canonical id");
   });
 
-  await run("FEAT-080", "Shareable endpoint tool pages prerender with unique SEO", () => {
-    assertIncludes(sources.toolPage, "generateStaticParams", "static prerendering per tool");
-    assertIncludes(sources.toolPage, "dynamicParams = false", "unknown slugs 404");
-    assertIncludes(sources.toolPage, "notFound()", "unknown slugs 404");
-    assertIncludes(sources.toolPage, "generateMetadata", "unique tool metadata");
-    assertTruthy(
-      /alternates:\s*\{[\s\S]*?\bcanonical:\s*url\b/.test(sources.toolPage),
-      "tool self-canonical"
+  await run("FEAT-080", "Shareable endpoint tool pages prerender with unique SEO", async () => {
+    assertEqual(
+      toolPage.generateStaticParams().map(({ tool }) => tool).join(","),
+      endpointToolOptions.map(getEndpointToolSlug).join(","),
+      "static prerendering per tool"
     );
-    assertIncludes(sources.toolPage, "initialSelectedTools={[tool]}", "reuses JobBoard with tool preselected");
-    assertIncludes(sources.jobBoard, "initialSelectedTools", "JobBoard accepts an initial tool filter");
-    assertIncludes(sources.controls, "getEndpointToolPath(tool)", "tool chips link to shareable URLs");
+    assertEqual(toolPage.dynamicParams, false, "unknown slugs 404");
+    const toolProps = (tool: string) => ({ params: Promise.resolve({ tool }) });
+    assertIncludes(await navigationError(toolPage.default(toolProps("not-a-tool"))), "404", "unknown slugs 404");
+    const intuneMetadata = await toolPage.generateMetadata(toolProps("intune"));
+    assertNotEqual(intuneMetadata.title, (await toolPage.generateMetadata(toolProps("jamf"))).title);
+    assertEqual(intuneMetadata.alternates?.canonical, "https://endpointjobs.dev/intune", "tool self-canonical");
+
+    const intuneJob = makeJob({ title: "Intune Role", tools: ["Intune"] });
+    const jamfJob = makeJob({ id: "jamf", title: "Jamf Role", tools: ["Jamf"] });
+    await withPublishedJobs([intuneJob, jamfJob], async () => {
+      const markup = renderPage(await toolPage.default(toolProps("intune")));
+      assertIncludes(markup, "Intune Role", "reuses JobBoard with tool preselected");
+      assertNotIncludes(markup, "Jamf Role", "reuses JobBoard with tool preselected");
+      assertTruthy(/<a aria-current="page"[^>]*href="\/intune"/.test(markup), "tool chips link to shareable URLs");
+    });
     assertIncludes(
       sources.urlSyncedFilters,
       "router.replace",

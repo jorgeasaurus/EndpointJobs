@@ -2,6 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
+import { fieldsOf } from "@/lib/json";
+
 const sessionKey = "endpoint-jobs-visit-counted";
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -36,8 +38,7 @@ async function loadVisitCount() {
   const counted = wasCounted();
   try {
     const response = await fetch("/api/visits", { method: counted ? "GET" : "POST" });
-    if (!response.ok) return;
-    const { count } = await response.json() as { count: unknown };
+    const count = response.ok ? fieldsOf(await response.json())?.count : undefined;
     if (typeof count !== "number") return;
     visitCount = count;
     if (!counted) markCounted();

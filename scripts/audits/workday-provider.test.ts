@@ -6,7 +6,8 @@ import { initialFilterState } from "../../src/components/job-board/filter-model"
 import { filterJobs } from "../../src/lib/job-filters";
 import { isPostedDateKnown } from "../../src/lib/jobs";
 import { workdayProvider, WorkdayDetailError, WorkdayIncompleteSnapshotError } from "../job-refresh/providers/workday";
-import { defaultWorkdaySites } from "../job-refresh/providers/workday-sites";
+import { getWorkdaySites } from "../job-refresh/providers/workday-sites";
+import { itemAt } from "./item-at";
 
 test("Workday details preserve original dates, qualify generic titles, and exclude closed or stale postings", async () => {
   const originalFetch = globalThis.fetch;
@@ -39,15 +40,15 @@ test("Workday details preserve original dates, qualify generic titles, and exclu
     const jobs = (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt: new Date("2026-09-12T12:00:00Z") })).filter((job) => job !== null);
     assert.equal(detailRequests, details.length, "Details are fetched once across overlapping queries");
     assert.equal(jobs.length, 3);
-    assert.equal(jobs[0].postedAt, "2026-09-11T00:00:00.000Z");
-    assert.equal(jobs[0].expiresAt, "2026-09-12T23:59:59.999Z");
-    assert.equal(jobs[0].staleAfter, jobs[0].expiresAt);
-    assert.equal(jobs[0].employmentType, "Full-time");
-    assert.equal(jobs[1].workplace, "Hybrid");
-    assert.equal(jobs[2].workplace, "Hybrid");
-    assert.match(jobs[0].description ?? "", /Microsoft Intune/);
-    assert.ok(jobs[0].tools.includes("Intune"));
-    assert.equal(jobs[0].location, "Chicago, IL");
+    assert.equal(itemAt(jobs, 0).postedAt, "2026-09-11T00:00:00.000Z");
+    assert.equal(itemAt(jobs, 0).expiresAt, "2026-09-12T23:59:59.999Z");
+    assert.equal(itemAt(jobs, 0).staleAfter, itemAt(jobs, 0).expiresAt);
+    assert.equal(itemAt(jobs, 0).employmentType, "Full-time");
+    assert.equal(itemAt(jobs, 1).workplace, "Hybrid");
+    assert.equal(itemAt(jobs, 2).workplace, "Hybrid");
+    assert.match(itemAt(jobs, 0).description ?? "", /Microsoft Intune/);
+    assert.ok(itemAt(jobs, 0).tools.includes("Intune"));
+    assert.equal(itemAt(jobs, 0).location, "Chicago, IL");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSites === undefined) delete process.env.JOB_WORKDAY_SITES;
@@ -107,11 +108,12 @@ test("Workday detail locations ignore blanks and fall back to search metadata", 
 
 test("Workday defaults include GEICO's focused endpoint searches", () => {
   assert.deepEqual(
-    defaultWorkdaySites.find((site) => site.name === "GEICO"),
+    getWorkdaySites().find((site) => site.name === "GEICO"),
     {
       name: "GEICO",
       url: "https://geico.wd1.myworkdayjobs.com/wday/cxs/geico/External/jobs",
-      queries: ["Endpoint", "Intune"]
+      queries: ["Endpoint", "Intune"],
+      details: "preferred"
     }
   );
 });
@@ -546,7 +548,7 @@ test("Workday stops retrying timeouts when the site deadline leaves no room for 
 });
 
 test("Workday detail overrides honor explicit false and inherit defaults only when omitted", async () => {
-  const site = defaultWorkdaySites.find((site) => "fetchDetails" in site && site.fetchDetails);
+  const site = getWorkdaySites().find((site) => site.details === "required");
   assert.ok(site);
   const originalFetch = globalThis.fetch;
   const originalSites = process.env.JOB_WORKDAY_SITES;
@@ -601,6 +603,14 @@ test("Workday rejects configured sites without normalized queries", async (t) =>
     (error) => error instanceof WorkdayIncompleteSnapshotError
       && error.cause instanceof Error
       && /Invalid JOB_WORKDAY_SITES entry/.test(error.cause.message),
+  );
+});
+
+test("Workday rejects a configured site whose URL is not a URL", async (t) => {
+  useWorkdaySites(t, "Example|example.com/jobs|Endpoint;;Other|https://example.com/wday/cxs/example/Careers/jobs|Endpoint");
+  await assert.rejects(
+    workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt }),
+    (error) => error instanceof WorkdayIncompleteSnapshotError && /Invalid JOB_WORKDAY_SITES entry/.test(error.message)
   );
 });
 
@@ -733,7 +743,7 @@ for (const malformed of [{ additionalLocations: 42, location: "Chicago" }, { add
 
 for (const suffix of ["/", "///"]) {
   test(`Workday inherits detail-enabled defaults for URL suffix ${suffix}`, async (t) => {
-      const site = defaultWorkdaySites.find((site) => "fetchDetails" in site && site.fetchDetails);
+      const site = getWorkdaySites().find((site) => site.details === "required");
     assert.ok(site);
     const originalSites = process.env.JOB_WORKDAY_SITES;
     process.env.JOB_WORKDAY_SITES = `${site.name}|${site.url}${suffix}|Endpoint`;
@@ -1196,10 +1206,10 @@ test("Workday adds descriptions to relevant jobs on sites without a detail setti
 
   assert.deepEqual(details, ["/wday/cxs/example/Careers/job/Chicago/Endpoint-Engineer_R123"], "One request, for the relevant job only");
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].description, jobDescription);
-  assert.match(jobs[0].summary, /^Manage Microsoft Intune devices\./);
-  assert.equal(jobs[0].postedAt, "2026-06-01T00:00:00.000Z");
-  assert.ok(jobs[0].staleAfter > fetchedAt.toISOString(), "An old posting that is still listed stays");
+  assert.equal(itemAt(jobs, 0).description, jobDescription);
+  assert.match(itemAt(jobs, 0).summary, /^Manage Microsoft Intune devices\./);
+  assert.equal(itemAt(jobs, 0).postedAt, "2026-06-01T00:00:00.000Z");
+  assert.ok(itemAt(jobs, 0).staleAfter > fetchedAt.toISOString(), "An old posting that is still listed stays");
 });
 
 test("Workday optional details keep the job ID and drop postings the detail page says are closed", async (t) => {
@@ -1208,7 +1218,7 @@ test("Workday optional details keep the job ID and drop postings the detail page
   t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) =>
     init?.method === "POST" ? workdaySearchResponse([detailPosting]) : detail());
   const run = async () => (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt })).filter((job) => job !== null);
-  const [searchOnly] = await run();
+  const searchOnly = itemAt(await run(), 0);
 
   process.env.JOB_WORKDAY_SITES = optionalSite;
   assert.deepEqual(await run(), [], "404 is closed");
@@ -1219,7 +1229,7 @@ test("Workday optional details keep the job ID and drop postings the detail page
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Pastry Chef", jobDescription: "Bake bread." } });
   assert.equal((await run()).length, 1, "A listed job stays even if its details would not pass the filters");
   detail = () => Response.json({ jobPostingInfo: { ...validDetail, title: "Endpoint Engineer (Hybrid)" } });
-  assert.equal((await run())[0].id, searchOnly.id, "Published URLs survive");
+  assert.equal(itemAt(await run(), 0).id, searchOnly.id, "Published URLs survive");
 });
 
 test("Workday keeps published details, then the search result, when optional details are throttled", async (t) => {
@@ -1238,23 +1248,25 @@ test("Workday keeps published details, then the search result, when optional det
   const run = async (previousJobs?: Job[]) =>
     (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
 
-  const [listed, other] = await run();
+  const searched = await run();
+  const [listed, other] = [itemAt(searched, 0), itemAt(searched, 1)];
   assert.equal(detailRequests, 4, "One job waits through the schedule; the rest of the site is not requested");
   assert.equal(other.title, "Intune Engineer");
 
   const published = { ...listed, description: "Published description", fetchedAt: "2026-09-11T12:00:00.000Z", staleAfter: "2026-09-20T12:00:00.000Z", expiresAt: "2026-09-20T12:00:00.000Z" };
   const [kept, unchanged] = await run([published]);
+  assert.ok(kept);
   assert.equal(kept.description, "Published description");
   assert.equal(kept.fetchedAt, listed.fetchedAt);
   assert.equal(kept.expiresAt, listed.expiresAt);
   assert.deepEqual(unchanged, other);
 
   const shortDetails = { ...listed, description: undefined, location: "Chicago, IL; Austin, TX" };
-  assert.equal((await run([shortDetails]))[0].location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
+  assert.equal(itemAt(await run([shortDetails]), 0).location, "Chicago, IL; Austin, TX", "Published details without a stored description are kept too");
 
   const undated = { ...published, postedAt: published.fetchedAt, postedAtEvidence: undefined };
   assert.equal(isPostedDateKnown(undated), false);
-  assert.equal((await run([undated]))[0].postedAt, listed.postedAt, "An old fetch time does not become a posting date");
+  assert.equal(itemAt(await run([undated]), 0).postedAt, listed.postedAt, "An old fetch time does not become a posting date");
 });
 
 test("Workday keeps a throttled ordinary site's unseen jobs for up to 14 days", async (t) => {
@@ -1273,7 +1285,7 @@ test("Workday keeps a throttled ordinary site's unseen jobs for up to 14 days", 
     throttleFrom = answeredSearches;
     return (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
   };
-  const [listed] = await run(undefined, 2);
+  const listed = itemAt(await run(undefined, 2), 0);
   const unseen = (id: string, change: Partial<Job> = {}): Job =>
     ({ ...listed, id, sourceUrl: `https://example.com/Careers/job/Chicago/${id}`, fetchedAt: "2026-08-29T12:00:00.000Z", ...change });
   const kept = unseen("kept");
@@ -1330,14 +1342,145 @@ test("Workday does not carry the old URL of a renamed posting this run saw", asy
 
   const listed = await run();
   assert.equal(listed.length, 3);
-  assert.match(listed[0].sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
+  assert.match(itemAt(listed, 0).sourceUrl, /Chicago\/Endpoint-Engineer_R123$/);
   assert.deepEqual(listed.slice(1).map((job) => job.id), ["second-posting", "other"], "Another posting of the same requisition is kept");
   detailsThrottled = true;
-  const [renamed] = await run();
-  assert.equal(renamed.id, listed[0].id);
+  const renamed = itemAt(await run(), 0);
+  assert.equal(renamed.id, itemAt(listed, 0).id);
   assert.equal(renamed.title, "Endpoint Engineer");
   assert.equal(renamed.description, "Published description", "Its text survives the rename when details fail");
   detailsThrottled = false;
   closed = true;
   assert.deepEqual((await run()).map((job) => job.id), ["second-posting", "other"], "Its closed result counts for the old URL too");
+});
+
+const requiredSite = "Example|https://example.com/wday/cxs/example/Careers/jobs|Endpoint|true";
+const fetchWorkday = async (previousJobs?: Job[]) =>
+  (await workdayProvider.fetchJobs({ url: workdayProvider.defaultUrl, fetchedAt, previousJobs })).filter((job) => job !== null);
+
+test("Workday reads only its own posted-on wording as a date", async (t) => {
+  useWorkdaySites(t, `${optionalSite}|false`);
+  const now = fetchedAt.toISOString();
+  const expected: Array<[postedOn: unknown, postedAt: string]> = [
+    ["Posted Today", now],
+    ["Just posted", now],
+    ["Posted Yesterday", "2026-09-11T12:00:00.000Z"],
+    ["Updated today, posted yesterday", "2026-09-11T12:00:00.000Z"],
+    ["Posted 3 Days Ago", "2026-09-09T12:00:00.000Z"],
+    ["Posted 30+ Days Ago", "2026-08-13T12:00:00.000Z"],
+    ["Posted 2 Weeks Ago", "2026-08-29T12:00:00.000Z"],
+    ["Posted 1 Month Ago", "2026-08-13T12:00:00.000Z"],
+    ...["Posted 3", "3", 3, "Posted 1/2", "Posted 2024", "12/25/2026", "Posted on December 25, 2027", "5 days ago",
+      "Posted 2 hours ago", "2026-09-01", ""].map((postedOn): [unknown, string] => [postedOn, now])
+  ];
+  t.mock.method(globalThis, "fetch", async () => workdaySearchResponse(expected.map(([postedOn], index) => (
+    { ...detailPosting, externalPath: `/job/Chicago/Endpoint-Engineer_R${index}`, postedOn }
+  ))));
+  const jobs = await fetchWorkday();
+  assert.deepEqual(jobs.map((job, index) => [expected[index]?.[0], job.postedAt]), expected);
+});
+
+test("Workday accepts only its known workplace labels", async (t) => {
+  useWorkdaySites(t, requiredSite);
+  const expected = [
+    ["Remote", "Remote"], ["HYBRID", "Hybrid"], ["Onsite", "On-site"], ["On-Site", "On-site"], ["On Site", "On-site"],
+    ["Re mote", "On-site"], ["hy-brid", "On-site"], ["constructor", "On-site"]
+  ];
+  t.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return workdaySearchResponse(expected.map((_, index) => (
+        { ...detailPosting, externalPath: `/job/Chicago/Endpoint-Engineer_R${index}` }
+      )));
+    }
+    const remoteType = expected[Number(String(input).split("_R").at(-1))]?.[0];
+    return Response.json({ jobPostingInfo: { ...validDetail, location: "Chicago, IL", remoteType } });
+  });
+  const jobs = await fetchWorkday();
+  assert.deepEqual(jobs.map((job, index) => [expected[index]?.[0], job.workplace]), expected);
+});
+
+test("Workday location slugs split on hyphens and underscores, not on encoded spaces", async (t) => {
+  useWorkdaySites(t, `${optionalSite}|false`);
+  const expected = [
+    ["Austin-TX/Engineer_R0", "Austin, TX"],
+    ["US-TX-Fort-Worth/Engineer_R1", "Fort Worth, TX"],
+    ["Charleston_West_Virginia/Engineer_R2", "Charleston, WV"],
+    ["West-Virginia/Engineer_R3", "West Virginia"],
+    ["Fort%20Worth-TX/Engineer_R4", "Fort Worth, TX"],
+    ["Albany-New%20York/Engineer_R5", "Albany, NY"],
+    ["Austin%20TX/Engineer_R6", "Austin Tx"],
+    ["US%20TX%20Austin/Engineer_R7", "Us Tx Austin"],
+    ["Charleston%20West%20Virginia/Engineer_R8", "Charleston West Virginia"],
+    ["%20/Austin-TX_R9", "Austin Tx R9"]
+  ];
+  t.mock.method(globalThis, "fetch", async () => workdaySearchResponse(expected.map(([path]) => (
+    { ...detailPosting, externalPath: `/job/${path}`, locationsText: "2 Locations" }
+  ))));
+  const jobs = await fetchWorkday();
+  assert.deepEqual(jobs.map((job, index) => [expected[index]?.[0], job.location]), expected);
+});
+
+const cyclicCause = new Error("socket");
+cyclicCause.cause = cyclicCause;
+const coded = (code: string) => Object.assign(new Error("connect"), { code });
+for (const [label, error, requests] of [
+  ["a TypeError caused by a named timeout", new TypeError("fetch failed", { cause: { name: "HeadersTimeoutError" } }), 2],
+  ["a TypeError caused by a plain timeout code", new TypeError("fetch failed", { cause: { code: "ETIMEDOUT" } }), 2],
+  ["a TypeError caused by a list of timeouts", new TypeError("fetch failed", { cause: { errors: [{ code: "ETIMEDOUT" }] } }), 2],
+  ["a TypeError with a nested timeout", new TypeError("fetch failed", { cause: new Error("socket", { cause: coded("ETIMEDOUT") }) }), 2],
+  ["a TypeError with a cyclic cause", new TypeError("fetch failed", { cause: cyclicCause }), 1],
+  ["an Error that is not from fetch", coded("ETIMEDOUT"), 1],
+  ["a SyntaxError that is not from the body", new SyntaxError("Unexpected token"), 1]
+] as const) {
+  test(`Workday ${requests === 2 ? "retries" : "does not retry"} ${label}`, async (t) => {
+    useWorkdaySites(t, requiredSite);
+    let searches = 0;
+    t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+      if (init?.method !== "POST") return Response.json({ jobPostingInfo: validDetail });
+      searches += 1;
+      if (searches === 1) throw error;
+      return workdaySearchResponse([detailPosting]);
+    });
+    if (requests === 2) assert.equal((await fetchWorkday()).length, 1);
+    else await assert.rejects(fetchWorkday(), (failure: Error) => failure.cause === error);
+    assert.equal(searches, requests);
+  });
+}
+
+test("Workday ignores an infinite Retry-After and follows its own schedule", async (t) => {
+  useWorkdaySites(t, requiredSite);
+  process.env.JOB_WORKDAY_THROTTLE_DELAYS_MS = "7";
+  const delays: unknown[] = [];
+  t.mock.method(globalThis, "setTimeout", (resolve: () => void, delay: number) => {
+    delays.push(delay);
+    queueMicrotask(resolve);
+  });
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method !== "POST") return Response.json({ jobPostingInfo: validDetail });
+    return delays.length === 0
+      ? new Response(null, { status: 429, headers: { "retry-after": "Infinity" } })
+      : workdaySearchResponse([detailPosting]);
+  });
+  assert.equal((await fetchWorkday()).length, 1);
+  assert.deepEqual(delays, [7]);
+});
+
+test("Workday names the posting whose closed detail arrives past the deadline", async (t) => {
+  useWorkdaySites(t, requiredSite);
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") return workdaySearchResponse([detailPosting]);
+    now = 120_000;
+    return new Response(null, { status: 404 });
+  });
+  await assert.rejects(fetchWorkday(), (error: unknown) => (
+    error instanceof WorkdayDetailError && error.message.includes(detailPosting.externalPath) && /deadline/.test(error.message)
+  ));
+});
+
+test("Workday labels a body that is not JSON", async (t) => {
+  useWorkdaySites(t, requiredSite);
+  t.mock.method(globalThis, "fetch", async () => new Response("<!DOCTYPE html>"));
+  await assert.rejects(fetchWorkday(), /query Endpoint failed: Workday returned a non-JSON response: /);
 });

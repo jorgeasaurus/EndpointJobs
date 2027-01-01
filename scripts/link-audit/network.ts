@@ -1,110 +1,94 @@
-import dns from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
-import type { LookupFunction } from "node:net";
-import { isIP } from "node:net";
+import dns from "node:dns/promises";
+import { isIP, type LookupFunction } from "node:net";
+
 import ipaddr from "ipaddr.js";
 import { Agent } from "undici";
 
 export class UnsafeDestinationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UnsafeDestinationError";
-  }
+  override name = "UnsafeDestinationError";
 }
 
-type PublicRequestOptions = {
-  signal: AbortSignal;
-  headers?: HeadersInit;
-  allowedInternalOrigin?: string;
-};
-type Dependencies = {
-  lookup?: (hostname: string) => Promise<LookupAddress[]>;
-  fetch?: typeof globalThis.fetch;
-};
+type PublicRequestOptions = { signal: AbortSignal; headers?: HeadersInit; allowedInternalOrigin?: string };
+type Lookup = (hostname: string) => Promise<LookupAddress[]>;
+type Dependencies = { lookup?: Lookup; fetch?: typeof globalThis.fetch };
 
-export function isPublicAddress(address: string): boolean {
-  try {
-    const parsed = ipaddr.process(address);
-    return parsed.range() === "unicast";
-  } catch {
-    return false;
-  }
-}
+const maxRedirects = 5;
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
-async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  let onAbort: () => void = () => {};
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        onAbort = () => reject(signal.reason);
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
+/** Validates and pins each hop. The caller owns the final response body and cleanup. */
+export async function requestPublic(
+  value: string,
+  { signal, headers, allowedInternalOrigin }: PublicRequestOptions,
+  { lookup = resolveAll, fetch = globalThis.fetch }: Dependencies = {}
+) {
+  let current = URL.parse(value);
+  if (!current) throw new UnsafeDestinationError("Invalid audit URL");
+
+  for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
+    signal.throwIfAborted();
+    const addresses = await Promise.race([
+      rejectOnAbort(signal),
+      resolveUrl(current, lookup, allowedInternalOrigin)
     ]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
+    const agent = new Agent({ connect: { lookup: pinnedLookup(addresses) } });
+    const cleanup = () => agent.destroy();
+    try {
+      const init: RequestInit & { dispatcher: Agent } = { signal, headers, redirect: "manual", dispatcher: agent };
+      const response: Response = await fetch(current.href, init);
+      const location: string | null = response.headers.get("location");
+      if (!location || !redirectStatuses.has(response.status)) return { response, cleanup };
+      await response.body?.cancel();
+      current = new URL(location, current);
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+    await cleanup();
   }
+  throw new UnsafeDestinationError("Audit redirect limit exceeded");
+}
+
+export function isPublicAddress(address: string) {
+  return ipaddr.isValid(address) && ipaddr.process(address).range() === "unicast";
 }
 
 /** Pin socket DNS to the answers already checked, including multi-address lookups. */
 export function pinnedLookup(addresses: readonly LookupAddress[]): LookupFunction {
-  return (_hostname, options, callback) => {
-    const candidates = options.family ? addresses.filter((entry) => entry.family === options.family) : addresses;
-    if (!candidates.length) {
-      callback(new Error("No validated address for requested family"), "", 0);
-      return;
-    }
-    if ("all" in options && options.all) {
-      // Node's all:true callback is overloaded at runtime but not in LookupFunction.
-      (callback as unknown as (error: null, addresses: LookupAddress[]) => void)(null, [...candidates]);
-    } else {
-      callback(null, candidates[0].address, candidates[0].family);
-    }
+  return (_hostname, { all, family }, callback) => {
+    const candidates = addresses.filter((entry) => !family || entry.family === family);
+    const [first] = candidates;
+    if (!first) callback(new Error("No validated address for requested family"), "", 0);
+    else if (all) callback(null, candidates);
+    else callback(null, first.address, first.family);
   };
 }
 
-/** Validate and pin each hop; the caller owns the final response body and cleanup. */
-export async function requestPublic(value: string, options: PublicRequestOptions, dependencies: Dependencies = {}) {
-  let current: URL;
-  try { current = new URL(value); } catch { throw new UnsafeDestinationError("Invalid audit URL"); }
-  const resolve = dependencies.lookup ?? ((hostname: string) => dns.lookup(hostname, { all: true, verbatim: true }));
-  const fetcher = dependencies.fetch ?? globalThis.fetch;
-  const allowedOrigin = options.allowedInternalOrigin ? new URL(options.allowedInternalOrigin).origin : undefined;
-  for (let redirects = 0; ; redirects++) {
-    options.signal.throwIfAborted();
-    if (!["http:", "https:"].includes(current.protocol) || current.username || current.password) {
-      throw new UnsafeDestinationError("Audit URLs must use HTTP(S) without credentials");
-    }
-    const hostname = current.hostname.replace(/^\[|\]$/g, "");
-    const family = isIP(hostname);
-    const addresses = family ? [{ address: hostname, family }] : await abortable(resolve(hostname), options.signal);
-    if (!addresses.length || addresses.some((entry) => !isIP(entry.address))) {
-      throw new UnsafeDestinationError("Audit hostname has no valid addresses");
-    }
-    if (current.origin !== allowedOrigin && addresses.some((entry) => !isPublicAddress(entry.address))) {
-      throw new UnsafeDestinationError("Audit destination resolves to a non-public address");
-    }
-    const agent = new Agent({ connect: { lookup: pinnedLookup(addresses) } });
-    try {
-      const response = await fetcher(current.href, {
-        signal: options.signal,
-        headers: options.headers,
-        redirect: "manual",
-        dispatcher: agent,
-      } as RequestInit & { dispatcher: Agent });
-      const location = response.headers.get("location");
-      if ([301, 302, 303, 307, 308].includes(response.status) && location) {
-        await response.body?.cancel();
-        await agent.destroy();
-        if (redirects >= 5) throw new UnsafeDestinationError("Audit redirect limit exceeded");
-        current = new URL(location, current);
-        continue;
-      }
-      return { response, cleanup: async () => { await agent.destroy(); } };
-    } catch (error) {
-      await agent.destroy();
-      throw error;
-    }
+/** The addresses a URL may be fetched from. Rejects anything that is not a public website. */
+async function resolveUrl(url: URL, lookup: Lookup, allowedInternalOrigin?: string) {
+  const { origin, protocol, username, password, hostname } = url;
+  if (!/^https?:$/.test(protocol) || username || password) {
+    throw new UnsafeDestinationError("Audit URLs must use HTTP(S) without credentials");
   }
+  const host = hostname.replace(/^\[|\]$/g, "");
+  const family = isIP(host);
+  const addresses = family ? [{ address: host, family }] : await lookup(host);
+  if (addresses.length === 0 || addresses.some(({ address }) => !isIP(address))) {
+    throw new UnsafeDestinationError("Audit hostname has no valid addresses");
+  }
+  const isAllowedOrigin = allowedInternalOrigin && new URL(allowedInternalOrigin).origin === origin;
+  if (!isAllowedOrigin && !addresses.every(({ address }) => isPublicAddress(address))) {
+    throw new UnsafeDestinationError("Audit destination resolves to a non-public address");
+  }
+  return addresses;
+}
+
+function resolveAll(hostname: string) {
+  return dns.lookup(hostname, { all: true, verbatim: true });
+}
+
+function rejectOnAbort(signal: AbortSignal) {
+  return new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
 }

@@ -1,12 +1,5 @@
 import { loadPublishedRetentionSnapshot } from "./job-refresh/retention-snapshot";
 
-async function main() {
-  const result = await loadPublishedRetentionSnapshot();
-  if (result.status === "failed") console.error(result.detail);
-  else console.log(result.detail);
-}
-
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const { status, detail } = await loadPublishedRetentionSnapshot();
+if (status === "failed") console.error(detail);
+else console.log(detail);

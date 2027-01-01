@@ -1,25 +1,15 @@
 import { readFile, writeFile } from "node:fs/promises";
+
+import { parsePublishedJobsFeed } from "../src/lib/feed-snapshot";
+import { sponsorshipStatuses } from "../src/lib/visa-sponsorship";
 import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
-import type { JobsFeed } from "../src/types/job";
 
 const path = new URL("../src/data/jobs.json", import.meta.url);
-const original = await readFile(path, "utf8");
-const feed: JobsFeed = JSON.parse(original);
-const jevResult = await enrichVisaSponsorshipWithJev(feed.jobs);
-feed.jobs = jevResult.jobs;
-const counts: Record<string, number> = {};
-for (const job of feed.jobs) {
-  const status = job.visaSponsorship?.status ?? "not-stated";
-  counts[status] = (counts[status] ?? 0) + 1;
-}
-const updated = JSON.stringify(feed, null, 2) + "\n";
-if (original !== updated) await writeFile(path, updated);
-console.log(JSON.stringify(counts, null, 2));
-if (jevResult.attempted > 0 || jevResult.skipped > 0) {
-  console.log(JSON.stringify({
-    jevAttempted: jevResult.attempted,
-    jevClassified: jevResult.classified,
-    jevSkipped: jevResult.skipped,
-    jevFailed: jevResult.failed
-  }, null, 2));
-}
+const feed = parsePublishedJobsFeed(await readFile(path, "utf8"));
+if (!feed) throw new Error("src/data/jobs.json is not a jobs feed");
+const { jobs, ...jev } = await enrichVisaSponsorshipWithJev(feed.jobs);
+await writeFile(path, `${JSON.stringify({ ...feed, jobs }, null, 2)}\n`);
+
+const statuses = jobs.map((job) => job.visaSponsorship?.status ?? "not-stated");
+const counts = sponsorshipStatuses.map((status) => [status, statuses.filter((value) => value === status).length]);
+console.log(JSON.stringify({ ...Object.fromEntries(counts), jev }, null, 2));

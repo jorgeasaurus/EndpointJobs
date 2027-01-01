@@ -3,6 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isPublicAddress, pinnedLookup, requestPublic, UnsafeDestinationError } from "../link-audit/network";
+import { itemAt } from "./item-at";
 
 const publicAnswers = [{ address: "93.184.216.34", family: 4 }];
 const options = () => ({ signal: AbortSignal.timeout(5_000) });
@@ -68,7 +69,7 @@ test("explicit local audit allowance applies only to its exact origin", async ()
 test("validated DNS answers are pinned to the socket lookup", async () => {
   const resolve = pinnedLookup(publicAnswers);
   const address = await new Promise<string>((resolveAddress, reject) => {
-    resolve("rebound.example", { family: 4 }, (error, result) => error ? reject(error) : resolveAddress(typeof result === "string" ? result : result[0].address));
+    resolve("rebound.example", { family: 4 }, (error, result) => error ? reject(error) : resolveAddress(typeof result === "string" ? result : itemAt(result, 0).address));
   });
   assert.equal(address, "93.184.216.34");
   let lookups = 0;
@@ -96,4 +97,22 @@ test("redirect loops stop after five hops and DNS obeys the shared abort signal"
     lookup: async () => { controller.abort(new Error("audit timeout")); return new Promise(() => {}); },
   });
   await assert.rejects(pending, /audit timeout/);
+});
+
+test("the internal allowance is read as an origin and never admits a non-IP answer", async () => {
+  const request = (url: string, allowedInternalOrigin: string, address: string) =>
+    requestPublic(url, { ...options(), allowedInternalOrigin }, {
+      lookup: async () => [{ address, family: 4 }],
+      fetch: async () => new Response("ok")
+    });
+  for (const allowed of ["http://localhost:3000/", "HTTP://LOCALHOST:3000", "http://localhost:3000/jobs?page=2"]) {
+    const { response, cleanup } = await request("http://localhost:3000/x", allowed, "127.0.0.1");
+    assert.equal(response.status, 200, allowed);
+    await cleanup();
+  }
+  await assert.rejects(request("http://localhost:3001/x", "http://localhost:3000/", "127.0.0.1"), UnsafeDestinationError);
+  await assert.rejects(
+    request("http://localhost:3000/x", "http://localhost:3000", "not-an-ip"),
+    /Audit hostname has no valid addresses/
+  );
 });

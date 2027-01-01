@@ -1,4 +1,5 @@
 import type { Job } from "../../src/types/job";
+import { formatProviderError } from "./shared";
 
 export type ProviderFetchContext = {
   url: string;
@@ -18,3 +19,14 @@ export type ProviderAdapter<Id extends string = string> = {
   reserveFeedSlots?: boolean;
   fetchJobs: (context: ProviderFetchContext) => Promise<Array<Job | null>>;
 };
+
+/**
+ * Stops the whole refresh. Publishing without part of a strict employer's jobs would look like the employer
+ * closed them.
+ */
+export class IncompleteSnapshotError extends Error {
+  constructor(operation: string, cause: unknown) {
+    super(`${operation}: ${formatProviderError(cause)}`, { cause });
+    this.name = new.target.name;
+  }
+}

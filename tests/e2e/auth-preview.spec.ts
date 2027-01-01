@@ -25,7 +25,7 @@ test("[AUTH-01] sign-in dialog opens on the preview", async ({ page }) => {
 
   await dialog.getByRole("button", { name: "Continue with Google" }).click();
   await expect.poll(() => oauthUrls.length).toBeGreaterThan(0);
-  const target = new URL(oauthUrls[0]);
+  const target = new URL(oauthUrls[0] ?? "");
   const redirectTo = target.searchParams.get("redirect_to") ?? "";
   expect(redirectTo).toContain("/auth/callback");
   expect(decodeURIComponent(redirectTo)).toContain("next=");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
+import { defined } from "./defined";
 
 test("job dates render identically across server and browser time zones", () => {
   const outputs = ["UTC", "America/Los_Angeles", "Asia/Tokyo"].map((TZ) =>
@@ -15,6 +16,6 @@ test("job dates render identically across server and browser time zones", () => 
   );
   assert.equal(outputs[1], outputs[0]);
   assert.equal(outputs[2], outputs[0]);
-  assert.match(outputs[0], /Oct 4/);
-  assert.match(outputs[0], /Pending refresh/);
+  assert.match(defined(outputs[0]), /Oct 4/);
+  assert.match(defined(outputs[0]), /Pending refresh/);
 });

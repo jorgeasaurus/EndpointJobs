@@ -1,28 +1,17 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Fragment } from "react";
 
-export type PaginationState = {
-  currentPage: number;
-  pageEnd: number;
-  pageStart: number;
-  totalJobs: number;
-  totalPages: number;
-};
+import type { BoardResults } from "./results-panel";
 
 export function PaginationControls({
-  currentPage,
   onPageChange,
-  pageEnd,
-  pageStart,
-  totalJobs,
-  totalPages
-}: PaginationState & {
+  results: { currentPage, pageEnd, pageStart, totalJobs, totalPages }
+}: {
   onPageChange: (page: number) => void;
+  results: BoardResults;
 }) {
-  if (totalPages <= 1) {
-    return null;
-  }
-
-  const pageItems = getPaginationItems(currentPage, totalPages);
+  if (totalPages <= 1) return null;
+  const pages = visiblePages(currentPage, totalPages);
 
   return (
     <nav className="pagination-bar" aria-label="Job result pages">
@@ -41,33 +30,25 @@ export function PaginationControls({
           <ChevronLeft size={17} aria-hidden="true" />
         </button>
         <div className="pagination-pages">
-          {pageItems.map((item, index) =>
-            item === "gap" ? (
-              <span
-                aria-hidden="true"
-                className="pagination-ellipsis"
-                key={`gap-${index}`}
-              >
-                ...
-              </span>
-            ) : (
+          {pages.map((page, index) => (
+            <Fragment key={page}>
+              {page - (pages[index - 1] ?? 0) > 1 ? (
+                <span aria-hidden="true" className="pagination-ellipsis">
+                  ...
+                </span>
+              ) : null}
               <button
-                aria-current={item === currentPage ? "page" : undefined}
-                aria-label={`Go to job page ${item}`}
-                className={
-                  item === currentPage
-                    ? "pagination-button is-active"
-                    : "pagination-button"
-                }
-                key={item}
-                onClick={() => onPageChange(item)}
-                title={`Page ${item}`}
+                aria-current={page === currentPage ? "page" : undefined}
+                aria-label={`Go to job page ${page}`}
+                className={page === currentPage ? "pagination-button is-active" : "pagination-button"}
+                onClick={() => onPageChange(page)}
+                title={`Page ${page}`}
                 type="button"
               >
-                {item}
+                {page}
               </button>
-            )
-          )}
+            </Fragment>
+          ))}
         </div>
         <button
           aria-label="Go to next job page"
@@ -84,41 +65,10 @@ export function PaginationControls({
   );
 }
 
-type PaginationItem = number | "gap";
-
-function getPaginationItems(
-  currentPage: number,
-  totalPages: number
-): PaginationItem[] {
-  const pages = new Set<number>([
-    1,
-    totalPages,
-    currentPage - 1,
-    currentPage,
-    currentPage + 1
-  ]);
-
-  if (currentPage <= 3) {
-    pages.add(2);
-    pages.add(3);
-  }
-
-  if (currentPage >= totalPages - 2) {
-    pages.add(totalPages - 2);
-    pages.add(totalPages - 1);
-  }
-
-  const visiblePages = [...pages]
-    .filter((page) => page >= 1 && page <= totalPages)
-    .sort((first, second) => first - second);
-
-  return visiblePages.flatMap((page, index) => {
-    const previousPage = visiblePages[index - 1];
-
-    if (previousPage && page - previousPage > 1) {
-      return ["gap" as const, page];
-    }
-
-    return [page];
-  });
+/** The first and last page, the current page's neighbours, and three pages at whichever end is near. */
+function visiblePages(currentPage: number, totalPages: number) {
+  const nearStart = currentPage <= 3 ? [2, 3] : [];
+  const nearEnd = currentPage >= totalPages - 2 ? [totalPages - 2, totalPages - 1] : [];
+  const pages = new Set([1, ...nearStart, currentPage - 1, currentPage, currentPage + 1, ...nearEnd, totalPages]);
+  return [...pages].filter((page) => page >= 1 && page <= totalPages).sort((first, second) => first - second);
 }

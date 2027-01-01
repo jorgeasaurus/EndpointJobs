@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  getRapidApiLinkedInLocationFilters,
-  rapidApiLinkedInProvider
-} from "../job-refresh/providers/rapidapi-linkedin";
+import { getRapidApiLinkedInLocationFilters } from "../job-refresh/high-volume-countries";
+import { rapidApiLinkedInProvider } from "../job-refresh/providers/rapidapi-linkedin";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
   for (const key of Object.keys(process.env)) {
@@ -190,4 +188,51 @@ test("LinkedIn preserves encoded literal placeholders through normalization", as
     globalThis.fetch = originalFetch;
     restoreProcessEnv(originalEnv);
   }
+});
+
+/** The search URLs a one-location run sends when only `env` is configured. */
+async function requestsWith(env: Record<string, string>) {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+  const urls: URL[] = [];
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("JOB_RAPIDAPI_LINKEDIN_")) delete process.env[key];
+  }
+  Object.assign(process.env, {
+    RAPIDAPI_LINKEDIN_JOBS_KEY: "test-key",
+    JOB_RAPIDAPI_LINKEDIN_TITLE_FILTERS: "MDM",
+    ...env
+  });
+  globalThis.fetch = async (input) => {
+    urls.push(new URL(String(input)));
+    return Response.json([]);
+  };
+  try {
+    await rapidApiLinkedInProvider.fetchJobs({
+      url: rapidApiLinkedInProvider.defaultUrl,
+      fetchedAt: new Date("2026-09-12T12:00:00Z")
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreProcessEnv(originalEnv);
+  }
+  return urls;
+}
+
+test("LinkedIn asks for text descriptions unless another type is configured", async () => {
+  const [byDefault] = await requestsWith({});
+  assert.equal(byDefault?.searchParams.get("description_type"), "text");
+
+  for (const type of ["html", ""]) {
+    const [url] = await requestsWith({ JOB_RAPIDAPI_LINKEDIN_DESCRIPTION_TYPE: type });
+    assert.equal(url?.searchParams.get("description_type"), type);
+  }
+});
+
+test("LinkedIn quotes a title filter unless it already starts and ends with a quote", async () => {
+  const urls = await requestsWith({ JOB_RAPIDAPI_LINKEDIN_TITLE_FILTERS: 'MDM,"Jamf Engineer","Open,"' });
+  assert.deepEqual(
+    urls.map(({ searchParams }) => searchParams.get("title_filter")),
+    ['"MDM"', '"Jamf Engineer"', '""Open"', '"']
+  );
 });

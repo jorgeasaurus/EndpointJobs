@@ -15,14 +15,12 @@ import { boardHomeRedirectKeys, filterSearchParamKeys } from "../../src/lib/boar
 import { legacyHomeBoardRedirect } from "../../src/lib/legacy-board-url";
 import { getJobWorkplace } from "../../src/lib/workplace";
 import type { Job } from "../../src/types/job";
-import { openSignInDialog, registerSignInOpener } from "../../src/components/auth/open-sign-in";
 import { assertPrerenderedHomeHtml, prerenderedHomeHtmlPath } from "./home-html-size";
 import { daysAgo, makeJob } from "./shared";
 
 const homePath = fileURLToPath(new URL("../../src/app/page.tsx", import.meta.url));
 const landingSignInPath = fileURLToPath(new URL("../../src/components/auth/landing-sign-in.tsx", import.meta.url));
 const authMenuPath = fileURLToPath(new URL("../../src/components/auth/auth-menu.tsx", import.meta.url));
-const openSignInPath = fileURLToPath(new URL("../../src/components/auth/open-sign-in.ts", import.meta.url));
 const srcRoot = fileURLToPath(new URL("../../src/", import.meta.url));
 const home = readFileSync(homePath, "utf8");
 const board = readFileSync(new URL("../../src/app/board/page.tsx", import.meta.url), "utf8");
@@ -33,10 +31,7 @@ test("the home page is a landing page with inline provider buttons", () => {
   assert.match(home, /href=\{getBoardPath\(\)\}/);
   assert.doesNotMatch(home, /Sign in to save/);
   assert.match(home, /<LandingSignIn \/>/);
-  assert.doesNotMatch(readFileSync(landingSignInPath, "utf8"), /openSignInDialog/);
   assert.match(readFileSync(landingSignInPath, "utf8"), /AuthProviderButtons/);
-  assert.match(readFileSync(openSignInPath, "utf8"), /export function openSignInDialog/);
-  assert.match(readFileSync(authMenuPath, "utf8"), /registerSignInOpener/);
   assert.match(readFileSync(authMenuPath, "utf8"), /showModal\(\)/);
   assert.doesNotMatch(home, /Why an account/);
   assert.doesNotMatch(home, /jobs you save/i);
@@ -61,18 +56,6 @@ test("the home page is a landing page with inline provider buttons", () => {
   assert.equal(clientProps.offenders, "");
   assert.match(board, /<JobBoard initialPage=\{initialPage\} \/>/);
   assert.match(board, /export const revalidate = 86400/);
-});
-
-test("the header sign-in control still opens the existing dialog", () => {
-  let opened = 0;
-  const unregister = registerSignInOpener(() => {
-    opened += 1;
-  });
-  openSignInDialog();
-  assert.equal(opened, 1);
-  unregister();
-  openSignInDialog();
-  assert.equal(opened, 1);
 });
 
 test("an unresolved local import fails the client-prop guard", () => {

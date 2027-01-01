@@ -32,26 +32,15 @@ export function jobsFeedReadUrl(env: {
 }): string | undefined {
   const explicit = env.JOBS_FEED_URL?.trim();
   if (explicit) return explicit;
-
-  const token = env.BLOB_READ_WRITE_TOKEN?.trim();
-  if (!token) return undefined;
-
-  const storeId = token.split("_")[3] ?? "";
-  if (!storeId) return undefined;
-  return `https://${storeId}.public.blob.vercel-storage.com/${jobsFeedPathname}`;
+  const storeId = env.BLOB_READ_WRITE_TOKEN?.trim().split("_")[3];
+  return storeId ? `https://${storeId}.public.blob.vercel-storage.com/${jobsFeedPathname}` : undefined;
 }
 
 /** Version pointer next to a `jobs/feed.json` blob URL. Custom feed URLs have none. */
 export function jobsFeedVersionUrl(feedUrl: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(feedUrl);
-  } catch {
-    return undefined;
-  }
-
-  const suffix = `/${jobsFeedPathname}`;
-  if (!url.pathname.endsWith(suffix)) return undefined;
+  if (!URL.canParse(feedUrl)) return undefined;
+  const url = new URL(feedUrl);
+  if (!url.pathname.endsWith(`/${jobsFeedPathname}`)) return undefined;
   url.pathname = `${url.pathname.slice(0, -jobsFeedPathname.length)}${jobsFeedVersionPathname}`;
   url.search = "";
   url.hash = "";

@@ -56,10 +56,10 @@ test("retention loads the published snapshot and ignores a missing download", as
       await resolveRetentionFeedPath(committed, { JOB_PREVIOUS_FEED_PATH: published }),
       published
     );
-    const jobs = await readPreviousFeedJobs(published);
-    assert.deepEqual(jobs.map((job) => job.id), ["published-job"]);
-    const committedJobs = await readPreviousFeedJobs(committed);
-    assert.deepEqual(committedJobs.map((job) => job.id), ["committed-job"]);
+    const jobs = await readPreviousFeedJobs(published, serpApiJobSourceName);
+    assert.deepEqual(jobs?.map((job) => job.id), ["published-job"]);
+    const committedJobs = await readPreviousFeedJobs(committed, serpApiJobSourceName);
+    assert.deepEqual(committedJobs?.map((job) => job.id), ["committed-job"]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -93,9 +93,10 @@ test("retention keeps a newer committed snapshot over an older blob download", a
       committed
     );
     const jobs = await readPreviousFeedJobs(
-      await resolveRetentionFeedPath(committed, { JOB_PREVIOUS_FEED_PATH: published })
+      await resolveRetentionFeedPath(committed, { JOB_PREVIOUS_FEED_PATH: published }),
+      serpApiJobSourceName
     );
-    assert.deepEqual(jobs.map((job) => job.id), ["committed-job"]);
+    assert.deepEqual(jobs?.map((job) => job.id), ["committed-job"]);
 
     await writeFile(published, feedBody("blob-job", "2026-11-07T12:00:00.000Z"), "utf8");
     assert.equal(

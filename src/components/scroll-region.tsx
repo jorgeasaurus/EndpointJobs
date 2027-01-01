@@ -4,7 +4,7 @@ import { useCallback, useRef, useSyncExternalStore, type ReactNode } from "react
 
 /** Only scrollable content needs a keyboard focus stop for arrow-key scrolling. */
 export function ScrollRegion({
-  as = "section",
+  as: Region = "section",
   children,
   className,
   label
@@ -19,54 +19,39 @@ export function ScrollRegion({
     const region = regionRef.current;
     if (!region) return () => {};
 
-    const observer = new ResizeObserver(onChange);
-    observer.observe(region);
-    for (const child of region.children) observer.observe(child);
-    const mutations = new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.type !== "childList" || record.target !== region) continue;
-        for (const removed of record.removedNodes) {
-          if (removed instanceof Element) observer.unobserve(removed);
-        }
-        for (const added of record.addedNodes) {
-          if (added instanceof Element) observer.observe(added);
-        }
-      }
+    const sizes = new ResizeObserver(onChange);
+    const observeSizes = () => {
+      for (const element of [region, ...region.children]) sizes.observe(element);
+    };
+    const content = new MutationObserver(() => {
+      observeSizes();
       onChange();
     });
-    mutations.observe(region, { childList: true, subtree: true, characterData: true });
+    observeSizes();
+    content.observe(region, { childList: true, subtree: true, characterData: true });
     return () => {
-      observer.disconnect();
-      mutations.disconnect();
+      sizes.disconnect();
+      content.disconnect();
     };
   }, []);
-  const getSnapshot = useCallback(() => {
-    const region = regionRef.current;
-    return !!region && (
-      region.scrollWidth > region.clientWidth || region.scrollHeight > region.clientHeight
-    );
-  }, []);
-  const scrollable = useSyncExternalStore(subscribe, getSnapshot, () => false);
-
-  const tabIndex = scrollable ? 0 : undefined;
-
-  if (as === "pre") {
-    return (
-      <pre
-        ref={(node) => { regionRef.current = node; }}
-        aria-label={label}
-        className={className}
-        role="region"
-        tabIndex={tabIndex}
-      >
-        {children}
-      </pre>
-    );
-  }
+  const scrollable = useSyncExternalStore(subscribe, () => overflows(regionRef.current), () => false);
 
   return (
-    <section ref={regionRef} aria-label={label} className={className} tabIndex={tabIndex}>
+    <Region
+      ref={(node: HTMLElement | null) => {
+        regionRef.current = node;
+      }}
+      aria-label={label}
+      className={className}
+      role={Region === "pre" ? "region" : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
       {children}
-    </section>
+    </Region>
   );
+}
+
+function overflows(region: HTMLElement | null) {
+  return region !== null
+    && (region.scrollWidth > region.clientWidth || region.scrollHeight > region.clientHeight);
 }

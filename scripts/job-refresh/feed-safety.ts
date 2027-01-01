@@ -1,85 +1,70 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
+import { z } from "zod";
+
 import { isExcludedJobSourceUrl } from "../../src/lib/job-exclusions";
 import type { Job, JobsFeed } from "../../src/types/job";
 
-export function shouldWriteFeed(jobCount: number, allowEmpty: boolean) {
-  return jobCount > 0 || allowEmpty;
+const requiredFields = [
+  "source",
+  "sourceUrl",
+  "applyUrl",
+  "fetchedAt",
+  "postedAt",
+  "staleAfter",
+  "attributionLabel",
+  "termsProfile"
+] as const;
+
+const coordinates = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
+
+type WriteOptions = {
+  path: string;
+  allowEmpty: boolean;
+  excludedSourceUrls: Iterable<string>;
+};
+
+/** Rejects an invalid feed and leaves the previous file alone when there is nothing to publish. */
+export async function writeFeed(feed: JobsFeed, { path, allowEmpty, excludedSourceUrls }: WriteOptions) {
+  validateFeed(feed, excludedSourceUrls);
+  if (feed.jobs.length === 0 && !allowEmpty) return false;
+
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(feed, null, 2)}\n`, "utf8");
+  return true;
 }
 
-export function validateFeed(
-  feed: JobsFeed,
-  additionalExcludedSourceUrls: Iterable<string> = []
-) {
+/** Also checks the previous feed, whose jobs come from a file and need not match their type. */
+export function validateFeed(feed: JobsFeed, additionalExcludedSourceUrls: Iterable<string> = []) {
   const seenIds = new Set<string>();
 
   for (const job of feed.jobs) {
-    if (seenIds.has(job.id)) {
-      throw new Error(`Duplicate job id in feed: ${job.id}`);
-    }
-
+    if (seenIds.has(job.id)) throw new Error(`Duplicate job id in feed: ${job.id}`);
     seenIds.add(job.id);
-    assertPresent(job.source, job.id, "source");
-    assertPresent(job.sourceUrl, job.id, "sourceUrl");
-    if (job.termsProfile !== "seed") {
-      assertPresent(job.applyUrl, job.id, "applyUrl");
-    }
-    assertPresent(job.fetchedAt, job.id, "fetchedAt");
-    assertPresent(job.postedAt, job.id, "postedAt");
-    assertPresent(job.staleAfter, job.id, "staleAfter");
-    assertPresent(job.attributionLabel, job.id, "attributionLabel");
-    assertPresent(job.termsProfile, job.id, "termsProfile");
-    assertNonEmptyList(job.matchReasons, job.id, "matchReasons");
-    assertValidMapLocation(job);
-
-    if (job.source === "Adzuna") {
-      assertNotExcludedJob(job, additionalExcludedSourceUrls);
-      assertNoAdzunaSnippetFields(job);
-    }
+    assertComplete(job);
+    if (job.source === "Adzuna") assertAdzunaTerms(job, additionalExcludedSourceUrls);
   }
 }
 
-function assertNotExcludedJob(job: Job, additionalExcludedSourceUrls: Iterable<string>) {
+function assertComplete(job: Job) {
+  const missing = requiredFields.find((field) =>
+    !job[field] && !(field === "applyUrl" && job.termsProfile === "seed"));
+  if (missing) throw new Error(`Job ${job.id} is missing ${missing}`);
+  if (!Array.isArray(job.matchReasons) || job.matchReasons.length === 0) {
+    throw new Error(`Job ${job.id} is missing matchReasons`);
+  }
+  if (job.mapLocation && !coordinates.safeParse(job.mapLocation).success) {
+    throw new Error(`Job ${job.id} has invalid mapLocation coordinates`);
+  }
+}
+
+function assertAdzunaTerms(job: Job, additionalExcludedSourceUrls: Iterable<string>) {
   if (isExcludedJobSourceUrl(job.sourceUrl, additionalExcludedSourceUrls)) {
     throw new Error(`Excluded job ${job.id} is still present in feed`);
   }
-}
-
-function assertNoAdzunaSnippetFields(job: Job) {
-  if (job.description) {
-    throw new Error(`Adzuna job ${job.id} stores a snippet as description`);
-  }
-
+  if (job.description) throw new Error(`Adzuna job ${job.id} stores a snippet as description`);
   if (job.summary.trim().endsWith("...")) {
     throw new Error(`Adzuna job ${job.id} summary appears to be a clipped API snippet`);
-  }
-}
-
-function assertPresent(value: unknown, id: string, field: string) {
-  if (!value) {
-    throw new Error(`Job ${id} is missing ${field}`);
-  }
-}
-
-function assertNonEmptyList(value: unknown, id: string, field: string) {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`Job ${id} is missing ${field}`);
-  }
-}
-
-function assertValidMapLocation(job: Job) {
-  if (!job.mapLocation) {
-    return;
-  }
-
-  const { latitude, longitude } = job.mapLocation;
-
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
-    latitude < -90 ||
-    latitude > 90 ||
-    longitude < -180 ||
-    longitude > 180
-  ) {
-    throw new Error(`Job ${job.id} has invalid mapLocation coordinates`);
   }
 }

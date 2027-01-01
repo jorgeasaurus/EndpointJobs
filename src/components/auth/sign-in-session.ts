@@ -1,14 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 import { devAuthFixture } from "@/lib/auth/dev-auth-fixture";
-import { noAccount, type SignInSession } from "@/lib/auth/session";
+import { noAccount, type AccountSource, type SignInSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
-let session: SignInSession = {
-  configured: isSupabaseConfigured(),
-  account: noAccount
-};
+let session: SignInSession = { configured: isSupabaseConfigured(), account: noAccount };
 let started = false;
 const listeners = new Set<() => void>();
 
@@ -17,39 +14,28 @@ function publish(next: SignInSession) {
   for (const listener of listeners) listener();
 }
 
-function ensureLoaded() {
+/** The page loads the session once; signing in or out reloads the document. */
+function loadSession() {
   if (started) return;
-  if (typeof window !== "undefined") {
-    const fixture = devAuthFixture(window.location.search, process.env.NODE_ENV !== "production");
-    if (fixture) {
-      started = true;
-      publish(fixture);
-      return;
-    }
+  const fixture = devAuthFixture(window.location.search, process.env.NODE_ENV !== "production");
+  started = session.configured || fixture !== null;
+  if (fixture) publish(fixture);
+  else if (session.configured) void readAccount().then((account) => publish({ configured: true, account }));
+}
+
+async function readAccount(): Promise<AccountSource> {
+  try {
+    const { data } = await createClient().auth.getClaims();
+    if (!data?.claims.sub) return noAccount;
+    return { kind: "account", userId: data.claims.sub, email: data.claims.email || "Signed in" };
+  } catch {
+    return noAccount;
   }
-  if (!session.configured) return;
-  started = true;
-  void createClient()
-    .auth.getClaims()
-    .then(({ data }) => {
-      const claims = data?.claims;
-      const userId = typeof claims?.sub === "string" ? claims.sub : null;
-      if (!claims || !userId) {
-        publish({ configured: true, account: noAccount });
-        return;
-      }
-      const claimEmail = claims.email;
-      const email = typeof claimEmail === "string" && claimEmail ? claimEmail : "Signed in";
-      publish({ configured: true, account: { kind: "account", userId, email } });
-    })
-    .catch(() => {
-      publish({ configured: true, account: noAccount });
-    });
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  ensureLoaded();
+  loadSession();
   return () => {
     listeners.delete(listener);
   };

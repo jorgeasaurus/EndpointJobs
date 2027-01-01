@@ -6,14 +6,14 @@ import { canonicalPostingUrl } from "../../src/lib/job-trust";
 import { foldTokens } from "../../src/lib/text";
 import type { Job, JobsFeed } from "../../src/types/job";
 
-export type PostingUrlGroup = {
+type PostingUrlGroup = {
   key: string;
   companies: string[];
   titles: string[];
   ids: string[];
 };
 
-export type PostingUrlReport = {
+type PostingUrlReport = {
   aliases: PostingUrlGroup[];
   collisions: PostingUrlGroup[];
   droppedIds: string[];
@@ -187,13 +187,10 @@ function sameLegalEmployer(left: string, right: string) {
 }
 
 function trailingGenericForms(name: string) {
-  const forms = [name];
   const tokens = name.split(" ").filter((token) => token.length > 0);
-  while (tokens.length > 0 && genericEmployerTokens.has(tokens[tokens.length - 1])) {
-    tokens.pop();
-    forms.push(tokens.join(" "));
-  }
-  return forms;
+  const lastDistinctive = tokens.findLastIndex((token) => !genericEmployerTokens.has(token));
+  const shorter = tokens.map((_, length) => tokens.slice(0, length).join(" ")).slice(lastDistinctive + 1);
+  return [name, ...shorter];
 }
 
 function hasDistinctiveToken(name: string) {
@@ -206,12 +203,8 @@ function sameCompactName(left: string, right: string) {
 }
 
 function sameEmployerGroup(companies: readonly string[]) {
-  for (let left = 0; left < companies.length; left += 1) {
-    for (let right = left + 1; right < companies.length; right += 1) {
-      if (!companiesShareEmployer(companies[left], companies[right])) return false;
-    }
-  }
-  return true;
+  return companies.every((left, index) =>
+    companies.slice(index + 1).every((right) => companiesShareEmployer(left, right)));
 }
 
 function toGroup(key: string, jobs: readonly Job[]): PostingUrlGroup {
@@ -254,7 +247,7 @@ async function annotate(level: "warning" | "error", message: string, title?: str
 
 function isDirectRun() {
   const entry = process.argv[1];
-  return Boolean(entry) && import.meta.url === pathToFileURL(entry).href;
+  return entry !== undefined && import.meta.url === pathToFileURL(entry).href;
 }
 
 if (isDirectRun()) {

@@ -1,236 +1,117 @@
-import { sponsorshipStatuses, type SponsorshipStatus } from "@/lib/visa-sponsorship";
-import {
-  freshnessFilterDayValues,
-  minimumSalaryFilterValues,
-  type FreshnessFilter,
-  type MinimumSalaryFilter,
-  type SortKey
-} from "@/lib/job-filters";
-import {
-  platformOptions,
-  roleFamilyOptions,
-  seniorityOptions,
-  toolOptions
-} from "@/lib/jobs";
-import { metroAreaOptions, type MetroAreaFilter } from "@/lib/metro-areas";
-import type {
-  EndpointTool,
-  Platform,
-  RoleFamily,
-  Seniority,
-  Workplace
-} from "@/types/job";
+import { filterTable, type FilterKey, type FilterText } from "@/components/job-board/filter-model";
+import { filterParams } from "@/lib/board-search-params";
 
-export type JobsApiQueryDefinition =
-  | { kind: "text"; openApiName: string; minimumLength: number; maximumLength: number }
-  | { kind: "multi"; openApiName: string; description: string; values: readonly string[]; separator?: string }
-  | { kind: "enum"; openApiName: string; description?: string; values: readonly string[]; default?: string }
-  | { kind: "integer"; openApiName: string; minimum: number; maximum?: number; default: number };
+type Documentation = { openApiName: string; description?: string };
 
-const minimumSalaryValues = minimumSalaryFilterValues.filter(
-  (value) => value !== "Any"
+export type JobsApiQueryDefinition = Documentation & (
+  | FilterText
+  | { kind: "integer"; minimum: 1; maximum?: number; default: number }
 );
 
-export const jobsApiQueryContract = {
-  q: { kind: "text", openApiName: "Query", minimumLength: 1, maximumLength: 200 },
-  platforms: {
-    kind: "multi",
-    openApiName: "Platforms",
-    description: "Comma-separated platform names.",
-    values: platformOptions
-  },
-  tools: {
-    kind: "multi",
-    openApiName: "Tools",
-    description: "Comma-separated endpoint tool names.",
-    values: toolOptions
-  },
-  metroAreas: {
-    kind: "multi",
+const filterDocumentation: Record<FilterKey, Documentation> = {
+  query: { openApiName: "Query" },
+  locationQuery: { openApiName: "Location" },
+  selectedPlatforms: { openApiName: "Platforms", description: "Comma-separated platform names." },
+  selectedTools: { openApiName: "Tools", description: "Comma-separated endpoint tool names." },
+  selectedMetroAreas: {
     openApiName: "MetroAreas",
-    description: "Pipe-separated metro area names (values contain commas, e.g. London, UK|Berlin, Germany).",
-    values: metroAreaOptions,
-    separator: "|"
+    description: "Pipe-separated metro area names (values contain commas, e.g. London, UK|Berlin, Germany)."
   },
-  location: { kind: "text", openApiName: "Location", minimumLength: 1, maximumLength: 200 },
-  workplace: {
-    kind: "enum",
-    openApiName: "Workplace",
-    values: ["Remote", "Hybrid", "On-site"]
-  },
+  workplace: { openApiName: "Workplace" },
   sponsorship: {
-    kind: "enum",
     openApiName: "Sponsorship",
-    description: "Visa sponsorship stated in the listing. Missing information is not-stated; remote work does not imply sponsorship.",
-    values: sponsorshipStatuses
+    description:
+      "Visa sponsorship stated in the listing. Missing information is not-stated; "
+      + "remote work does not imply sponsorship."
   },
-  salary: {
-    kind: "enum",
-    openApiName: "SalaryShown",
-    description: "Require disclosed salary.",
-    values: ["1"]
-  },
-  leadership: {
-    kind: "enum",
-    openApiName: "Leadership",
-    description: "Require leadership roles.",
-    values: ["1"]
-  },
-  minSalary: {
-    kind: "enum",
+  salaryOnly: { openApiName: "SalaryShown", description: "Require disclosed salary." },
+  leadershipOnly: { openApiName: "Leadership", description: "Require leadership roles." },
+  minimumSalary: {
     openApiName: "MinimumSalary",
-    description: "Minimum USD salary floor; listings qualify when their salary ceiling meets it.",
-    values: minimumSalaryValues
+    description: "Minimum USD salary floor; listings qualify when their salary ceiling meets it."
   },
-  seniority: { kind: "enum", openApiName: "Seniority", values: seniorityOptions },
-  family: { kind: "enum", openApiName: "RoleFamily", values: roleFamilyOptions },
-  freshness: {
-    kind: "enum",
-    openApiName: "Freshness",
-    description: "Maximum posted age in days.",
-    values: freshnessFilterDayValues
-  },
-  sort: {
-    kind: "enum",
-    openApiName: "Sort",
-    default: "newest",
-    values: ["newest", "salary", "company"]
-  },
-  page: { kind: "integer", openApiName: "Page", minimum: 1, default: 1 },
-  limit: { kind: "integer", openApiName: "Limit", minimum: 1, maximum: 100, default: 20 }
-} as const satisfies Record<string, JobsApiQueryDefinition>;
-
-export type JobsApiQueryKey = keyof typeof jobsApiQueryContract;
-
-export type JobsApiAppliedFilters = {
-  q: string | null;
-  platforms: Platform[];
-  tools: EndpointTool[];
-  metroAreas: MetroAreaFilter[];
-  location: string | null;
-  workplace: Exclude<Workplace, "Unknown"> | null;
-  sponsorship: SponsorshipStatus | null;
-  salaryShown: boolean;
-  leadership: boolean;
-  minSalary: Exclude<MinimumSalaryFilter, "Any"> | null;
-  seniority: Seniority | null;
-  family: RoleFamily | null;
-  freshness: Exclude<FreshnessFilter, "Any"> | null;
-  sort: SortKey;
+  seniority: { openApiName: "Seniority" },
+  roleFamily: { openApiName: "RoleFamily" },
+  freshness: { openApiName: "Freshness", description: "Maximum posted age in days." },
+  sort: { openApiName: "Sort" }
 };
 
-type AppliedFilterDefinition =
-  | { kind: "nullableText" }
-  | { kind: "multi"; query: "platforms" | "tools" | "metroAreas" }
-  | { kind: "boolean" }
-  | {
-      kind: "enum";
-      query: "sponsorship" | "workplace" | "minSalary" | "seniority" | "family" | "freshness" | "sort";
-      nullable: boolean;
-    };
+// The published documents list `location` after the metro areas.
+const [query, location, platforms, tools, metroAreas, ...otherFilters] = filterParams;
+const documentedFilters = [query, platforms, tools, metroAreas, location, ...otherFilters]
+  .map(([key, param]): [string, JobsApiQueryDefinition] => (
+    [param, { ...filterTable[key].text, ...filterDocumentation[key] }]
+  ));
 
-const appliedFilterDefinitions = {
-  q: { kind: "nullableText" },
-  platforms: { kind: "multi", query: "platforms" },
-  tools: { kind: "multi", query: "tools" },
-  metroAreas: { kind: "multi", query: "metroAreas" },
-  location: { kind: "nullableText" },
-  workplace: { kind: "enum", query: "workplace", nullable: true },
-  sponsorship: { kind: "enum", query: "sponsorship", nullable: true },
-  salaryShown: { kind: "boolean" },
-  leadership: { kind: "boolean" },
-  minSalary: { kind: "enum", query: "minSalary", nullable: true },
-  seniority: { kind: "enum", query: "seniority", nullable: true },
-  family: { kind: "enum", query: "family", nullable: true },
-  freshness: { kind: "enum", query: "freshness", nullable: true },
-  sort: { kind: "enum", query: "sort", nullable: false }
-} as const satisfies Record<keyof JobsApiAppliedFilters, AppliedFilterDefinition>;
+export const jobsApiQueryContract = Object.assign(Object.fromEntries(documentedFilters), {
+  page: { kind: "integer", openApiName: "Page", minimum: 1, default: 1 },
+  limit: { kind: "integer", openApiName: "Limit", minimum: 1, maximum: 100, default: 20 }
+} as const);
+
+export const jobsApiQueryDefinitions = new Map<string, JobsApiQueryDefinition>(Object.entries(jobsApiQueryContract));
 
 export function getJobsApiOpenApiAppliedFiltersSchema() {
-  return {
-    type: "object",
-    required: Object.keys(appliedFilterDefinitions),
-    properties: Object.fromEntries(
-      Object.entries(appliedFilterDefinitions).map(([name, definition]) => [
-        name,
-        toAppliedFilterSchema(definition)
-      ])
-    )
-  };
+  const properties = Object.fromEntries([...jobsApiQueryDefinitions].flatMap(([name, definition]) => {
+    if (definition.kind === "integer") return [];
+    return [[name === "salary" ? "salaryShown" : name, toAppliedFilterSchema(definition)]];
+  }));
+  return { type: "object", required: Object.keys(properties), properties };
 }
 
 export function getJobsApiOpenApiParameters() {
-  return Object.fromEntries(
-    Object.entries(jobsApiQueryContract).map(([name, definition]: [string, JobsApiQueryDefinition]) => [
-      definition.openApiName,
-      {
-        name,
-        in: "query",
-        ...(definition.kind === "multi"
-          ? {
-              style: definition.separator === "|" ? "pipeDelimited" : "form",
-              explode: false
-            }
-          : {}),
-        ...("description" in definition
-          ? { description: definition.description }
-          : {}),
-        schema: toOpenApiSchema(definition)
-      }
-    ])
-  );
+  return Object.fromEntries([...jobsApiQueryDefinitions].map(([name, definition]) => [
+    definition.openApiName,
+    {
+      name,
+      in: "query",
+      ...(definition.kind === "multi" && {
+        style: definition.separator === "|" ? "pipeDelimited" : "form",
+        explode: false
+      }),
+      ...(definition.description && { description: definition.description }),
+      schema: toOpenApiSchema(definition)
+    }
+  ]));
 }
 
 function toOpenApiSchema(definition: JobsApiQueryDefinition) {
-  if (definition.kind === "integer") {
-    return {
-      type: "integer",
-      minimum: definition.minimum,
-      ...(definition.maximum === undefined ? {} : { maximum: definition.maximum }),
-      default: definition.default
-    };
+  switch (definition.kind) {
+    case "integer": {
+      const { minimum, maximum, default: initial } = definition;
+      return { type: "integer", minimum, ...(maximum && { maximum }), default: initial };
+    }
+    case "text":
+      return { type: "string", minLength: definition.minimumLength, maxLength: definition.maximumLength };
+    case "multi":
+      return {
+        type: "array",
+        items: { type: "string", enum: definition.values },
+        example: definition.values.slice(0, 2)
+      };
+    case "enum":
+      return {
+        type: "string",
+        ...(isFlag(definition) ? { const: definition.values[0] } : { enum: definition.values }),
+        ...(definition.default && { default: definition.default })
+      };
   }
-  if (definition.kind === "text") {
-    return {
-      type: "string",
-      minLength: definition.minimumLength,
-      maxLength: definition.maximumLength
-    };
-  }
-  if (definition.kind === "multi") {
-    return {
-      type: "array",
-      items: { type: "string", enum: definition.values },
-      example: definition.values.slice(0, 2)
-    };
-  }
-  return {
-    type: "string",
-    ...(definition.values.length === 1
-      ? { const: definition.values[0] }
-      : { enum: definition.values }),
-    ...(definition.default === undefined ? {} : { default: definition.default })
-  };
 }
 
-function toAppliedFilterSchema(definition: AppliedFilterDefinition) {
-  if (definition.kind === "nullableText") {
-    return { type: ["string", "null"] };
+function toAppliedFilterSchema(filter: FilterText) {
+  switch (filter.kind) {
+    case "text":
+      return { type: ["string", "null"] };
+    case "multi":
+      return { type: "array", items: { type: "string", enum: filter.values } };
+    case "enum":
+      if (isFlag(filter)) return { type: "boolean" };
+      return filter.default
+        ? { type: "string", enum: filter.values }
+        : { type: ["string", "null"], enum: [...filter.values, null] };
   }
-  if (definition.kind === "boolean") {
-    return { type: "boolean" };
-  }
-  if (definition.kind === "multi") {
-    return {
-      type: "array",
-      items: { type: "string", enum: jobsApiQueryContract[definition.query].values }
-    };
-  }
-  return {
-    type: definition.nullable ? ["string", "null"] : "string",
-    enum: [
-      ...jobsApiQueryContract[definition.query].values,
-      ...(definition.nullable ? [null] : [])
-    ]
-  };
+}
+
+/** A single-value enum is an on/off switch: absent, or set to its only value. */
+function isFlag({ values }: { values: readonly string[] }) {
+  return values.length === 1;
 }

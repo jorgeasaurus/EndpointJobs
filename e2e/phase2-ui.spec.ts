@@ -159,8 +159,8 @@ test("[JOB-04] unknown job title", async ({ page }) => {
 
 function jsonLdTypes(html: string) {
   const types: string[] = [];
-  for (const match of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
-    const value = JSON.parse(match[1].replaceAll("\\u003c", "<"));
+  for (const [, json = ""] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    const value = JSON.parse(json.replaceAll("\\u003c", "<"));
     collectTypes(value, types);
   }
   return types;

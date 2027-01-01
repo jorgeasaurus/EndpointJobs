@@ -19,81 +19,55 @@ const directJobSources = new Set([
   "Workday"
 ]);
 
-export function selectFeedJobs(
-  jobs: Job[],
-  reservedJobIds: ReadonlySet<string> = new Set()
-) {
-  const byCanonicalSourceUrl = new Map<string, Job>();
+type Rank = (job: Job) => number;
 
-  for (const job of jobs) {
-    const key = normalizeJobSourceUrl(job.sourceUrl) ?? job.sourceUrl;
-    const existing = byCanonicalSourceUrl.get(key);
+const publicationRanks: readonly Rank[] = [
+  // Providers without a publication date report the fetch time instead.
+  (job) => Number(Date.parse(job.postedAt) !== Date.parse(job.fetchedAt)),
+  (job) => Date.parse(job.postedAt)
+];
 
-    byCanonicalSourceUrl.set(
-      key,
-      existing ? pickPreferredDuplicate(existing, job, reservedJobIds) : job
-    );
-  }
-
-  const byEquivalentRole = new Map<string, Job>();
-  const uniqueUrlJobs = Array.from(byCanonicalSourceUrl.values());
-  const roleKeys = requisitionKeys(uniqueUrlJobs, (job) =>
+/** Keeps one listing per source URL, then one per role, newest first. */
+export function selectFeedJobs(jobs: Job[], reservedJobIds: ReadonlySet<string> = new Set()) {
+  const preference: readonly Rank[] = [
+    (job) => Number(reservedJobIds.has(job.id)),
+    (job) => Number(directJobSources.has(job.source)),
+    ...publicationRanks
+  ];
+  const uniqueUrls = keepPreferred(
+    jobs,
+    jobs.map((job) => normalizeJobSourceUrl(job.sourceUrl) ?? job.sourceUrl),
+    preference
+  );
+  const roleKeys = requisitionKeys(uniqueUrls, (job) =>
     normalizeSearchText([job.title, job.company, job.location].join("|")));
-
-  for (const [index, job] of uniqueUrlJobs.entries()) {
-    const key = roleKeys[index];
-    const existing = byEquivalentRole.get(key);
-
-    byEquivalentRole.set(
-      key,
-      existing ? pickPreferredDuplicate(existing, job, reservedJobIds) : job
-    );
-  }
-
-  return Array.from(byEquivalentRole.values()).sort(compareFeedSelectionPriority);
+  return keepPreferred(uniqueUrls, roleKeys, preference).sort(byPublication);
 }
 
-function pickPreferredDuplicate(
-  first: Job,
-  second: Job,
-  reservedJobIds: ReadonlySet<string>
-) {
-  const reservationDifference = Number(reservedJobIds.has(second.id))
-    - Number(reservedJobIds.has(first.id));
-
-  if (reservationDifference !== 0) {
-    return reservationDifference > 0 ? second : first;
-  }
-
-  const directSourceDifference = Number(isDirectJob(second)) - Number(isDirectJob(first));
-
-  if (directSourceDifference !== 0) {
-    return directSourceDifference > 0 ? second : first;
-  }
-
-  const dateConfidenceDifference = Number(hasKnownPublicationDate(second)) - Number(hasKnownPublicationDate(first));
-
-  if (dateConfidenceDifference !== 0) {
-    return dateConfidenceDifference > 0 ? second : first;
-  }
-
-  return new Date(second.postedAt).getTime() > new Date(first.postedAt).getTime() ? second : first;
+/** Caps the feed. Reserved listings keep their place ahead of regular ones. */
+export function limitFeedJobs(jobs: Job[], limit: number, reservedJobIds: ReadonlySet<string>) {
+  if (jobs.length <= limit) return jobs;
+  const reserved = jobs.filter((job) => reservedJobIds.has(job.id));
+  const regular = jobs.filter((job) => !reservedJobIds.has(job.id));
+  return [...regular.slice(0, Math.max(0, limit - reserved.length)), ...reserved]
+    .sort(byPublication)
+    .slice(0, limit);
 }
 
-export function compareFeedSelectionPriority(first: Job, second: Job) {
-  const dateConfidenceDifference = Number(hasKnownPublicationDate(second)) - Number(hasKnownPublicationDate(first));
-
-  if (dateConfidenceDifference !== 0) {
-    return dateConfidenceDifference;
+function keepPreferred(jobs: Job[], keys: readonly string[], preference: readonly Rank[]) {
+  const kept = new Map<string | undefined, Job>();
+  for (const [index, job] of jobs.entries()) {
+    const existing = kept.get(keys[index]);
+    if (!existing || compareRanks(existing, job, preference) > 0) kept.set(keys[index], job);
   }
-
-  return new Date(second.postedAt).getTime() - new Date(first.postedAt).getTime();
+  return [...kept.values()];
 }
 
-function hasKnownPublicationDate(job: Job) {
-  return new Date(job.postedAt).getTime() !== new Date(job.fetchedAt).getTime();
+function byPublication(first: Job, second: Job) {
+  return compareRanks(first, second, publicationRanks);
 }
 
-function isDirectJob(job: Job) {
-  return directJobSources.has(job.source);
+/** Positive when `second` ranks higher. Ties and unreadable dates keep the original order. */
+function compareRanks(first: Job, second: Job, ranks: readonly Rank[]) {
+  return ranks.map((rank) => rank(second) - rank(first)).find(Boolean) ?? 0;
 }
