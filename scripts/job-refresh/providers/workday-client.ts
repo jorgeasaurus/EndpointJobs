@@ -126,7 +126,8 @@ function getThrottleDelays() {
 
 function getTransientDelays() {
   const baseMs = getNonNegativeInteger(process.env.JOB_WORKDAY_RETRY_DELAY_MS, 1_000);
-  return [baseMs, baseMs * 2];
+  const retries = getNonNegativeInteger(process.env.JOB_WORKDAY_MAX_RETRIES, 2);
+  return Array.from({ length: retries }, (_, retry) => baseMs * 2 ** retry);
 }
 
 /** Reads seconds or an HTTP date, capped at 30 seconds. */

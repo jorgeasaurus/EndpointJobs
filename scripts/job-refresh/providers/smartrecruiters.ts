@@ -58,13 +58,19 @@ function labelsOf({ department, function: role, typeOfEmployment, experienceLeve
 
 const postingPage = z.object({ content: z.array(z.unknown()), offset: z.number(), totalFound: z.number() });
 
+/** The public API answers without a key. */
+function keyHeader(): RequestInit {
+  const apiKey = process.env.SMARTRECRUITERS_API_KEY ?? process.env.JOB_SMARTRECRUITERS_API_KEY;
+  return apiKey ? { headers: { "x-smarttoken": apiKey } } : {};
+}
+
 async function searchPostings(postingsUrl: string, company: string, query: string) {
   const maxPages = getPositiveInteger(process.env.JOB_SMARTRECRUITERS_MAX_PAGES, 3);
   const postings: SmartPosting[] = [];
 
   for (let page = 0; page < maxPages; page += 1) {
     const url = buildUrl(postingsUrl, { q: query, limit: pageSize, offset: page * pageSize, destination: "PUBLIC" });
-    const { content, offset, totalFound } = await fetchJson(`SmartRecruiters ${company}`, url, postingPage);
+    const { content, offset, totalFound } = await fetchJson(`SmartRecruiters ${company}`, url, postingPage, keyHeader());
     postings.push(...rows(smartPosting).parse(content));
     if (content.length === 0 || offset + content.length >= totalFound) break;
   }
@@ -91,7 +97,7 @@ function deservesDetail(posting: SmartPosting, fetchedAt: Date) {
 async function withDetail(posting: SmartPosting, postingsUrl: string, company: string) {
   try {
     const url = buildUrl(postingsUrl, {}, encodeURIComponent(posting.id));
-    return { ...posting, ...await fetchJson("SmartRecruiters detail", url, smartPosting) };
+    return { ...posting, ...await fetchJson("SmartRecruiters detail", url, smartPosting, keyHeader()) };
   } catch (error) {
     console.warn(`Skipping SmartRecruiters/${company}/${posting.id} detail: ${formatProviderError(error)}`);
     return posting;

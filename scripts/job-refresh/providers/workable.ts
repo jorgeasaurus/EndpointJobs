@@ -68,7 +68,7 @@ async function fetchWorkableListings(baseUrl: string, slug: string) {
 async function withWorkableDetail(listing: WorkableJob, slug: string) {
   if (process.env.JOB_WORKABLE_FETCH_DETAILS === "false") return listing;
   const shortcode = shortcodeOf(listing);
-  const baseUrl = "https://apply.workable.com/api/v1/accounts";
+  const baseUrl = process.env.JOB_WORKABLE_DETAIL_API_URL ?? "https://apply.workable.com/api/v1/accounts";
   const path = `${encodeURIComponent(slug)}/jobs/${encodeURIComponent(shortcode)}`;
 
   try {
