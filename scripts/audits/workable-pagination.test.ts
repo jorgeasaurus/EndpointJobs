@@ -105,3 +105,21 @@ test("Workable keeps the listing when its detail names no job", async (t) => {
   assert.equal(listed?.id, "workable-example-ABC");
   assert.deepEqual(listed?.tools, ["Jamf", "Intune"]);
 });
+
+test("Workable reads the other API version's names for the list, next page, date and employment type", async (t) => {
+  const older = (shortcode: string) => ({
+    ...job(shortcode), published: undefined, published_on: "2026-10-04", employment_type: "Contract"
+  });
+  const tokens: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, options?: RequestInit) => {
+    const { token } = JSON.parse(String(options?.body)) as { token?: string };
+    tokens.push(token);
+    return Response.json(token ? { jobs: [older("B")] } : { jobs: [older("A")], paging: { next: "second" } });
+  });
+  const jobs = await provider.fetchJobs({ url: provider.defaultUrl, fetchedAt });
+  assert.deepEqual(tokens, [undefined, "second"]);
+  assert.deepEqual(jobs.map((entry) => [entry?.id, entry?.postedAt, entry?.employmentType]), [
+    ["workable-example-A", "2026-10-04T00:00:00.000Z", "Contract"],
+    ["workable-example-B", "2026-10-04T00:00:00.000Z", "Contract"]
+  ]);
+});

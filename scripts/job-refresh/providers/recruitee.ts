@@ -12,7 +12,7 @@ import {
   fullAmountSalary,
   normalizeEmploymentTypeLabel
 } from "../shared";
-import { date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
+import { clean, date, flag, lenientList, nested, required, rows, text, texts } from "../wire";
 
 const defaultRecruiteeAccounts = [
   "callista",
@@ -37,13 +37,15 @@ const recruiteeSalary = nested({ min: numeric, max: numeric, currency: text, per
 });
 
 const recruiteeOffer = z.object({
-  title: required, status: z.literal("published"), slug: text, company_name: text,
+  id: required.optional().catch(undefined), guid: text,
+  title: required, status: clean.refine((status) => status.toLowerCase() === "published"),
+  slug: text, company_name: text,
   careers_url: text, careers_apply_url: text, published_at: date, created_at: date, updated_at: date, close_at: date,
   department: text, category_code: text, experience_code: text, employment_type_code: text, country_code: text,
   tags: texts, location: text, locations: lenientList(recruiteePlace), remote: flag, hybrid: flag, on_site: flag,
   description: prose, requirements: prose, salary: recruiteeSalary,
   translations: z.record(z.string(), nested({ description: prose, requirements: prose })).catch({})
-});
+}).refine(({ id, guid }) => id ?? guid, "has no ID");
 type RecruiteeOffer = z.output<typeof recruiteeOffer>;
 
 function recruiteeCandidate(raw: RecruiteeOffer, account: string): SourceCandidate[] {
@@ -88,12 +90,19 @@ function describeOffer({ description, requirements, translations }: RecruiteeOff
     .join("\n\n");
 }
 
+/** Every account has its own subdomain, so a URL that names only the bare site gets one. */
+function accountUrl(baseUrl: string, account: string) {
+  const url = new URL(baseUrl.replace("{account}", encodeURIComponent(account)));
+  if (/^(www\.)?recruitee\.com$/.test(url.hostname)) url.hostname = `${account}.recruitee.com`;
+  return url.toString();
+}
+
 export const recruiteeProvider: ProviderAdapter<"recruitee"> = {
   id: "recruitee",
   displayName: "Recruitee",
   defaultUrl: "https://{account}.recruitee.com/api/offers",
   fetchJobs: eachBoard("Recruitee", "JOB_RECRUITEE_ACCOUNTS", defaultRecruiteeAccounts, async (baseUrl, account) => {
-    const url = baseUrl.replace("{account}", encodeURIComponent(account));
+    const url = accountUrl(baseUrl, account);
     const { offers } = await fetchJson(`Recruitee ${account}`, url, z.object({ offers: rows(recruiteeOffer) }));
     return offers.flatMap((offer) => recruiteeCandidate(offer, account));
   })

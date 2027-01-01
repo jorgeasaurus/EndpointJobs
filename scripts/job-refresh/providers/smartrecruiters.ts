@@ -39,9 +39,11 @@ const pageSize = 100;
 
 const label = z.object({ label: text }).optional().catch(undefined);
 
+const postingId = ({ id, uuid }: { id?: string; uuid?: string }) => cleanText(id ?? uuid);
+
 // Fields stay optional so that a sparse detail never blanks what the listing said.
 const smartPosting = z.object({
-  id: required.transform(cleanText).pipe(z.string().min(1)), name: required, applyUrl: text, releasedDate: date,
+  id: text, uuid: text, name: required, applyUrl: text, releasedDate: date,
   company: z.object({ name: text, identifier: text }).optional().catch(undefined),
   location: z.object({
     city: text, region: text, country: text, fullLocation: text, remote: flag, hybrid: flag, hybridDescription: text
@@ -49,7 +51,7 @@ const smartPosting = z.object({
   department: label, function: label, typeOfEmployment: label, experienceLevel: label,
   customField: z.array(nested({ valueLabel: text })).optional().catch(undefined),
   jobAd: z.object({ sections: z.record(z.string(), nested({ title: text, text })) }).optional().catch(undefined)
-});
+}).refine(postingId, "names no posting");
 type SmartPosting = z.output<typeof smartPosting>;
 
 function labelsOf({ department, function: role, typeOfEmployment, experienceLevel }: SmartPosting) {
@@ -96,10 +98,10 @@ function deservesDetail(posting: SmartPosting, fetchedAt: Date) {
 
 async function withDetail(posting: SmartPosting, postingsUrl: string, company: string) {
   try {
-    const url = buildUrl(postingsUrl, {}, encodeURIComponent(posting.id));
+    const url = buildUrl(postingsUrl, {}, encodeURIComponent(postingId(posting)));
     return { ...posting, ...await fetchJson("SmartRecruiters detail", url, smartPosting, keyHeader()) };
   } catch (error) {
-    console.warn(`Skipping SmartRecruiters/${company}/${posting.id} detail: ${formatProviderError(error)}`);
+    console.warn(`Skipping SmartRecruiters/${company}/${postingId(posting)} detail: ${formatProviderError(error)}`);
     return posting;
   }
 }
@@ -114,7 +116,7 @@ async function loadCompany(baseUrl: string, company: string, fetchedAt: Date) {
     try {
       const found = await searchPostings(postingsUrl, company, query);
       const promising = found.filter((posting) => deservesDetail(posting, fetchedAt));
-      promising.forEach((posting) => postings.set(posting.id, posting));
+      promising.forEach((posting) => postings.set(postingId(posting), posting));
     } catch (error) {
       failures.push(`query ${query}: ${formatProviderError(error)}`);
       console.warn(`Skipping SmartRecruiters/${company} ${failures.at(-1)}`);
@@ -158,11 +160,11 @@ function smartCandidate(raw: SmartPosting, companyId: string): SourceCandidate {
 }
 
 /** Empty when the posting names a blank employer, which has no public page. */
-function postingUrl({ id, applyUrl, company }: SmartPosting, companyId: string, title: string) {
-  const owner = company?.identifier ?? companyId;
+function postingUrl(raw: SmartPosting, companyId: string, title: string) {
+  const owner = raw.company?.identifier ?? companyId;
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return cleanUrl(applyUrl)
-    ?? (owner && `https://jobs.smartrecruiters.com/${encodeURIComponent(owner)}/${encodeURIComponent(id)}-${slug}`);
+  const page = `${encodeURIComponent(postingId(raw))}-${slug}`;
+  return cleanUrl(raw.applyUrl) ?? (owner && `https://jobs.smartrecruiters.com/${encodeURIComponent(owner)}/${page}`);
 }
 
 function formatPlace(place: SmartPosting["location"]) {

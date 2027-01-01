@@ -128,6 +128,12 @@ const jobicyJob = z.object({
   employmentType: raw.jobType[0]
 }));
 
+function musePageUrl(baseUrl: string, page: number) {
+  const url = new URL(baseUrl.replace("{page}", String(page)));
+  if (!url.searchParams.has("page")) url.searchParams.set("page", String(page));
+  return url.toString();
+}
+
 const museJob = z.object({
   id: required, name: required, publication_date: date, contents: text, type: text,
   refs: z.object({ landing_page: required }), company: z.object({ name: required }),
@@ -281,7 +287,7 @@ export const publicJobBoardProviders = [
       describe: (page) => `page ${page}`,
       onFailure: "abort",
       load: async (page) => (await fetchJson(
-        "The Muse", url.replace("{page}", String(page)), z.object({ results: rows(museJob) })
+        "The Muse", musePageUrl(url, page), z.object({ results: rows(museJob) })
       )).results
     })
   },

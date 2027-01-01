@@ -92,6 +92,19 @@ test("SmartRecruiters cleans the posting ID before requesting or linking to it",
   ]);
 });
 
+test("SmartRecruiters falls back to the UUID when a posting has no ID", async (t) => {
+  const { jobs, requested } = await fetchPostings(t, { id: undefined, uuid: "u-1" });
+  assert.equal(requested.at(-1), "/v1/companies/ExampleCompany/postings/u-1");
+  assert.deepEqual(jobs.map((job) => job.sourceUrl), ["https://jobs.smartrecruiters.com/ExampleCompany/u-1-endpoint-engineer"]);
+});
+
+test("SmartRecruiters keeps the listing's ID when its detail has only a UUID", async (t) => {
+  const { jobs } = await fetchPostings(t, {}, { id: undefined, uuid: "u-1", location: { fullLocation: "Berlin" } });
+  assert.deepEqual(jobs.map(({ sourceUrl, location }) => [sourceUrl, location]), [
+    ["https://jobs.smartrecruiters.com/ExampleCompany/743-endpoint-engineer", "Berlin"]
+  ]);
+});
+
 test("SmartRecruiters does not request or publish a posting whose ID is blank", async (t) => {
   const { jobs, requested } = await fetchPostings(t, { id: "  " });
   assert.deepEqual(jobs, []);

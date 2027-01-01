@@ -9,9 +9,10 @@ import {
   formatProviderError,
   getPositiveInteger,
   normalizeEmploymentTypeLabel,
+  parseDateLike,
   parseWorkplace
 } from "../shared";
-import { date, lenientList, required, text } from "../wire";
+import { lenientList, nested, rawDate, required, text } from "../wire";
 import { accountName } from "./employer-boards";
 
 type WorkableAccount = { name: string; slug: string };
@@ -20,16 +21,23 @@ const shortcodeOf = ({ shortcode, id }: { shortcode?: string; id?: string }) => 
 
 // Fields stay optional so that a sparse detail never blanks what the listing said.
 const workableJob = z.object({
-  id: required.optional().catch(undefined), shortcode: text, title: required, url: text, published: date,
+  id: required.optional().catch(undefined), shortcode: text, title: required, url: text,
+  published: rawDate, published_on: rawDate,
   location: z.object({ city: text, region: text, country: text, workplace: text }).optional().catch(undefined),
   department: z.union([z.array(text).transform((parts) => parts.join("; ")), text]),
-  type: text, workplace: text, remote: z.boolean().optional().catch(undefined),
+  type: text, employment_type: text, workplace: text, remote: z.boolean().optional().catch(undefined),
   description: text, requirements: text, benefits: text
 }).refine(shortcodeOf, "names no job");
 type WorkableJob = z.output<typeof workableJob>;
 
-// A bare array has always read as an account with no openings.
-const workablePage = z.object({ results: lenientList(workableJob), nextPage: text })
+// API versions name the list and the next page differently. A bare array has always read as an account with no openings.
+const workablePage = z.object({
+  results: z.array(z.unknown()).optional().catch(undefined), jobs: z.unknown().optional(),
+  nextPage: text, paging: nested({ next: text })
+})
+  .transform((page) => ({
+    results: lenientList(workableJob).parse(page.results ?? page.jobs), nextPage: page.nextPage ?? page.paging.next
+  }))
   .or(z.array(z.unknown()).transform(() => ({ results: [], nextPage: undefined })));
 
 /** Reads a "slug" or "Display Name|slug" entry; only the first bar separates. */
@@ -82,7 +90,7 @@ async function withWorkableDetail(listing: WorkableJob, slug: string) {
 function workableCandidate(raw: WorkableJob, { name, slug }: WorkableAccount): SourceCandidate {
   const shortcode = shortcodeOf(raw);
   const { city, region, country, workplace } = raw.location ?? {};
-  const employmentType = normalizeEmploymentTypeLabel(raw.type);
+  const employmentType = normalizeEmploymentTypeLabel(raw.type ?? raw.employment_type);
 
   return {
     id: `workable-${slug}-${shortcode}`,
@@ -90,7 +98,7 @@ function workableCandidate(raw: WorkableJob, { name, slug }: WorkableAccount): S
     company: name,
     location: [city, region, country].map(cleanText).filter(Boolean).join(", "),
     workplace: parseWorkplace(raw.workplace ?? workplace) ?? (raw.remote ? "Remote" : undefined),
-    postedAt: raw.published,
+    postedAt: parseDateLike(raw.published ?? raw.published_on),
     lifetime: { kind: "fetched" },
     source: "Workable",
     sourceUrl: cleanUrl(raw.url)
