@@ -1,5 +1,4 @@
 import type { Job } from "../../src/types/job";
-import { HttpError } from "./http";
 import type { ProviderAdapter } from "./provider";
 import { formatProviderError, getCsvConfig, toEndpointJob, type JobCandidate } from "./shared";
 
@@ -9,8 +8,8 @@ type FailurePolicy =
   | "abort"
   /** Drop the target; reject only when every attempted target failed. */
   | "skip"
-  /** Like `skip`, but throttling ends the run and keeps what was collected. */
-  | "skip-until-throttled";
+  /** Like `skip`, but a failure that `isThrottled` accepts ends the run and keeps what was collected. */
+  | { isThrottled: (error: unknown) => boolean };
 
 export type SourceCandidate = Omit<JobCandidate, "fetchedAt"> & {
   /** Last edit to the normalized job, for fields the shared rules cannot derive. */
@@ -39,10 +38,9 @@ function publish({ finish, ...candidate }: SourceCandidate, fetchedAt: Date) {
   return job && finish ? finish(job) : job;
 }
 
-/** Also true when a source only mentions its limit, as a relayed gateway error or a paid quota message does. */
-export function isThrottled(error: unknown) {
-  return error instanceof HttpError && error.status === 429
-    || /429|run out of searches|quota exhausted/i.test(formatProviderError(error));
+/** For free boards: also true when a gateway error only relays the 429 in its text. */
+export function mentions429(error: unknown) {
+  return formatProviderError(error).includes("429");
 }
 
 export async function collectJobs<Target>(
@@ -63,7 +61,7 @@ export async function collectJobs<Target>(
       if (onFailure === "abort") throw error;
       failures.push(`${name}: ${formatProviderError(error)}`);
       console.warn(`Skipping ${failures.at(-1)}`);
-      if (onFailure === "skip-until-throttled" && isThrottled(error)) break;
+      if (typeof onFailure === "object" && onFailure.isThrottled(error)) break;
     }
   }
 

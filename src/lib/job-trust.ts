@@ -20,7 +20,7 @@ type CurrencyArea = {
 /** Not read as countries: they are also US states or common words. */
 const ambiguousCodes = new Set<CountryCode>(["CA", "DE", "IN", "NO", "SE"]);
 
-// The first area found in a location wins.
+// The first area named in a location wins.
 const currencyAreas: CurrencyArea[] = [
   { currency: "GBP", countries: ["GB"], codes: ["uk"] },
   {
@@ -62,6 +62,9 @@ const currencyRules = currencyAreas.map(({ currency, countries = [], places = []
     codes: [...countries.filter((code) => !ambiguousCodes.has(code)).map((code) => code.toLowerCase()), ...codes]
   };
 });
+
+/** Which currency wins when a location has the codes of several countries. Names use the order above. */
+const codeCurrencyOrder = ["GBP", "EUR", "CHF", "AUD", "DKK", "MXN", "BRL", "PLN", "SGD", "NZD", "ZAR", "JPY"];
 
 /** Any word of a space-separated list. */
 function wholeWords(list: string) {
@@ -179,7 +182,8 @@ export function inferLocationCurrency(location: string) {
   const named = currencyRules.find(({ pattern }) => pattern.test(folded));
   if (named) return named.currency;
   const segments = [...location.split(",").map(foldTokens), folded.split(" ").at(-1)];
-  return currencyRules.find(({ codes }) => codes.some((code) => segments.includes(code)))?.currency;
+  const coded = currencyRules.filter(({ codes }) => codes.some((code) => segments.includes(code)));
+  return codeCurrencyOrder.find((currency) => coded.some((rule) => rule.currency === currency));
 }
 
 const explicitCurrencyMarker =

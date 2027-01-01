@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { jobsFeedReadUrl } from "../../src/lib/jobs-feed-config";
-import { parsePublishedJobsFeed } from "../../src/lib/published-jobs-feed";
+import { parsePublishedJobsFeed } from "../../src/lib/feed-snapshot";
 import type { Job } from "../../src/types/job";
 import { getValidatedPreviousSourceJobs } from "./retained-jobs";
 import { formatProviderError } from "./shared";

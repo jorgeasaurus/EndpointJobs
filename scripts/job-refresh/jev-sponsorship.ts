@@ -214,7 +214,7 @@ function clipBlock(block = "", keep: "start" | "end") {
 }
 
 function createEvaluator(): JevChoiceEvaluator | null {
-  const apiKey = process.env.TYPESAFE_API_KEY?.trim();
+  const apiKey = process.env.TYPESAFE_API_KEY?.trim() || process.env.TYPESAFE_AI_APIKEY?.trim();
   if (!apiKey) return null;
   const settings = settingsSchema.parse(process.env);
   const client = new TypeSafeClient({

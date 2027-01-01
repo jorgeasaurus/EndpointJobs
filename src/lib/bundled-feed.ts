@@ -1,15 +1,8 @@
-import { z } from "zod";
-
 import feedData from "@/data/jobs.json";
-import type { JobsFeed } from "@/types/job";
-
-const feedEnvelope = z.object({ updatedAt: z.string(), jobs: z.array(z.unknown()) });
+import { feedSnapshot } from "@/lib/feed-snapshot";
 
 /**
- * Our own refresh job writes and validates every snapshot. Rejecting a whole one over one field would
- * leave the old one up, so only the envelope is checked here and the listings are trusted.
+ * The snapshot shipped with the build. The refresh scripts must not import this module: they replace the
+ * file, and a bad one would stop them at import.
  */
-export const feedSnapshot = z.custom<JobsFeed>((value) => feedEnvelope.safeParse(value).success);
-
-/** The snapshot shipped with the build. */
 export const bundledFeed = feedSnapshot.parse(feedData);

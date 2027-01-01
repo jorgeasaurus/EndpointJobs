@@ -285,3 +285,26 @@ test("JEV answers are read by passage number and need a finite confidence", asyn
   assert.equal(await method("available:0", Number.POSITIVE_INFINITY), "not-stated");
   assert.equal(await method("available:0", Number.NaN), "not-stated");
 });
+
+test("the JEV key is read from either name, and no key means no classification", async (t) => {
+  const job = toEndpointJob({
+    id: "unknown", title: "Endpoint Engineer", company: "Example", fetchedAt: new Date("2026-09-20"),
+    source: "Test", sourceUrl, attributionLabel: "Test", termsProfile: "public-api",
+    description: "Manage Intune. Immigration sponsorship depends on legal review."
+  });
+  assert.ok(job);
+  const originalEnv = { ...process.env };
+  t.after(() => { process.env = originalEnv; });
+  const send = t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 400 }));
+  t.mock.method(console, "warn", () => undefined);
+
+  const attempts = async (keys: Record<string, string>) => {
+    process.env = { ...originalEnv, TYPESAFE_API_KEY: "", TYPESAFE_AI_APIKEY: "", JOB_JEV_MAX_RETRIES: "0", ...keys };
+    const before = send.mock.callCount();
+    await enrichVisaSponsorshipWithJev([job]);
+    return send.mock.callCount() - before;
+  };
+  assert.equal(await attempts({}), 0);
+  assert.equal(await attempts({ TYPESAFE_API_KEY: "test-key" }), 1);
+  assert.equal(await attempts({ TYPESAFE_API_KEY: " ", TYPESAFE_AI_APIKEY: "test-key" }), 1);
+});

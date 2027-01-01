@@ -11,12 +11,12 @@ import {
   collectFeedResponse,
   getPublishedJobsFeed,
   jobsFeedVersionCacheProfile,
-  parsePublishedJobsFeed,
   requirePublishedJobsFeed,
   selectSharedSnapshotVersion,
   resetPublishedJobsFeedForTests,
   revalidatePublishedFeed
 } from "../../src/lib/published-jobs-feed";
+import { parsePublishedJobsFeed } from "../../src/lib/feed-snapshot";
 import { dedupeJobs } from "../../src/lib/job-trust";
 import { queryJobs } from "../../src/lib/jobs-api";
 import { createJobsRssResponse } from "../../src/lib/jobs-rss";

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { Job } from "../../src/types/job";
 import { serpApiProvider } from "../job-refresh/providers/serpapi";
+import { runProvider } from "./refresh-run";
 import { publishSerpApiJob } from "./serpapi-job";
 
 function restoreProcessEnv(originalEnv: NodeJS.ProcessEnv) {
@@ -698,4 +699,27 @@ test("SerpAPI skips a listing without a usable link and keeps the rest of its pa
     assert.equal(urls.length, 2);
     assert.deepEqual(jobs.map((job) => job?.title), [endpointJob.title, endpointJob.title]);
   }
+});
+
+test("SerpAPI ends its run on a spent quota, not on a failure whose text mentions 429", async () => {
+  const searchesWhenSecondFails = async (fail: () => Response) => {
+    let sent = 0;
+    const { requests } = await runProvider(serpApiProvider, {
+      env: {
+        SERPAPI_API_KEY: "test-key",
+        JOB_SERPAPI_QUOTA_PREFLIGHT: "false",
+        JOB_SERPAPI_COUNTRIES: undefined,
+        JOB_SERPAPI_MAX_SEARCHES_PER_RUN: undefined,
+        JOB_SERPAPI_QUERIES: "intune,jamf,endpoint,mdm"
+      },
+      respond: () => (sent += 1) === 2 ? fail() : { jobs_results: [] }
+    });
+    return requests.length;
+  };
+  const failure = (status: number, body: string) => () => new Response(body, { status });
+  assert.equal(await searchesWhenSecondFails(failure(429, "")), 2);
+  assert.equal(await searchesWhenSecondFails(failure(500, "Your account has run out of searches.")), 2);
+  assert.equal(await searchesWhenSecondFails(failure(500, "request id 14291 failed")), 4);
+  assert.equal(await searchesWhenSecondFails(failure(500, "upstream said 429 today")), 4);
+  assert.equal(await searchesWhenSecondFails(() => { throw new Error("socket hang up after 429"); }), 4);
 });

@@ -12,19 +12,20 @@ import {
   jobsFeedVersionPathname,
   jobsFeedVersionUrl
 } from "../src/lib/jobs-feed-config";
-import { parsePublishedJobsFeed } from "../src/lib/published-jobs-feed";
+import { parsePublishedJobsFeed } from "../src/lib/feed-snapshot";
 
-/** `updatedAt` is undefined when the file does not name a date. It is still published. */
-type Snapshot = { feedUrl: string; updatedAt: string | undefined };
-
+/** A file that does not name a date is still published, without a version pointer. */
 const feedSchema = z.object({ updatedAt: z.string().trim().min(1) });
 const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
 
-const snapshot = await uploadFeed();
+// Read before anything is sent, so a file that is not JSON stops the step.
+const body = await readFile("src/data/jobs.json");
+const updatedAt = feedSchema.safeParse(JSON.parse(body.toString("utf8"))).data?.updatedAt;
+
+const feedUrl = await uploadFeed();
 // Written before the slower follow-up steps: the workflow commits jobs.json only when this is false.
-setOutput("published", String(snapshot !== undefined));
-if (snapshot) {
-  const { feedUrl, updatedAt } = snapshot;
+setOutput("published", String(feedUrl !== undefined));
+if (feedUrl) {
   if (updatedAt) {
     await publishVersion(feedUrl, updatedAt);
     await waitForUpdate(feedUrl, updatedAt, (body) => parsePublishedJobsFeed(body)?.updatedAt);
@@ -32,26 +33,17 @@ if (snapshot) {
   await revalidateSite(updatedAt);
 }
 
-async function uploadFeed(): Promise<Snapshot | undefined> {
+async function uploadFeed() {
   if (!token) {
     console.log("BLOB_READ_WRITE_TOKEN is unset. The workflow will commit jobs.json instead.");
     return undefined;
   }
   try {
-    const body = await readFile("src/data/jobs.json");
     const { url } = await upload(jobsFeedPathname, body, "application/json");
     console.log(`Published jobs feed to ${url}`);
-    return { feedUrl: url, updatedAt: readUpdatedAt(body.toString("utf8")) };
+    return url;
   } catch (error) {
     console.error("Blob publish failed. The workflow will commit jobs.json instead.", error);
-    return undefined;
-  }
-}
-
-function readUpdatedAt(body: string) {
-  try {
-    return feedSchema.parse(JSON.parse(body)).updatedAt;
-  } catch {
     return undefined;
   }
 }

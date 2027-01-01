@@ -6,10 +6,10 @@ import { chromium } from "@playwright/test";
 
 import { initialFilterState } from "../../src/components/job-board/filter-model";
 import { DescriptionContent } from "../../src/components/job-board/description-content";
+import { PostedDate } from "../../src/components/job-labels";
 import { queryBoardPage } from "../../src/lib/board-page";
 import { selectLanding } from "../../src/lib/landing";
 import { isDescriptionHeading, repairJobDescription, toDescriptionBlocks } from "../../src/lib/job-description";
-import { getCardPostedLabel } from "../../src/lib/jobs";
 import { cardSourceLabels, isBoilerplateListingText, presentSummary } from "../../src/lib/listing-copy";
 import { hasListedSalary, hasShownSalary } from "../../src/lib/shown-salary";
 import { bundleHarness } from "./harness-bundle";
@@ -226,19 +226,14 @@ test("scripts are removed before styles, frames and objects", () => {
 
 test("card dates use one relative label and unknown ingest dates stay unknown", () => {
   const now = new Date("2026-10-27T12:00:00.000Z");
-  assert.equal(getCardPostedLabel(makeJob({
-    postedAt: "2026-10-25T12:00:00.000Z",
-    fetchedAt: "2026-10-27T11:00:00.000Z"
-  }), now), "2d ago");
-  assert.equal(getCardPostedLabel(makeJob({
-    postedAt: "2026-10-27T09:00:00.000Z",
-    fetchedAt: "2026-10-27T11:00:00.000Z"
-  }), now), "3h ago");
-  assert.equal(getCardPostedLabel(makeJob({
-    postedAt: "2026-10-27T11:00:00.000Z",
-    fetchedAt: "2026-10-27T11:00:00.000Z",
-    tags: ["Full-time"]
-  }), now), "Date unknown");
+  const shownDate = (postedAt: string) => {
+    const job = makeJob({ postedAt, fetchedAt: "2026-10-27T11:00:00.000Z", tags: ["Full-time"] });
+    return renderToStaticMarkup(createElement(PostedDate, { className: "posted-pill", iconSize: 15, job, now }))
+      .replace(/<[^>]+>/g, "");
+  };
+  assert.equal(shownDate("2026-10-25T12:00:00.000Z"), "2d ago");
+  assert.equal(shownDate("2026-10-27T09:00:00.000Z"), "3h ago");
+  assert.equal(shownDate("2026-10-27T11:00:00.000Z"), "Date unknown");
 });
 
 test("a card keeps one source name", () => {

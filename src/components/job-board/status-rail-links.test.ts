@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { chromium } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -16,6 +17,7 @@ import {
   type BoardStatFilter
 } from "./status-rail-links";
 import { defined } from "../../../scripts/audits/defined";
+import { bundleHarness, nextLinkStub } from "../../../scripts/audits/harness-bundle";
 
 const router = {
   bfcacheId: "audit",
@@ -213,4 +215,38 @@ function renderRail(filters: FilterState, breakdownsOpen = false) {
       })
     )
   );
+}
+
+// An in-app link to /board keeps the filtered results until the next filter change, so its meters keep their links too.
+test("meter links follow filter changes, not a router navigation under the board", { timeout: 60_000 }, async (t) => {
+  const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: "chrome" }) });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("http://harness.test/**", (route) => (
+    route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="root"></div>' })
+  ));
+  await page.goto("http://harness.test/board?q=intune&page=2");
+  const fixtures = new URL("../../../scripts/audits/fixtures/", import.meta.url);
+  await page.addScriptTag({
+    content: await bundleHarness(new URL("status-rail-harness.tsx", fixtures), {
+      "next/link": nextLinkStub,
+      "next/navigation": new URL("stubs/next-navigation.ts", fixtures)
+    })
+  });
+  const salaryLink = page.getByRole("link", { name: /Salary shown/ });
+  const filtered = "/board?q=intune&page=2&salary=1";
+  assert.deepEqual(paramsOf(await salaryLink.getAttribute("href")), paramsOf(filtered));
+
+  await page.getByRole("button", { name: "Navigate to /board" }).click();
+  await page.waitForFunction(() => window.location.search === "");
+  await page.waitForTimeout(200);
+  assert.deepEqual(paramsOf(await salaryLink.getAttribute("href")), paramsOf(filtered));
+
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent("popstate")));
+  await page.waitForFunction(() => !document.querySelector('a[href*="page=2"]'));
+});
+
+function paramsOf(href: string | null) {
+  return [...new URL(href ?? "", "http://harness.test").searchParams].sort();
 }

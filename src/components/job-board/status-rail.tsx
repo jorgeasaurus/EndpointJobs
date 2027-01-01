@@ -34,7 +34,7 @@ export function CommandStatusRail({
   onFilter: FilterDispatch;
   visibleJobsCount: number;
 }) {
-  const search = useSyncExternalStore(subscribeToBoardUrl, () => window.location.search, () => "");
+  const search = useSyncExternalStore(subscribeToBoardUrl, readSearch, () => "");
   const context = { filters, onFilter, search, total: visibleJobsCount };
   const catalogDiffers = activeJobsCount !== visibleJobsCount;
 
@@ -71,6 +71,8 @@ export function CommandStatusRail({
     </aside>
   );
 }
+
+const readSearch = () => window.location.search;
 
 function statusSections(metrics: BoardMetrics): { figures: Figure[]; title: string }[] {
   return [

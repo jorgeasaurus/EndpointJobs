@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { collectPages, isThrottled, type SourceCandidate } from "../collect";
+import { collectPages, type SourceCandidate } from "../collect";
 import { formatQualifiedCountry, joinUniqueLocationParts, qualifyLocationForCountry } from "../country-location";
 import { marketOf, prioritizeRapidApiCountryCodes } from "../high-volume-countries";
 import { buildUrl, HttpError } from "../http";
@@ -10,6 +10,7 @@ import {
   buildStableJobId,
   cleanText,
   cleanUrl,
+  formatProviderError,
   formatSlugLabel,
   getCsvConfig,
   getNonNegativeInteger,
@@ -182,6 +183,11 @@ async function delay(ms: number) {
   if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** True for a 429 that stands alone, so not for the digits inside a request ID. */
+function isThrottled(error: unknown) {
+  return /(?:^|\D)429(?:\D|$)/.test(formatProviderError(error));
+}
+
 /** Paces requests, retries a throttled one once, and counts every attempt against the run's cap. */
 function budgetedClient(apiKey: string) {
   const { env } = process;
@@ -230,7 +236,7 @@ async function fetchDailyJobs({ url, fetchedAt }: ProviderFetchContext) {
     fetchedAt,
     queries: affordableSearches(client),
     describe: ({ country, titles }) => `${country} [${titles}]`,
-    onFailure: "skip-until-throttled",
+    onFailure: { isThrottled },
     load: async ({ query: search, page }) => {
       const found = await client.fetch(pageUrl(url, fetchedAt, search, page));
       return {

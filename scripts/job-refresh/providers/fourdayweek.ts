@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Workplace } from "../../../src/types/job";
-import { collectPages, type SourceCandidate } from "../collect";
+import { collectPages, mentions429, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import { remoteBoardQueries } from "../search-config";
@@ -109,7 +109,7 @@ export const fourdayweekProvider: ProviderAdapter<"fourdayweek"> = {
       fetchedAt,
       queries: getCsvConfig("JOB_FOURDAYWEEK_QUERIES", remoteBoardQueries),
       describe: (query) => `query ${query}`,
-      onFailure: "skip-until-throttled",
+      onFailure: { isThrottled: mentions429 },
       load: async ({ query, page }) => {
         const { data, has_more: more } = await fetchJson(
           "4 Day Week",

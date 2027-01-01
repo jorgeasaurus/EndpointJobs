@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parsePublishedJobsFeed } from "../../src/lib/published-jobs-feed";
+import { parsePublishedJobsFeed } from "../../src/lib/feed-snapshot";
 import type { JobsFeed } from "../../src/types/job";
 import type { ProviderAdapter } from "../job-refresh/provider";
 import { formatProviderError } from "../job-refresh/shared";

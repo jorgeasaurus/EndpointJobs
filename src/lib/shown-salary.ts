@@ -27,7 +27,8 @@ export function hasShownSalary(job: PaidJob) {
 
 /** A disclosed amount, including a salary whose currency was only assumed. */
 export function hasListedSalary({ salary }: Pick<Job, "salary">) {
-  return salary !== undefined && salaryRange(salary) !== undefined;
+  // A published listing can hold a null salary, which `!== undefined` would let through.
+  return Boolean(salary && salaryRange(salary));
 }
 
 export function formatShownSalary(job: PaidJob) {

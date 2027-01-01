@@ -281,3 +281,16 @@ test("Country qualification expands Canadian CA and newly added ISO codes withou
   assert.equal(inferAddressCountry(makeJob({ location: torontoLoc, mapLocation: resolveJobMapLocation(torontoLoc) })), "CA");
   assert.equal(inferLocationCurrency(torontoLoc), "CAD");
 });
+
+test("a location with several country codes keeps one fixed currency order", () => {
+  for (const [location, currency] of [
+    ["On-site, DK, NZ", "DKK"],
+    ["Stockholm, PL, ZA", "PLN"],
+    ["SG, Albuquerque, ZA", "SGD"],
+    ["Panama, Vancouver, DK, BR", "DKK"],
+    ["ZA, Milan, MX, SE", "MXN"],
+    ["JP, ZA", "ZAR"],
+    ["AT, UK", "GBP"],
+    ["Mexico, New Zealand", "NZD"]
+  ] as const) assert.equal(inferLocationCurrency(location), currency, location);
+});

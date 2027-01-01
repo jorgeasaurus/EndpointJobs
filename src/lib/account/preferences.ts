@@ -23,7 +23,7 @@ export function decodePreferences(value: unknown): SavedPreferences | null {
   const params = new URLSearchParams();
   for (const key of filterSearchParamKeys) {
     const item = stored[key];
-    if (typeof item === "string") params.set(key, item);
+    if (typeof item === "string" && item) params.set(key, item);
   }
   return {
     filters: filterStateFromSearchParams(params),

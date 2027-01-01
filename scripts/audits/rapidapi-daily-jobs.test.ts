@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { Job } from "../../src/types/job";
-import { isThrottled } from "../job-refresh/collect";
 import { prioritizeRapidApiCountryCodes } from "../job-refresh/high-volume-countries";
 import { rapidApiDailyJobsProvider } from "../job-refresh/providers/rapidapi-daily-jobs";
 
@@ -200,8 +199,19 @@ test("RapidAPI Daily budget leaves Pro headroom and derives a per-run cap", asyn
     prioritizeRapidApiCountryCodes(["us", "ch", "es", "ar", "mx"]),
     ["es", "ar", "mx", "us", "ch"]
   );
-  assert.equal(isThrottled(new Error("429 Too Many Requests")), true);
-  assert.equal(isThrottled(new Error("500 Internal Server Error")), false);
+});
+
+test("RapidAPI Daily repeats a throttled page only, not a failure whose text holds the digits 429", async () => {
+  const env = { JOB_RAPIDAPI_COUNTRY_CODES: "es", JOB_RAPIDAPI_SPAIN_MAX_PAGES: "5" };
+  const requestsWhenPageThreeFails = async (body: string, status: number) => {
+    let sent = 0;
+    const respond = () => (sent += 1) === 3 ? new Response(body, { status }) : jobPage(10, sent);
+    return (await requestsWith(env, respond)).length;
+  };
+  assert.equal(await requestsWhenPageThreeFails("", 429), 6, "page 3 is repeated, then pages 4 and 5 are read");
+  assert.equal(await requestsWhenPageThreeFails("upstream said 429 today", 500), 6);
+  assert.equal(await requestsWhenPageThreeFails("request id 14291 failed", 500), 3);
+  assert.equal(await requestsWhenPageThreeFails("Internal Server Error", 500), 3);
 });
 
 test("RapidAPI Daily waits 650 ms between requests and 1500 ms before a retry unless configured", async (t) => {

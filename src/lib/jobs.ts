@@ -66,10 +66,6 @@ export function getJobPostedDateLabel(job: PostedJob) {
   return isPostedDateKnown(job) ? formatPostedDate(job.postedAt) : "Date unknown";
 }
 
-export function getCardPostedLabel(job: PostedJob, now = new Date()) {
-  return formatRelativePosted(job, now) ?? "Date unknown";
-}
-
 export function getFreshnessLabel(value: string) {
   const age = Math.floor((Date.now() - new Date(value).getTime()) / dayMs);
   if (Number.isNaN(age)) return "Freshness unknown";

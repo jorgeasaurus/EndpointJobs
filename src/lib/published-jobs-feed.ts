@@ -1,7 +1,8 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-import { bundledFeed, feedSnapshot } from "@/lib/bundled-feed";
+import { bundledFeed } from "@/lib/bundled-feed";
+import { parsePublishedJobsFeed } from "@/lib/feed-snapshot";
 import {
   jobsFeedCacheTag,
   jobsFeedMemoryTtlMs,
@@ -179,14 +180,6 @@ async function waitForSnapshot(url: string, updatedAt: string | undefined, { att
     if (attempt < attempts && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   return undefined;
-}
-
-export function parsePublishedJobsFeed(body: string): JobsFeed | undefined {
-  try {
-    return feedSnapshot.safeParse(JSON.parse(body)).data;
-  } catch {
-    return undefined;
-  }
 }
 
 export function cachedPublishedJobsFeedUpdatedAt() {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { serpApiJobSourceName } from "../../../src/lib/job-sources";
 import type { Job } from "../../../src/types/job";
 import { collectJobs, type SourceCandidate } from "../collect";
-import { buildUrl, fetchJson } from "../http";
+import { buildUrl, fetchJson, HttpError } from "../http";
 import { correctVerifiedJobLocation } from "../location-corrections";
 import type { ProviderAdapter, ProviderFetchContext } from "../provider";
 import { defaultCompanyJobQueries, defaultEndpointSearchQueries } from "../search-config";
@@ -12,6 +12,7 @@ import {
   cleanText,
   cleanUrl,
   extractSalaryFromText,
+  formatProviderError,
   getCsvConfig,
   getNonNegativeInteger,
   getPositiveInteger,
@@ -226,6 +227,11 @@ function plannedRounds(fetchedAt: Date): Search[][] {
     markets.flatMap((queries) => queries.slice(round, round + 1)).map((query) => ({ ...query, page: 0 })));
 }
 
+function isOutOfQuota(error: unknown) {
+  return error instanceof HttpError && error.status === 429
+    || /run out of searches|quota exhausted/i.test(formatProviderError(error));
+}
+
 async function fetchGoogleJobs({ url, fetchedAt }: ProviderFetchContext) {
   const apiKey = process.env.SERPAPI_API_KEY;
   if (!apiKey) throw new Error("SERPAPI_API_KEY is required");
@@ -242,7 +248,7 @@ async function fetchGoogleJobs({ url, fetchedAt }: ProviderFetchContext) {
       .flatMap((round) => round.values().map((search) => ({ round, search })))
       .take(maxSearches),
     describe: ({ search }) => `market ${search.code} query ${search.query} page ${search.page}`,
-    onFailure: "skip-until-throttled",
+    onFailure: { isThrottled: isOutOfQuota },
     load: async ({ round, search }) => {
       const { found, pageToken } = await fetchPage(url, apiKey, search);
       const page = search.page + 1;

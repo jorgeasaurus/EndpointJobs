@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-import { parsePublishedJobsFeed } from "../src/lib/published-jobs-feed";
+import { parsePublishedJobsFeed } from "../src/lib/feed-snapshot";
 import { sponsorshipStatuses } from "../src/lib/visa-sponsorship";
 import { enrichVisaSponsorshipWithJev } from "./job-refresh/jev-sponsorship";
 

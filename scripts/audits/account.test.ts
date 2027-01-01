@@ -38,6 +38,11 @@ test("saved board filters restore only on a clean board URL", () => {
   assert.equal(decodePreferences([]), null);
 });
 
+test("an empty stored filter counts as absent", () => {
+  assert.equal(decodePreferences({ remote: "1", workplace: "" })?.filters.workplace, "Remote");
+  assert.equal(decodePreferences({ remote: "1", workplace: "Hybrid" })?.filters.workplace, "Hybrid");
+});
+
 test("deleting an account signs out before the next page load", () => {
   const route = readFileSync(new URL("../../src/app/api/account/delete/route.ts", import.meta.url), "utf8");
   const actions = readFileSync(new URL("../../src/app/account/account-actions.tsx", import.meta.url), "utf8");

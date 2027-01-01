@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { collectPages, type SourceCandidate } from "../collect";
+import { collectPages, mentions429, type SourceCandidate } from "../collect";
 import { buildUrl, fetchJson } from "../http";
 import type { ProviderAdapter } from "../provider";
 import { remoteBoardQueries } from "../search-config";
@@ -85,7 +85,7 @@ export const himalayasProvider: ProviderAdapter<"himalayas"> = {
     fetchedAt,
     queries: getCsvConfig("JOB_HIMALAYAS_QUERIES", remoteBoardQueries),
     describe: (query) => `query ${query}`,
-    onFailure: "skip-until-throttled",
+    onFailure: { isThrottled: mentions429 },
     load: async ({ query, page }) => {
       const { jobs } = await fetchJson(
         "Himalayas",

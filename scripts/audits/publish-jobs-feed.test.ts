@@ -8,6 +8,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import * as esbuild from "esbuild";
+
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const updatedAt = "2026-11-05T18:08:32.170Z";
 
@@ -58,8 +60,7 @@ async function publish(fileText: string, feedPath = "/jobs/feed.json") {
       }
     );
     const [exitCode] = await once(child, "close");
-    assert.equal(exitCode, 0);
-    return { requests, output: await readFile(outputPath, "utf8") };
+    return { exitCode, requests, output: await readFile(outputPath, "utf8").catch(() => "") };
   } finally {
     server.close();
     await rm(directory, { recursive: true, force: true });
@@ -70,7 +71,8 @@ const dated = (value: string) => JSON.stringify({ updatedAt: value, source: { na
 
 test("a dated feed is published with its version pointer", async () => {
   for (const value of [updatedAt, "2026-11-05T18:08:32+00:00", "2026-11-05"]) {
-    const { requests, output } = await publish(dated(value));
+    const { exitCode, requests, output } = await publish(dated(value));
+    assert.equal(exitCode, 0);
     assert.equal(output, "published=true\n", value);
     assert.deepEqual(requests, [
       "PUT jobs/feed.json",
@@ -83,15 +85,39 @@ test("a dated feed is published with its version pointer", async () => {
 });
 
 test("a feed without a readable date is still published, without a version pointer", async () => {
-  for (const fileText of ['{"jobs":[]}', '{"updatedAt":" ","jobs":[]}', '{"updatedAt":']) {
-    const { requests, output } = await publish(fileText);
+  for (const fileText of ['{"jobs":[]}', '{"updatedAt":" ","jobs":[]}', "[]"]) {
+    const { exitCode, requests, output } = await publish(fileText);
+    assert.equal(exitCode, 0, fileText);
     assert.equal(output, "published=true\n", fileText);
     assert.deepEqual(requests, ["PUT jobs/feed.json", "POST /revalidate {}"], fileText);
   }
 });
 
+test("a file that is not JSON stops the step before anything is sent", async () => {
+  assert.deepEqual(await publish('{"updatedAt":'), { exitCode: 1, requests: [], output: "" });
+});
+
+// The refresh replaces src/data/jobs.json, so loading that file as code would let a bad one stop its own repair.
+test("the refresh scripts start whatever the committed feed holds", async () => {
+  const { metafile } = await esbuild.build({
+    absWorkingDir: root,
+    entryPoints: ["load-retention-snapshot", "refresh-jobs", "publish-jobs-feed"].map((name) => `scripts/${name}.ts`),
+    bundle: true,
+    format: "esm",
+    metafile: true,
+    outdir: "unused",
+    packages: "external",
+    platform: "node",
+    write: false
+  });
+  const loaded = Object.keys(metafile.inputs);
+  assert.ok(loaded.includes("src/lib/feed-snapshot.ts"));
+  assert.equal(loaded.includes("src/data/jobs.json"), false);
+});
+
 test("a feed stored at another path has no version pointer", async () => {
-  const { requests } = await publish(dated(updatedAt), "/custom.json");
+  const { exitCode, requests } = await publish(dated(updatedAt), "/custom.json");
+  assert.equal(exitCode, 0);
   assert.deepEqual(requests, [
     "PUT jobs/feed.json",
     "GET /custom.json",

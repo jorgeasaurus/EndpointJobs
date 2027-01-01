@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
 import feedData from "@/data/jobs.json";
-import { queryBoardMap, queryBoardPage } from "@/lib/board-page";
+import { getActiveBoardFeed, queryBoardMap, queryBoardPage, type BoardListing } from "@/lib/board-page";
+import { parsePublishedJobsFeed } from "@/lib/feed-snapshot";
 import type { JobsFeed } from "@/types/job";
+import { fixedAuditNow, makeJob } from "../../../scripts/audits/shared";
 import { readBoardMap, readBoardPage } from "./board-payload";
 import { initialFilterState } from "./filter-model";
+import { JobCard } from "./job-card";
 
 const feed = feedData as JobsFeed;
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -39,14 +46,45 @@ test("a payload with a null or missing part is refused", () => {
   assert.equal(accepts(readBoardMap, null), false);
 });
 
-test("a tool from a newer deploy is left out instead of failing the page", () => {
-  const { jobs, metrics } = readBoardPage(firstPage);
-  const page = {
-    ...firstPage,
-    jobs: jobs.map((job) => ({ ...job, tools: ["Intune", "Tool of 2030"] })),
-    metrics: { ...metrics, toolCounts: [{ tool: "Tool of 2030", count: 1 }, { tool: "Intune", count: 1 }] }
-  };
-  const parsed = readBoardPage(page);
-  assert.deepEqual(parsed.jobs[0]?.tools, ["Intune"]);
-  assert.deepEqual(parsed.metrics.toolCounts, [{ tool: "Intune", count: 1 }]);
+const salary = { min: 100_000, max: 120_000, currency: "USD", label: "$100k-$120k" };
+
+// A deploy can add a value while a tab stays open, and the published feed is checked by its envelope only.
+for (const [name, odd, shown] of [
+  ["a new role family", { roleFamily: "Platform Reliability" }, "<span>Platform Reliability</span>"],
+  ["a new seniority", { seniority: "Principal" }, "<span>Principal</span>"],
+  ["a new workplace", { workplace: "Flexible" }, '<span class="workplace">Flexible</span>'],
+  ["a new tool", { tools: ["Intune", "Tool of 2030"] }, 'aria-label="Tool: Tool of 2030"'],
+  ["a new sponsorship status", { visaSponsorship: { status: "transfer-only", evidence: "Transfers" } }, "Transfers"],
+  ["sponsorship without evidence", { visaSponsorship: { status: "available" } }, "Visa sponsorship: "],
+  ["a new currency source", { salary: { ...salary, currencySource: "inferred" } }, "Salary $100k-$120k"],
+  ["a null salary", { salary: null }, "Odd engineer"],
+  ["a salary without amounts", { salary: { ...salary, min: null, max: null, label: "Competitive" } }, "Salary Competitive"],
+  ["salary amounts as text", { salary: { ...salary, min: "100000", max: "120000" } }, "Salary $100k-$120k"],
+  ["a tag that is a number", { tags: ["Full-time", 5] }, "Odd engineer"],
+  ["a numeric post date", { postedAt: Date.parse("2026-06-26T12:00:00Z") }, ">Jun 26<"],
+  ["no employment type", { employmentType: undefined }, "Odd engineer"]
+] as const) {
+  test(`${name} in the feed reaches the card`, () => {
+    const listing = makeJob({ id: "odd", title: "Odd engineer", sourceUrl: "https://example.com/odd" });
+    const odds = parsePublishedJobsFeed(JSON.stringify({ updatedAt: feed.updatedAt, jobs: [{ ...listing, ...odd }] }));
+    assert.ok(odds);
+    const answer = wire(queryBoardPage(getActiveBoardFeed(odds, fixedAuditNow), initialFilterState, 1));
+    const page = readBoardPage(answer);
+    assert.deepEqual(page, answer);
+    assert.equal(page.jobs.length, 1);
+    assert.ok(cardMarkup(page.jobs).includes(shown), `${shown} is missing from the card`);
+  });
+}
+
+test("a map pin with an odd salary is kept", () => {
+  const map = { jobs: [{ id: "odd", title: "Odd engineer", salary: { min: null, label: "Competitive" } }] };
+  assert.deepEqual(readBoardMap(map), map);
 });
+
+function cardMarkup(jobs: BoardListing[]) {
+  const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
+  const cards = jobs.map((job) => createElement(JobCard, {
+    key: job.id, compareDisabled: false, isCompared: false, job, onToggleComparison() {}, query: ""
+  }));
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, cards));
+}
