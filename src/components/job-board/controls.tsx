@@ -173,13 +173,14 @@ function HighSignalFilters({ dispatch, filters }: FilterControls) {
 }
 
 function PlatformFilters({ dispatch, filters }: FilterControls) {
+  const selected = new Set(filters.selectedPlatforms);
   return (
     <div className="quick-filters" aria-label="Platform filters">
       {platformOptions.map((platform) => (
         <ToggleButton
           {...facetButton}
           key={platform}
-          isActive={filters.selectedPlatforms.includes(platform)}
+          isActive={selected.has(platform)}
           onClick={() => dispatch({ type: "togglePlatform", value: platform })}
         >
           {platform}
@@ -269,6 +270,8 @@ function AdvancedSelects({ dispatch, filters }: FilterControls) {
 }
 
 function AdvancedFacets({ dispatch, filters }: FilterControls) {
+  const selectedMetroAreas = new Set(filters.selectedMetroAreas);
+  const selectedTools = new Set(filters.selectedTools);
   return (
     <>
       <FacetGroup icon={<MapPin size={17} aria-hidden="true" />} title="Metro Areas">
@@ -276,7 +279,7 @@ function AdvancedFacets({ dispatch, filters }: FilterControls) {
           <ToggleButton
             {...facetButton}
             key={metroArea}
-            isActive={filters.selectedMetroAreas.includes(metroArea)}
+            isActive={selectedMetroAreas.has(metroArea)}
             onClick={() => dispatch({ type: "toggleMetroArea", value: metroArea })}
           >
             {metroArea}
@@ -289,7 +292,7 @@ function AdvancedFacets({ dispatch, filters }: FilterControls) {
             {...facetButton}
             key={tool}
             href={getEndpointToolPath(tool)}
-            isActive={filters.selectedTools.includes(tool)}
+            isActive={selectedTools.has(tool)}
             onClick={() => dispatch({ type: "toggleTool", value: tool })}
           >
             {getEndpointToolLabel(tool)}

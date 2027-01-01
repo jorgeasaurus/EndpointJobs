@@ -80,16 +80,13 @@ function useBoardFetch<Payload>(query: BoardQuery | null, endpoint: Endpoint<Pay
   useEffect(() => {
     if (!query) return undefined;
     const controller = new AbortController();
-    fetchPayload(query, endpoint, controller.signal).then(
-      (payload) => {
-        if (controller.signal.aborted) return;
-        setAnswer({ key, status: "ready", loaded: { payload, query }, stale: false });
-      },
-      () => {
-        if (controller.signal.aborted) return;
-        setAnswer(({ loaded }) => ({ key, status: "error", loaded, stale: false }));
-      }
-    );
+    fetchPayload(query, endpoint, controller.signal).then((payload) => {
+      if (controller.signal.aborted) return;
+      setAnswer({ key, status: "ready", loaded: { payload, query }, stale: false });
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setAnswer(({ loaded }) => ({ key, status: "error", loaded, stale: false }));
+    });
     return () => {
       controller.abort();
       setAnswer((settled) => ({ ...settled, stale: true }));

@@ -16,8 +16,10 @@ type RefreshOptions = {
   previousFeed?: JobsFeed;
 };
 
+// The responses go through a file: Linux refuses to start a process with an environment variable over 128 KB.
 const stubFetch = `
-  const responses = JSON.parse(process.env.AUDIT_RESPONSES);
+  const { readFileSync } = await import("node:fs");
+  const responses = JSON.parse(readFileSync(process.env.AUDIT_RESPONSES, "utf8"));
   globalThis.fetch = async (input) => {
     const match = Object.entries(responses).find(([prefix]) => String(input).startsWith(prefix));
     return match ? Response.json(match[1]) : new Response(null, { status: 500 });
@@ -29,9 +31,11 @@ const stubFetch = `
 export async function runRefresh({ env, responses, previousFeed }: RefreshOptions) {
   const directory = await mkdtemp(join(tmpdir(), "audit-refresh-"));
   const output = join(directory, "jobs.json");
+  const responsesPath = join(directory, "responses.json");
   try {
+    await writeFile(responsesPath, JSON.stringify(responses));
     if (previousFeed) await writeFile(output, JSON.stringify(previousFeed));
-    const { status, stdout, stderr } = spawnSync(
+    const { error, status, stdout, stderr } = spawnSync(
       process.execPath,
       ["--import", "tsx", "--input-type=module", "-e", stubFetch],
       {
@@ -41,11 +45,12 @@ export async function runRefresh({ env, responses, previousFeed }: RefreshOption
           NODE_ENV: "test",
           PATH: process.env.PATH,
           JOB_OUTPUT_PATH: output,
-          AUDIT_RESPONSES: JSON.stringify(responses),
+          AUDIT_RESPONSES: responsesPath,
           ...env
         }
       }
     );
+    if (error) throw error;
     if (status !== 0) throw new Error(`refresh exited with ${status}: ${stderr}`);
     const feed = parsePublishedJobsFeed(await readFile(output, "utf8"));
     if (!feed) throw new Error("refresh wrote something other than a jobs feed");

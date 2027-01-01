@@ -71,11 +71,11 @@ test("retention validation ignores invalid jobs from unrelated providers", () =>
 });
 
 test("retention validation rejects a job whose source URL is not text", () => {
-  const feed: JobsFeed = JSON.parse(JSON.stringify({
+  const feed: JobsFeed = {
     updatedAt: "2026-07-16T12:00:00.000Z",
     source: { name: "Previous feed", url: "https://example.com/feed" },
-    jobs: [{ ...makeJob(), sourceUrl: 5 }]
-  }));
+    jobs: [Object.assign(makeJob(), { sourceUrl: 5 })]
+  };
   assert.throws(() => getValidatedPreviousSourceJobs(feed, serpApiJobSourceName), /serpapi-job has a malformed sourceUrl/);
 });
 

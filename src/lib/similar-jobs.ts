@@ -148,7 +148,9 @@ function describeRole(job: Job): Role {
   const country = inferAddressCountry(job);
   const postedTime = Date.parse(job.postedAt);
   // The feed is not validated, so lists can repeat a value or hold an unknown one.
-  const tools = endpointToolOptions.filter((tool) => job.tools.includes(tool));
+  const listedTools = new Set(job.tools);
+  const listedPlatforms = new Set(job.platforms);
+  const tools = endpointToolOptions.filter((tool) => listedTools.has(tool));
 
   return {
     job,
@@ -156,7 +158,7 @@ function describeRole(job: Job): Role {
     coreTools: tools.filter((tool) => coreEndpointTools.has(tool)),
     country,
     place: genericLocations.has(location) ? undefined : location,
-    platforms: platformOptions.filter((platform) => job.platforms.includes(platform)),
+    platforms: platformOptions.filter((platform) => listedPlatforms.has(platform)),
     postedKnown: isPostedDateKnown(job),
     postedTime: Number.isNaN(postedTime) ? Number.NEGATIVE_INFINITY : postedTime,
     postingUrl: (job.applyUrl && canonicalPostingUrl(job.applyUrl)) || canonicalPostingUrl(job.sourceUrl),

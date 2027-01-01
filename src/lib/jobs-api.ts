@@ -108,8 +108,10 @@ function isSupportedValue(value: string, definition: JobsApiQueryDefinition) {
       return value.length >= definition.minimumLength && value.length <= definition.maximumLength;
     case "integer":
       return /^[1-9]\d*$/.test(value) && Number(value) <= (definition.maximum ?? Number.MAX_SAFE_INTEGER);
-    case "multi":
-      return splitValues(value, definition.separator).every((item) => definition.values.includes(item));
+    case "multi": {
+      const supported = new Set(definition.values);
+      return splitValues(value, definition.separator).every((item) => supported.has(item));
+    }
     case "enum":
       return definition.values.includes(value);
   }
@@ -141,8 +143,8 @@ function normalizedParams(searchParams: URLSearchParams) {
 }
 
 function inDocumentedOrder(text: string, { separator, values }: { separator: string; values: readonly string[] }) {
-  const items = splitValues(text, separator);
-  return values.filter((value) => items.includes(value)).join(separator);
+  const items = new Set(splitValues(text, separator));
+  return values.filter((value) => items.has(value)).join(separator);
 }
 
 function splitValues(value: string, separator: string) {

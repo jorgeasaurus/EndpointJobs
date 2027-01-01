@@ -181,8 +181,8 @@ export function inferLocationCurrency(location: string) {
   if (!folded || hasUsLocationContext(folded)) return undefined;
   const named = currencyRules.find(({ pattern }) => pattern.test(folded));
   if (named) return named.currency;
-  const segments = [...location.split(",").map(foldTokens), folded.split(" ").at(-1)];
-  const coded = currencyRules.filter(({ codes }) => codes.some((code) => segments.includes(code)));
+  const segments = new Set([...location.split(",").map(foldTokens), folded.split(" ").at(-1)]);
+  const coded = currencyRules.filter(({ codes }) => codes.some((code) => segments.has(code)));
   return codeCurrencyOrder.find((currency) => coded.some((rule) => rule.currency === currency));
 }
 

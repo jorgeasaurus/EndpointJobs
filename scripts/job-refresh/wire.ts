@@ -33,12 +33,12 @@ export const rawDate = z.union([z.string(), z.number()]).optional().catch(undefi
 export const date = rawDate.transform(parseDateLike);
 
 /** Required. */
-export const strictDate = z.string("invalid posting date")
+export const strictDate = z.string({ error: "invalid posting date" })
   .transform(parseStrictIsoDate)
-  .pipe(z.string("invalid posting date"));
+  .pipe(z.string({ error: "invalid posting date" }));
 
 /** Blank means no deadline, and any other unreadable value rejects. A date without a time includes that whole day. */
-export const strictClosingDate = z.string("invalid closing date").nullish().transform((raw, context) => {
+export const strictClosingDate = z.string({ error: "invalid closing date" }).nullish().transform((raw, context) => {
   const value = raw?.trim();
   if (!value) return undefined;
   const instant = parseStrictIsoDate(value);

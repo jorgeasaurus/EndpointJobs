@@ -244,10 +244,8 @@ test("getSimilarJobs keeps a role that scores 10 and leaves out one that scores 
 test("ranking ignores repeated tools and values outside the taxonomy", () => {
   // The published feed is not validated, so a job can hold values that its type excludes.
   function readJob(id: string, fields: Record<string, unknown>): Job {
-    return JSON.parse(JSON.stringify({
-      ...makeJob({ id, company: `Company ${id}`, location: "Remote", workplace: "Unknown", tools: [], platforms: [] }),
-      ...fields
-    }));
+    const job = makeJob({ id, company: `Company ${id}`, location: "Remote", workplace: "Unknown", tools: [], platforms: [] });
+    return Object.assign(job, fields);
   }
   const similarIds = (target: Job, jobs: Job[]) => getSimilarJobs(target, jobs, { now }).map((job) => job.id);
   const fallbackIds = (jobs: Job[]) => getFallbackOpenRoles(jobs, { now }).map((job) => job.id);

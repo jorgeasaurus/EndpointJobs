@@ -41,7 +41,8 @@ async function loadSitemap(origin: string) {
   if (observation.outcome !== "reachable") throw new Error("Cannot load sitemap");
   const loc = z.string()
     .transform((value) => normalizeLink(value, origin))
-    .pipe(z.string("Sitemap contains an invalid HTTP URL").startsWith(`${origin}/`, "Sitemap contains another origin"));
+    .pipe(z.string({ error: "Sitemap contains an invalid HTTP URL" })
+      .startsWith(`${origin}/`, { error: "Sitemap contains another origin" }));
   const sitemap = z.object({ urlset: z.object({ url: z.array(z.object({ loc })).min(1) }) });
   const parser = new XMLParser({ isArray: (name) => name === "url" });
   return sitemap.parse(parser.parse(body)).urlset.url.map((entry) => entry.loc);
