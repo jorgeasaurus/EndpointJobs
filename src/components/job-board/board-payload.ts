@@ -30,7 +30,11 @@ const boardPage = _custom<BoardPage, unknown>($ZodCustom, (value) => {
     && isListings(page.jobs);
 }, undefined);
 
-const boardMap = _custom<{ jobs: BoardMapJob[] }, unknown>($ZodCustom, (value) => isListings(fieldsOf(value)?.jobs), undefined);
+const boardMap = _custom<{ jobs: BoardMapJob[] }, unknown>(
+  $ZodCustom,
+  (value) => isListings(fieldsOf(value)?.jobs),
+  undefined
+);
 
 // Both throw on a payload that is not theirs, and the board answers that with its retry alert.
 export const readBoardPage = (value: unknown) => parse(boardPage, value);
