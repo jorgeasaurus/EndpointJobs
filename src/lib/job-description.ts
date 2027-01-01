@@ -144,14 +144,19 @@ function readSections(value: string) {
     .map((section) => joinWrappedLines(section.split("\n").map((line) => line.trim()).filter(Boolean)))
     .filter((lines) => lines.length > 0);
   const sections: string[][] = [];
+  let openList: string[] | undefined;
 
   for (const [index, lines] of written.entries()) {
     if (isLoneMarker(lines)) continue;
     const isMarked = isLoneMarker(written[index - 1]) && isBareItem(lines, firstLineAfter(written, index));
     const section = isMarked ? lines.map((line) => `- ${line}`) : lines;
-    const previous = sections.at(-1);
-    if (previous && isBulletSection(previous) && isBulletSection(section)) previous.push(...section);
-    else sections.push(section);
+    const isList = isBulletSection(section);
+    if (isList && openList) {
+      openList.push(...section);
+    } else {
+      sections.push(section);
+      openList = isList ? section : undefined;
+    }
   }
 
   return sections;
@@ -188,8 +193,8 @@ function isBulletSection(lines: readonly string[]) {
 }
 
 function firstLineAfter(sections: readonly string[][], index: number) {
-  for (const lines of sections.slice(index + 1)) {
-    const line = lines.find((candidate) => !loneMarkerPattern.test(candidate));
+  for (let next = index + 1; next < sections.length; next += 1) {
+    const line = sections[next]?.find((candidate) => !loneMarkerPattern.test(candidate));
     if (line !== undefined) return line;
   }
   return "";

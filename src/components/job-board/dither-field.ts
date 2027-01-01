@@ -131,11 +131,16 @@ export function mountDitherField(hostElement: HTMLDivElement, fieldElement: HTML
 
   // Setting canvas.width or height clears the drawing buffer, so redraw at once
   // instead of waiting for the next throttled frame.
+  let drawnSize = "";
   const resize = () => {
-    canvas.width = Math.max(1, Math.ceil(hostElement.clientWidth / cellSize));
-    canvas.height = Math.max(1, Math.ceil(hostElement.clientHeight / cellSize));
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform2f(resolution, canvas.width, canvas.height);
+    const width = Math.max(1, Math.ceil(hostElement.clientWidth / cellSize));
+    const height = Math.max(1, Math.ceil(hostElement.clientHeight / cellSize));
+    if (drawnSize === `${width}x${height}`) return;
+    drawnSize = `${width}x${height}`;
+    canvas.width = width;
+    canvas.height = height;
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(resolution, width, height);
     render(performance.now());
   };
 

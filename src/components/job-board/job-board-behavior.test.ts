@@ -20,7 +20,7 @@ const harness = bundleHarness(fixture("job-board-harness.tsx"), {
 });
 
 const names = ["Alpha", "Bravo", "Charlie", "Delta"];
-const jobs = Array.from({ length: 24 }, (_, index) => {
+const manyJobs = Array.from({ length: 41 }, (_, index) => {
   const id = `job-${String(index).padStart(2, "0")}`;
   return makeJob({
     id,
@@ -32,10 +32,10 @@ const jobs = Array.from({ length: 24 }, (_, index) => {
     applyUrl: `https://example.com/${id}/apply`
   });
 });
-const feed = {
+const smallFeed = {
   updatedAt: "2026-10-27T00:00:00.000Z",
   source: { name: "Audit", url: "https://example.com/audit" },
-  jobs
+  jobs: manyJobs.slice(0, 24)
 };
 const signedIn: AccountSource = {
   kind: "fixture",
@@ -110,6 +110,24 @@ test("saving a job refreshes filtered results and leaves the open map in place",
   await board.page.waitForTimeout(300);
   assert.equal(board.api.requests.length, 2);
   assert.deepEqual(await board.page.evaluate(() => window.mapStatuses), ["idle", "loading", "ready"]);
+});
+
+test("Next stays within the saved jobs when unsaving one has just emptied the last page", { timeout: 60_000 }, async () => {
+  const savedIds = manyJobs.map(({ id }) => id);
+  const board = await openBoard({
+    account: { ...signedIn, fixture: { ...signedIn.fixture, savedIds, savedOnly: true } },
+    feed: { ...smallFeed, jobs: manyJobs }
+  });
+  await board.page.getByRole("button", { name: "Go to job page 3" }).click();
+  await board.page.locator("article.job-card").nth(1).waitFor({ state: "detached" });
+
+  board.api.hold = true;
+  await board.page.locator("article.job-card .save-button").click();
+  const before = board.api.requests.length;
+  await board.page.getByRole("button", { name: "Go to next job page" }).click();
+  await board.waitForRequests(before + 1);
+  assert.match(board.api.requests.at(-1) ?? "", /[?&]page=2(?:&|$)/);
+  await board.release();
 });
 
 test("after a retry the first page is requested, not taken from the server render", { timeout: 60_000 }, async () => {
@@ -199,8 +217,9 @@ type BoardApi = {
 async function openBoard({
   account = noAccount,
   clock = false,
+  feed = smallFeed,
   path = "/board"
-}: { account?: AccountSource; clock?: boolean; path?: string } = {}) {
+}: { account?: AccountSource; clock?: boolean; feed?: typeof smallFeed; path?: string } = {}) {
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   const api: BoardApi = { failing: false, held: [], hold: false, requests: [], titleSuffix: "" };

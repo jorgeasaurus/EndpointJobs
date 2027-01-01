@@ -125,7 +125,9 @@ function useBoard({ initialFilters = initialFilterState, initialPage }: JobBoard
   }
 
   function changePage(nextPage: number) {
-    setPagination({ filterKey: debouncedFilterKey, page: nextPage });
+    // Unsaving a job can shorten the list while its last page is open.
+    const page = Math.max(1, Math.min(nextPage, results.totalPages));
+    setPagination({ filterKey: debouncedFilterKey, page });
     requestAnimationFrame(() => {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       resultsSectionRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });

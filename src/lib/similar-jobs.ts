@@ -83,7 +83,7 @@ export function getMemoizedSimilarJobs(
   { limit = defaultLimit, now = new Date(), excludeIds }: RankingOptions & { excludeIds?: ReadonlySet<string> } = {}
 ): Job[] {
   const { canonicalIds, roles } = getRolePool(feed, now);
-  const target = describeRole(targetJob);
+  const target = getRole(targetJob);
   const canonicalId = canonicalIds.get(targetJob.id);
 
   const ranked = roles.flatMap((role) => {
@@ -133,12 +133,21 @@ function getRolePool(feed: JobsFeed, now: Date): RolePool {
   const active = feed.jobs.filter((job) => isActiveJob(job, now));
   const canonicalIds = getCanonicalSeoIndex(active);
   const canonicalJobs = active.filter((job) => canonicalIds.get(job.id) === job.id);
-  const roles = dedupeJobs(canonicalJobs).map(describeRole);
+  const roles = dedupeJobs(canonicalJobs).map(getRole);
   const pool = { jobCount: feed.jobs.length, canonicalIds, fallbacks: new Map<number, readonly Job[]>(), roles };
   const [oldestHour] = pools.keys();
   if (pools.size >= pooledHours && oldestHour !== undefined) pools.delete(oldestHour);
   rolePools.set(feed, pools.set(hour, pool));
   return pool;
+}
+
+/** Kept for as long as the job, because every hour's pool and every page needs the same roles again. */
+const describedRoles = new WeakMap<Job, Role>();
+
+function getRole(job: Job) {
+  const role = describedRoles.get(job) ?? describeRole(job);
+  describedRoles.set(job, role);
+  return role;
 }
 
 function describeRole(job: Job): Role {

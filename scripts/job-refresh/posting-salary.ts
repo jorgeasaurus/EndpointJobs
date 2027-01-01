@@ -35,10 +35,13 @@ export function fullAmountSalary(min: number | undefined, max: number | undefine
 export function extractSalaryFromText(value: string | undefined): Job["salary"] | undefined {
   // Some ATS salary ranges use Hangul filler as an invisible separator.
   const text = cleanText(stripHtml(value ?? "").replace(/\u3164/g, " "));
-  return annualRangePatterns
-    .flatMap((pattern) => [...text.matchAll(pattern)])
-    .map((match) => salaryFromRangeMatch(text, match))
-    .find((salary) => salary !== undefined);
+  for (const pattern of annualRangePatterns) {
+    for (const match of text.matchAll(pattern)) {
+      const salary = salaryFromRangeMatch(text, match);
+      if (salary) return salary;
+    }
+  }
+  return undefined;
 }
 
 function salaryFromRangeMatch(text: string, match: RegExpExecArray) {

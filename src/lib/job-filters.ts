@@ -57,22 +57,23 @@ export function filterJobs(jobs: Job[], filters: JobFilters, now = new Date()) {
   const location = foldTokens(filters.locationQuery);
   return jobs.filter((job) => {
     if (query && !getSearchText(job).includes(query)) return false;
+    const workplace = getJobWorkplace(job);
     if (location) {
-      const locationHaystack = searchableLocation(job);
+      const locationHaystack = searchableLocation(job, workplace);
       if (!matchesLocationQuery(locationHaystack, location)) return false;
     }
-    return matchesChoices(job, filters) && matchesPay(job, filters) && matchesAge(job, filters, now)
+    return matchesChoices(job, workplace, filters) && matchesPay(job, filters) && matchesAge(job, filters, now)
       && (!filters.leadershipOnly || isLeadershipJob(job));
   }).sort(jobOrders[filters.sort]);
 }
 
-function searchableLocation(job: Job) {
-  return foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${getJobWorkplace(job)}`);
+function searchableLocation(job: Job, workplace: Workplace) {
+  return foldTokens(`${job.location} ${job.mapLocation?.label ?? ""} ${workplace}`);
 }
 
-function matchesChoices(job: Job, filters: JobFilters) {
+function matchesChoices(job: Job, workplace: Workplace, filters: JobFilters) {
   const metros = filters.selectedMetroAreas;
-  return accepts(filters.workplace, getJobWorkplace(job), "Any")
+  return accepts(filters.workplace, workplace, "Any")
     && accepts(filters.sponsorship, job.visaSponsorship?.status ?? "not-stated", "Any")
     && accepts(filters.seniority, job.seniority, "All")
     && accepts(filters.roleFamily, job.roleFamily, "All")
