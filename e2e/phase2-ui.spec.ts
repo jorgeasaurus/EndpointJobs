@@ -50,13 +50,19 @@ test("[FEED-01] footer feedback stays reachable", async ({ page }) => {
 test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, info) => {
   test.skip(info.project.name !== "mobile", "390px measurement");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/board?e2e-auth=in");
+  // The fixture board fits on one page, so answer its query with eight pages to get the page buttons.
+  const board: unknown = await (await page.request.get("/api/board?sort=company")).json();
+  await page.route("**/api/board?**", (route) => route.fulfill({ json: Object.assign({}, board, { total: 160, totalPages: 8 }) }));
+  await page.goto("/board?e2e-auth=in&sort=company");
+  await expect(page.getByRole("button", { name: "Go to job page 8" }).first()).toBeVisible();
   await page.locator(".filters-toggle").click();
   await page.locator("summary.advanced-filters-summary").click();
   await expect(page.locator(".hide-viewed-button")).toBeVisible();
   await expect(page.locator(".saved-only-button")).toBeVisible();
   await expect(page.locator("article.job-card .save-button").first()).toBeVisible();
-  const offenders = await page.evaluate(() => {
+  await page.locator(".topbar-overflow-button").click();
+  await expect(page.locator(".topbar .mcp-docs-link")).toBeVisible();
+  const controls = await page.evaluate(() => {
     const selectors = [
       "#role-family",
       "#freshness",
@@ -74,22 +80,27 @@ test("[RESP-01] narrow labeled controls are at least 44px", async ({ page }, inf
       ".advanced-filters-summary",
       ".workplace-filter-button",
       "#job-search-input",
+      ".topbar-overflow-button",
       ".topbar .mcp-docs-link",
       ".site-footer .footer-link"
     ];
-    return selectors.flatMap((selector) => [...document.querySelectorAll(selector)].map((element) => {
+    return selectors.map((selector) => ({ selector, visible: [...document.querySelectorAll(selector)].map((element) => {
       const box = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       const name = (element.getAttribute("aria-label") || element.textContent || selector).replace(/\s+/g, " ").trim().slice(0, 80);
       return {
-        selector,
         name,
         width: Math.round(box.width),
         height: Math.round(box.height),
         hidden: style.display === "none" || box.width === 0 || box.height === 0
       };
-    })).filter((item) => !item.hidden && (item.width < 44 || item.height < 44));
+    }).filter((item) => !item.hidden) }));
   });
+  // A control that is missing from the page would otherwise pass unmeasured.
+  expect(controls.filter(({ visible }) => visible.length === 0).map(({ selector }) => selector)).toEqual([]);
+  const offenders = controls.flatMap(({ selector, visible }) => visible
+    .filter((item) => item.width < 44 || item.height < 44)
+    .map((item) => ({ selector, ...item })));
   expect(offenders, JSON.stringify(offenders)).toEqual([]);
 });
 
